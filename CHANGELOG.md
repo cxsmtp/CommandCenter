@@ -2,6 +2,23 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.98 · 2026-11-30
+
+**Success criteria: one per engine, duplicates merged, and why one is not done yet**
+
+- Picking an engine that a business goal already tests (its criterion names the
+  engine as capRef) no longer adds it twice, in the wizard (Add, Edit) and on
+  the server. A goal's criterion for an engine already picked joins that one,
+  bringing the goal's words. The same words twice give one criterion.
+  (A goal may still test one engine in two ways: criteria 1.1 and 1.2 stay.)
+- Criteria tab: "Merge N duplicates" folds POVs made before into one per
+  engine, keeping the one furthest along with the others' goal, test, notes,
+  demo and priority.
+- The criterion dialog says what Kendra looks for in the tenant to mark it
+  done (a scan with the engine, scans from a tool, a feedback app, …), what it
+  has seen, and that looking at a screen in Checkmarx One leaves nothing to
+  check. Goal criteria now get their "How to show it" too.
+
 ## 1.0.97 · 2026-11-28
 
 **QA fixes: the remaining minor and polish items**

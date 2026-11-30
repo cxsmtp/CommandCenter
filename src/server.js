@@ -1769,6 +1769,10 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         return send(res, 202, { ok: true });
       }
       if (sub === 'mute' && m === 'PUT') return done(opps.setMute(user, id, await readBody(req), s));
+      if (sub === 'criteria' && parts[3] === 'merge' && m === 'POST') {
+        const r = opps.mergeDuplicates(user, id, s);
+        return send(res, 200, r ?? { merged: 0 });
+      }
       if (sub === 'criteria' && parts[3] === 'bulk' && m === 'POST') {
         const b = await readBody(req);
         for (const capabilityId of (b.capabilityIds ?? []).slice(0, 200)) opps.upsertItem(user, id, 'criteria', { capabilityId, priority: b.priority }, s);

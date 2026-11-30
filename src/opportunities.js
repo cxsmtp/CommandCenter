@@ -25,6 +25,18 @@ export const STAGES = {
   lost: 'Lost',
   on_hold: 'On hold',
 };
+/**
+ * What makes two criteria the same: an engine picked on its own is the same as another pick of it, or as the first
+ * business-goal criterion testing that engine; a goal's criterion is itself (by goal and words); the team's own, by words.
+ */
+export function dupKey(c, all) {
+  if (c.capabilityId) {
+    const goalOne = all.find((x) => !x.capabilityId && x.capRef === c.capabilityId);
+    return goalOne ? `id:${goalOne.id}` : `cap:${c.capabilityId}`;
+  }
+  if (c.capRef || c.goal) return all.find((x) => !x.capabilityId && x.capRef === c.capRef && x.capRef) === c ? `id:${c.id}` : `goal:${c.goal}|${String(c.title).trim().toLowerCase()}`;
+  return `own:${String(c.title).trim().toLowerCase()}`;
+}
 /** A criterion's status in words: one the SE demonstrated says so, never passing for the customer's own result. */
 export const statusText = (c) => (c.status === 'met' && c.proofType === 'demo' ? 'Demonstrated by the SE' : CRITERION_STATUS[c.status] ?? '');
 /** The demonstration, in a line (when, where, seen by whom, the recording). */
@@ -339,6 +351,38 @@ export class Opportunities {
     });
   }
 
+  /**
+   * Criteria that are the same thing twice (one engine picked on its own and through a business goal, or the same
+   * words twice) become one: the one furthest along is kept, with the goal, words, notes and demo of the others.
+   */
+  mergeDuplicates(actor, id, settings) {
+    return this.mutate(actor, id, settings, (opp) => {
+      const RANK = { met: 5, in_progress: 4, not_met: 3, na: 2, not_started: 1 };
+      const groups = new Map();
+      for (const c of opp.criteria ?? []) groups.set(dupKey(c, opp.criteria), [...(groups.get(dupKey(c, opp.criteria)) ?? []), c]);
+      const gone = new Set();
+      let merged = 0;
+      for (const list of groups.values()) {
+        if (list.length < 2) continue;
+        const keep = [...list].sort((a, b) => (RANK[b.status] ?? 0) - (RANK[a.status] ?? 0) || Number(Boolean(b.demo)) - Number(Boolean(a.demo)) || Number(Boolean(b.capabilityId)) - Number(Boolean(a.capabilityId)))[0];
+        for (const c of list) {
+          if (c === keep) continue;
+          if (!keep.capabilityId && c.capabilityId) keep.capabilityId = c.capabilityId;
+          for (const k of ['goal', 'statement', 'test', 'benefit', 'milestone', 'refs', 'evidenceLink', 'due']) if (!keep[k] && c[k]) keep[k] = c[k];
+          if (c.notes && !String(keep.notes ?? '').includes(c.notes)) keep.notes = [keep.notes, c.notes].filter(Boolean).join('\n');
+          if (!keep.demo && c.demo) Object.assign(keep, { demo: c.demo, proofType: c.proofType });
+          if (c.priority === 'must') keep.priority = 'must';
+          gone.add(c.id);
+          merged += 1;
+        }
+      }
+      if (!merged) return { merged: 0 };
+      opp.criteria = opp.criteria.filter((c) => !gone.has(c.id));
+      log(opp, actor, `Merged ${merged} duplicate success criteri${merged === 1 ? 'on' : 'a'}`, this.onHistory);
+      return { merged };
+    });
+  }
+
   /** A criterion as stored, from a request (the demo route uses it). */
   cleanCriterion(c, actor, existing) {
     return CLEANERS.criteria(c, actor, existing);
@@ -350,6 +394,19 @@ export class Opportunities {
       const ref = item.capabilityId ? this.#catalog.get(item.capabilityId) : null;
       const same = opp.criteria.find((c) => c.goal === item.goal && c.title === item.title);
       if (same) return same;
+      // The engine is already a criterion (picked on its own, or by another goal): that one serves this goal too,
+      // with the goal's words where it has none. One criterion per engine, never two.
+      // (Only an engine picked on its own: a goal may test one engine in two ways, criteria 1.1 and 1.2.)
+      const twin = ref ? opp.criteria.find((c) => c.capabilityId === ref.id) : null;
+      if (twin) {
+        if (!twin.goal && item.goal) {
+          twin.goal = text(item.goal, 60);
+          this.#ensureGoal(opp, twin.goal);
+        }
+        for (const k of ['statement', 'test', 'benefit', 'milestone', 'refs']) if (!twin[k] && item[k]) twin[k] = text(item[k], k === 'test' ? 1000 : k === 'benefit' ? 600 : 200);
+        if (item.priority === 'must') twin.priority = 'must';
+        return twin;
+      }
       const crit = { id: randomUUID(), ...CLEANERS.criteria({ category: ref?.category ?? 'custom', ...item, capabilityId: '', capRef: ref?.id ?? '' }, actor) };
       this.#ensureGoal(opp, crit.goal);
       opp.criteria.push(crit);
@@ -357,7 +414,18 @@ export class Opportunities {
       return crit;
     }
     const cap = item.capabilityId ? this.#catalog.get(item.capabilityId) : null;
-    if (cap && opp.criteria.some((c) => c.capabilityId === cap.id)) return opp.criteria.find((c) => c.capabilityId === cap.id);
+    // Already there, as itself or as a business goal's criterion (capRef): no second one.
+    const there = cap ? opp.criteria.find((c) => (c.capabilityId || c.capRef) === cap.id) : null;
+    if (there) {
+      if (item.priority === 'must') there.priority = 'must';
+      return there;
+    }
+    // A criterion in the team's own words, the same words twice: once.
+    if (!cap && item.title) {
+      const t = text(item.title, 300).toLowerCase();
+      const dup = opp.criteria.find((c) => !c.capabilityId && !c.capRef && String(c.title).toLowerCase() === t);
+      if (dup) return dup;
+    }
     // From the bank: the business goal it serves, the criterion in the customer's words, the test and the benefit.
     const b = cap && this.#bank ? this.#bank.forCapability(cap.id) : null;
     // Its goal only when the POV has that goal: picking an engine never adds a business goal nobody chose.

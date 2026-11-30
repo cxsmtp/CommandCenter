@@ -34,9 +34,11 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
   const caps = new Map(cat.catalog.map((c) => [c.id, c]));
   // Editing: the criteria already there are chosen like new ones (their priority can change, or they can go); adding
   // only: they show as added and stay as they are.
-  const have = new Set(edit ? [] : (opp?.criteria ?? []).map((c) => c.capabilityId).filter(Boolean));
+  // A business goal's criterion names its engine in capRef: it counts as that engine being there already.
+  const capOf = (c) => c.capabilityId || c.capRef || '';
+  const have = new Set(edit ? [] : (opp?.criteria ?? []).map(capOf).filter(Boolean));
   const existing = new Map();
-  if (edit) for (const c of opp.criteria ?? []) if (c.capabilityId) existing.set(c.capabilityId, [...(existing.get(c.capabilityId) ?? []), c]);
+  if (edit) for (const c of opp.criteria ?? []) if (capOf(c)) existing.set(capOf(c), [...(existing.get(capOf(c)) ?? []), c]);
   const goalsBefore = new Set((opp?.goals ?? []).map((g) => g.key));
   const catLabel = Object.fromEntries(cat.categories);
   const engineCats = cat.categories.map(([k]) => k).filter((k) => !INTEGRATION_CATS.includes(k));

@@ -382,6 +382,7 @@ function criteria(d) {
   return `<div class="crit-top">
       <div class="crit-sum">${ring(p, { size: 52 })}<div><b>${p.met} of ${p.total} done</b>${p.must ? `<div class="small muted">Must-haves ${p.mustMet} of ${p.must}</div>` : ''}</div></div>
       <span class="spacer"></span>
+      ${current.canEdit && dupCount(all) ? `<button class="btn" data-act="merge-dups" title="The same engine twice (picked on its own and through a business goal), or the same words twice">Merge ${dupCount(all)} duplicate${dupCount(all) === 1 ? '' : 's'}</button>` : ''}
       ${current.canEdit ? '<button class="btn primary" data-act="add-caps">Add</button><button class="btn" data-act="add-custom">Your own</button>' : ''}
     </div>
     <div class="seg crit-filter" role="group" aria-label="Show">${[['todo', `To do · ${todo.length}`], ['done', `Done · ${all.length - todo.length}`], ['all', 'All']].map(([k, l]) => `<button data-cf="${k}" aria-pressed="${critFilter === k}">${l}</button>`).join('')}</div>
@@ -399,6 +400,35 @@ function criteria(d) {
 }
 
 /** Everything about one criterion, in its own sheet. */
+/** What Kendra looks for in the tenant to mark a capability done, in words. */
+function lookFor(cap) {
+  const d = cap?.detect ?? {};
+  const ASPM = { risks: 'risks listed in Risk Orchestration', applications: 'applications defined', 'risk-scores': 'applications scored by Application Risk Management', analytics: 'data in the Analytics dashboard', malicious: 'a supply chain risk check on an SCA scan', 'ai-inventory': 'AI assets in the AI Inventory', mcp: 'risks found through the Checkmarx MCP', schedules: 'a scan schedule running', dast: 'a DAST scan', policy: 'a policy applied to a project', violations: 'policy violations', cloud: 'a cloud account in Cloud Insights', sso: 'single sign-on set up', ldap: 'an LDAP directory', groups: 'access groups set up', triaged: 'findings triaged by hand', 'custom-states': 'triage states of their own', 'custom-presets': 'a SAST preset of their own' };
+  const bits = [
+    ...(d.engines ?? []).slice(0, 1).map((e) => `a completed scan with the ${e} engine`),
+    ...(d.scanTypes ?? []).map((t) => `a completed ${t === 'fusion' ? 'Fusion' : 'LAST'} scan`),
+    ...((d.origins ?? []).length ? [`scans started from ${d.origins.slice(0, 2).join(' or ')}`] : []),
+    ...((d.repoHosts ?? []).length ? [`a project whose repository is on ${d.repoHosts[0].replace(/\.$/, '')}`] : []),
+    ...(d.actions ?? []).map((a) => `AI ${a} actions used`),
+    ...(d.aspm ?? []).map((k) => ASPM[k] ?? (k.startsWith('feedback:') ? `a ${k.slice(9)} feedback app set up` : k)),
+  ];
+  return bits.length ? `Kendra marks it done when the tenant shows ${[...new Set(bits)].slice(0, 3).join(', or ')}.` : 'Kendra cannot see this one in the tenant: set it yourself once shown.';
+}
+
+/** How many criteria repeat another (the same engine, or the same words). */
+function dupCount(list) {
+  // (The same rule as the server's: src/opportunities.js dupKey.)
+  const key = (c) => {
+    if (c.capabilityId) {
+      const goalOne = list.find((x) => !x.capabilityId && x.capRef === c.capabilityId);
+      return goalOne ? `id:${goalOne.id}` : `cap:${c.capabilityId}`;
+    }
+    if (c.capRef || c.goal) return list.find((x) => !x.capabilityId && x.capRef === c.capRef && x.capRef) === c ? `id:${c.id}` : `goal:${c.goal}|${String(c.title).trim().toLowerCase()}`;
+    return `own:${String(c.title).trim().toLowerCase()}`;
+  };
+  const keys = list.map(key);
+  return keys.length - new Set(keys).size;
+}
 // The criterion last opened keeps the focus after the list redraws (it may move when its status changes), so the next
 // Enter opens the one meant, not whichever row took its place.
 let lastCritId = '';
@@ -406,7 +436,8 @@ function openCriterion(c) {
   lastCritId = c?.id ?? '';
   const d = current;
   const ev = d.evidence[c.id];
-  const cap = c.capabilityId ? catalog.catalog.find((x) => x.id === c.capabilityId) : null;
+  const capId = c.capabilityId || c.capRef;
+  const cap = capId ? catalog.catalog.find((x) => x.id === capId) : null;
   const statuses = Object.entries(state.meta.criterionStatus);
   return openDialog(
     `<div class="dbody crit-sheet">
@@ -414,6 +445,7 @@ function openCriterion(c) {
       <div class="small muted">${c.priority === 'must' ? 'Must have' : 'Nice to have'}${cap ? ` · in Checkmarx One: ${esc(cap.cxName)}` : ''}</div>
       <div class="status-pick" role="group" aria-label="Status">${statuses.map(([k, l]) => `<button type="button" data-set="${k}" aria-pressed="${c.status === k}" ${ro()}>${esc(l)}</button>`).join('')}</div>
       ${c.status === 'met' && c.statusSource === 'tenant' ? `<p class="ev ev-detected" style="margin:0">✓ Marked done by itself: ${(c.autoEvidence ?? []).map(esc).join(' · ')}. Choose another status to override it.</p>` : ev && ev.level !== 'none' ? `<p class="ev ev-${ev.level}" style="margin:0">${ev.level === 'detected' ? '● Found in the tenant' : '○ Mentioned in your notes'}: ${ev.evidence.map(esc).join(' · ')}</p>` : '<p class="small muted" style="margin:0">Nothing in the tenant proves it yet.</p>'}
+      ${c.status !== 'met' && c.status !== 'na' ? `<p class="small ${ev?.level === 'detected' ? 'ok-t' : 'muted'}" style="margin:0">${ev?.level === 'detected' ? `Seen in the tenant: ${ev.evidence.map(esc).join(' · ')}. It is marked done at the next read.` : `${lookFor(cap)}${current.opportunity.tenant ? ' Not seen in the tenant yet.' : ' Connect the tenant for Kendra to check it.'} Looking at it in Checkmarx One leaves nothing to check: if you showed it, set it to Completed successfully.`}</p>` : ''}
       ${cap?.proof ? `<details class="small"><summary>How to show it</summary><p>${esc(cap.proof)}</p>${cap.tech ? `<p class="muted">How Kendra checks: ${esc(cap.tech)}</p>` : ''}</details>` : ''}
       <div>${demoLine(c) || (current.canEdit ? `<button class="btn sm" data-demo="${esc(c.id)}">Record a demo</button> <span class="small muted">If you showed it yourself instead of in their tenant</span>` : '')}</div>
       <label class="field">Notes<textarea id="critNotes" rows="3" ${ro()} placeholder="What the customer saw, what they said">${esc(c.notes ?? '')}</textarea></label>
@@ -760,6 +792,15 @@ const WIRES = {
   criteria(main, d) {
     on(main, '[data-act="add-caps"]', addCapabilities);
     on(main, '[data-act="add-custom"]', () => editCriterion(null));
+    on(main, '[data-act="merge-dups"]', async () => {
+      const n = dupCount(d.opportunity.criteria ?? []);
+      if (!(await ask(`Merge ${n} duplicate success criteri${n === 1 ? 'on' : 'a'}?`, { ok: 'Merge', detail: 'For each engine (and each criterion in the same words) one is kept: the one furthest along, with the business goal, test, notes and demo of the others.' }))) return;
+      const r = await attempt(() => api(`/opportunities/${oid()}/criteria/merge`, { method: 'POST', body: {} }));
+      if (r) {
+        toast(`Merged ${r.merged} duplicate${r.merged === 1 ? '' : 's'}`);
+        rerender();
+      }
+    });
     on(main, '[data-cf]', (b) => ((critFilter = b.dataset.cf), rerender()));
     on(main, '[data-met]', (b, e) => {
       e.stopPropagation();
