@@ -55,6 +55,8 @@ async function designer(el, list, reload) {
   const d = await api(`/deck-templates/${encodeURIComponent(ui.id)}/designer`);
   const t = d.template;
   const edit = t.canEdit && list.canManage;
+  // A built-in template is arranged like any other; Save then keeps the arrangement as the person's own copy.
+  const arrange = list.canManage && !t.classic;
   // What is on screen, saved with Save.
   const draft = { name: t.name, description: t.description ?? '', scope: t.scope, layout: JSON.parse(JSON.stringify(t.layout)), variants: { ...t.variants }, titles: { ...(t.texts?.titles ?? {}) }, support: (t.texts?.support ?? []).join('\n'), success: (t.texts?.success ?? []).join('\n'), quote: t.texts?.quote ?? '' };
   let dirty = false;
@@ -79,7 +81,7 @@ async function designer(el, list, reload) {
       [previews.template, previews.kendra] = await Promise.all([get({ allVariants: 'template' }), get({ allVariants: 'kendra' })]);
       drawStrip();
     }
-    el.querySelector('#pdStatus').textContent = previews.now?.available ? `Previews of a made-up POV (Northwind Media), as this ${ui.deck === 'wip' ? 'WIP deck' : 'final report'} would be.` : 'Previews need LibreOffice on the server (the container image has it): download the demo deck instead.';
+    el.querySelector('#pdStatus').textContent = previews.now?.available ? `Previews of a made-up POV (Northwind Media), as this ${ui.deck === 'wip' ? 'WIP deck' : 'final report'} would be.` : `No previews: ${d.previewProblem || 'LibreOffice is not available in the container'}. Meanwhile, download the demo deck.`;
   };
   const imgsOf = (p, k) => (p?.available ? p.slides.filter((x) => x.key === k).map((x) => x.img) : []);
 
@@ -97,7 +99,7 @@ async function designer(el, list, reload) {
     const at = part.indexOf(k);
     const back = inMain ? (at === 0 ? '' : 'Earlier') : at === 0 ? 'Back into the main deck' : 'Earlier';
     const fwd = inMain ? (at === part.length - 1 ? 'Into the appendix' : 'Later') : at === part.length - 1 ? '' : 'Later';
-    const nav = edit && pos >= 0
+    const nav = arrange && pos >= 0
       ? `<div class="pd-nav"><button type="button" class="pd-arrow" data-move="-1" ${back ? '' : 'disabled'} aria-label="${esc(back || 'Earlier')}: ${esc(label(k))}" title="${esc(back || 'First')}">◀</button><span class="pd-pos">${inMain ? 'Main deck' : 'Appendix'} ${at + 1} of ${part.length}</span><button type="button" class="pd-arrow" data-move="1" ${fwd ? '' : 'disabled'} aria-label="${esc(fwd || 'Later')}: ${esc(label(k))}" title="${esc(fwd || 'Last')}">▶</button></div>`
       : '';
     const choose = two(k)
@@ -108,21 +110,21 @@ async function designer(el, list, reload) {
       : '';
     const kendraDrawn = !two(k) || variant === 'kendra';
     return `<div class="pd-card" data-key="${esc(k)}" data-where="${where}">
-      <div class="pd-thumb" draggable="${edit && where !== 'off' && where !== 'divider'}" title="${edit && where !== 'off' && where !== 'divider' ? 'Drag to move, or use the arrows below' : ''}">${thumb}${imgs.length > 1 ? `<span class="pd-count">×${imgs.length}</span>` : ''}</div>
+      <div class="pd-thumb" draggable="${arrange && where !== 'off' && where !== 'divider'}" title="${arrange && where !== 'off' && where !== 'divider' ? 'Drag to move, or use the arrows below' : ''}">${thumb}${imgs.length > 1 ? `<span class="pd-count">×${imgs.length}</span>` : ''}</div>
       ${nav}
       <div class="pd-meta"><b>${esc(label(k))}</b>
         ${edit && kendraDrawn && !['cover', 'closing', 'closingEnd', 'appendix'].includes(k) ? `<input class="pd-title" data-title="${esc(k)}" value="${esc(draft.titles[k] ?? '')}" placeholder="Title: as Kendra writes it" aria-label="Title of ${esc(label(k))}">` : ''}
         ${choose}
-        ${edit ? `<div class="pd-moves">${where === 'off' ? '<button type="button" class="btn sm" data-put="main">Add to the deck</button><button type="button" class="btn sm ghost" data-put="appendix">To the appendix</button>' : where === 'divider' ? '' : `<button type="button" class="btn sm ghost" data-put="${where === 'main' ? 'appendix' : 'main'}">${where === 'main' ? 'To the appendix' : 'To the deck'}</button><button type="button" class="btn sm ghost danger" data-put="off" aria-label="Take out">✕</button>`}</div>` : ''}
+        ${arrange ? `<div class="pd-moves">${where === 'off' ? '<button type="button" class="btn sm" data-put="main">Add to the deck</button><button type="button" class="btn sm ghost" data-put="appendix">To the appendix</button>' : where === 'divider' ? '' : `<button type="button" class="btn sm ghost" data-put="${where === 'main' ? 'appendix' : 'main'}">${where === 'main' ? 'To the appendix' : 'To the deck'}</button><button type="button" class="btn sm ghost danger" data-put="off" aria-label="Take out">✕</button>`}</div>` : ''}
       </div></div>`;
   };
   const drawStrip = () => {
     const L = draft.layout[ui.deck];
     const off = Object.keys(d.slides).filter((k) => !L.main.includes(k) && !L.appendix.includes(k));
     el.querySelector('#pdStrip').innerHTML = `
-      <div class="pd-sec"><div class="pd-sec-h"><b>Main deck</b><span class="small muted">${L.main.length} slide types · ${edit ? 'move with ◀ ▶ under each slide, or drag its picture' : 'copy this template to change its order'}</span></div><div class="pd-row" data-drop="main">${L.main.map((k) => card(k, 'main')).join('')}</div></div>
+      <div class="pd-sec"><div class="pd-sec-h"><b>Main deck</b><span class="small muted">${L.main.length} slide types · ${arrange ? `move with ◀ ▶ under each slide, or drag its picture${edit ? '' : ' (built in: Save keeps it as your own copy)'}` : 'the Classic presentation has a fixed order'}</span></div><div class="pd-row" data-drop="main">${L.main.map((k) => card(k, 'main')).join('')}</div></div>
       <div class="pd-sec"><div class="pd-sec-h"><b>Appendix</b><span class="small muted">after the Appendix divider</span></div><div class="pd-row" data-drop="appendix">${L.appendix.length ? `${card('appendix', 'divider')}${L.appendix.map((k) => card(k, 'appendix')).join('')}` : '<p class="small muted pd-empty">Drop slides here for the appendix.</p>'}</div></div>
-      ${edit ? `<details class="pd-sec"><summary class="pd-sec-h"><b>Not used</b><span class="small muted">${off.length} more slides Kendra can make</span></summary><div class="pd-row" data-drop="off">${off.map((k) => card(k, 'off')).join('')}</div></details>` : ''}`;
+      ${arrange ? `<details class="pd-sec"><summary class="pd-sec-h"><b>Not used</b><span class="small muted">${off.length} more slides Kendra can make</span></summary><div class="pd-row" data-drop="off">${off.map((k) => card(k, 'off')).join('')}</div></details>` : ''}`;
     wireStrip();
   };
   const markDirty = () => {
@@ -242,12 +244,12 @@ async function designer(el, list, reload) {
       <div class="st-form"><div class="row" style="gap:8px;flex-wrap:wrap"><label class="btn sm primary">${t.design ? 'Replace the PowerPoint' : 'Upload a PowerPoint'}<input type="file" accept=".pptx" id="pdDesign" hidden></label>${t.design ? '<button type="button" class="btn sm ghost" data-act="design-del">Use Kendra’s design instead</button>' : ''}</div>
       ${foundChips ? `<div><div class="small muted" style="margin-bottom:6px">Found in it, by itself:</div><div class="pd-chips">${foundChips}</div></div>` : ''}</div></section>` : ''}
     <section class="panel st-panel"><div class="st-ph"><h2>Slides</h2><div class="seg st-seg" style="margin-left:auto">${[['wip', 'WIP deck'], ['results', 'Final report']].map(([v, l]) => `<label><input type="radio" name="pdDeck" value="${v}" ${ui.deck === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div></div>
-      <p class="st-note" id="pdStatus">${d.canPreview ? '' : 'Previews need LibreOffice on the server (the container image has it): download the demo deck instead.'}</p>
+      <p class="st-note" id="pdStatus">${d.canPreview ? '' : `No previews: ${d.previewProblem || 'LibreOffice is not available in the container'}. Meanwhile, download the demo deck.`}</p>
       <div id="pdStrip" class="pd-strip"></div></section>
     ${edit ? `<section class="panel st-panel"><div class="st-ph"><h2>The template’s words</h2></div><div class="st-form">
       <div class="st-cols2"><label class="field">Support lines <span class="small muted">one per line</span><textarea id="pdSupport" rows="3">${esc(draft.support)}</textarea></label><label class="field">Success lines<textarea id="pdSuccess" rows="3">${esc(draft.success)}</textarea></label></div>
       <label class="field">Closing line of the overview letter<input id="pdQuote" maxlength="200" value="${esc(draft.quote)}" placeholder="“From code to confidence: building security from the ground up with Checkmarx.”"></label></div></section>
-    <div class="pd-bar"><span class="small muted" id="pdDirty">All saved</span><button class="btn" data-act="refresh">Refresh the previews</button><button class="btn primary" id="pdSave" disabled>Save</button></div>` : ''}`;
+    <div class="pd-bar"><span class="small muted" id="pdDirty">All saved</span><button class="btn" data-act="refresh">Refresh the previews</button><button class="btn primary" id="pdSave" disabled>Save</button></div>` : arrange ? `<div class="pd-bar"><span class="small muted" id="pdDirty">Built in: move slides, then save them as your own copy</span><button class="btn" data-act="refresh">Refresh the previews</button><button class="btn primary" id="pdSave" disabled>Save as my copy</button></div>` : ''}`;
   drawStrip();
   for (const r of el.querySelectorAll('input[name="pdDeck"]')) r.addEventListener('change', () => ((ui.deck = r.value), save(), drawStrip(), loadPreviews()));
   // What is typed is kept in the draft at once, so nothing that redraws the page can put the old name back.
@@ -261,6 +263,16 @@ async function designer(el, list, reload) {
   el.querySelector('#pdScope')?.addEventListener('change', markDirty);
   el.querySelector('[data-act="refresh"]')?.addEventListener('click', loadPreviews);
   el.querySelector('#pdSave')?.addEventListener('click', async () => {
+    if (!edit) {
+      const c = await attempt(() => api('/deck-templates', { method: 'POST', body: { name: `${t.name} (my order)`, scope: 'team', description: t.description, layout: draft.layout, variants: draft.variants, texts: { ...t.texts, titles: draft.titles } } }), 'Saved as your own copy');
+      if (c) {
+        dirty = false;
+        ui.id = c.template.id;
+        save();
+        reload();
+      }
+      return;
+    }
     const r = await attempt(() => api(`/deck-templates/${encodeURIComponent(t.id)}`, { method: 'PUT', body: { name: el.querySelector('#pdName').value, description: el.querySelector('#pdDesc').value, scope: el.querySelector('#pdScope').value, layout: draft.layout, variants: draft.variants, texts: { support: el.querySelector('#pdSupport').value, success: el.querySelector('#pdSuccess').value, quote: el.querySelector('#pdQuote').value, titles: draft.titles } } }), 'Saved');
     if (r) {
       dirty = false;

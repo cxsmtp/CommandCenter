@@ -14,6 +14,9 @@ let available = null;
 let SOFFICE = process.env.CC_SOFFICE || 'soffice';
 /** Can this server draw previews? (Checked once.) */
 let checkedAt = 0;
+let problem = '';
+/** Why previews cannot be drawn here, in a line for the Admin (empty when they can). */
+export const previewProblem = () => problem;
 export async function canPreview() {
   // A "no" is checked again after two minutes: LibreOffice's first start in a fresh container can be slow.
   if (available === true || (available === false && Date.now() - checkedAt < 120_000)) return available;
@@ -29,11 +32,15 @@ export async function canPreview() {
       }
     }
     await run('pdftoppm', ['-v'], { timeout: 10_000 }).catch((e) => {
-      if (e.code === 'ENOENT') throw e;
+      if (e.code === 'ENOENT') throw Object.assign(new Error('pdftoppm (poppler-utils) is not installed in the container'), { code: 'NOPDF' });
     });
     available = true;
-  } catch {
+    problem = '';
+  } catch (e) {
     available = false;
+    // Inside the container, not on the host: LibreOffice installed on the server itself is not seen by Kendra.
+    const out = String(e.stderr || e.message || '').split('\n').find((l) => l.trim()) ?? '';
+    problem = e.code === 'NOPDF' ? e.message : e.code === 'ENOENT' ? 'LibreOffice is not in the container Kendra runs in (installing it on the server itself does not count): recreate the container from the current image' : /RuntimeException|terminate called/i.test(out) ? 'LibreOffice in the container does not start (an image from before 1.0.90): pull the current image and recreate the container' : `LibreOffice did not start: ${out.slice(0, 160)}`;
   }
   return available;
 }

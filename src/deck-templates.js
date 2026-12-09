@@ -76,10 +76,17 @@ export function cleanTitles(t) {
   return out;
 }
 
-const MAIN = ['cover', 'age', 'devsecops', 'components', 'plan', 'env', 'tests', 'closing'];
+// The executive overview letter second; "AppSec for the Age of AI-Generated Risk" in the appendix (1.0.99).
+const MAIN = ['cover', 'overview', 'devsecops', 'components', 'plan', 'env', 'tests', 'closing'];
 export const DEFAULT_LAYOUT = {
-  wip: { main: MAIN, appendix: ['overview', 'apma', 'devsecopsFull', 'planFull', 'envFull', 'notes'] },
-  results: { main: [...MAIN.slice(0, -1), 'impact', 'closing'], appendix: ['challenges', 'glance', 'expansion', 'next', 'apma', 'tenant', 'analyticsDetail', 'tenantEvidence', 'devsecopsFull', 'planFull', 'envFull', 'testsFull', 'evidence', 'notes'] },
+  wip: { main: MAIN, appendix: ['age', 'apma', 'devsecopsFull', 'planFull', 'envFull', 'notes'] },
+  results: { main: [...MAIN.slice(0, -1), 'impact', 'closing'], appendix: ['age', 'challenges', 'glance', 'expansion', 'next', 'apma', 'tenant', 'analyticsDetail', 'tenantEvidence', 'devsecopsFull', 'planFull', 'envFull', 'testsFull', 'evidence', 'notes'] },
+};
+/** The default order before 1.0.99: a template still holding it, never rearranged by anyone, takes the new default. */
+const OLD_MAIN = ['cover', 'age', 'devsecops', 'components', 'plan', 'env', 'tests', 'closing'];
+const OLD_DEFAULT_LAYOUT = {
+  wip: { main: OLD_MAIN, appendix: ['overview', 'apma', 'devsecopsFull', 'planFull', 'envFull', 'notes'] },
+  results: { main: [...OLD_MAIN.slice(0, -1), 'impact', 'closing'], appendix: ['challenges', 'glance', 'expansion', 'next', 'apma', 'tenant', 'analyticsDetail', 'tenantEvidence', 'devsecopsFull', 'planFull', 'envFull', 'testsFull', 'evidence', 'notes'] },
 };
 
 /** The team's own template, in its own order: the guide, then the appendix with the notes and the screenshots. */
@@ -123,8 +130,8 @@ export class DeckTemplates {
   #own() {
     // A team design given the template's own order for a day (TEAM_LAYOUT, 1.0.83-1.0.84) goes back to Kendra's
     // order: the template gives the design, Kendra the content. An order someone chose is kept as it is.
-    const same = (x) => JSON.stringify(x) === JSON.stringify(TEAM_LAYOUT);
-    return this.#db.read('deckTemplates', []).map((t) => (t.design && same(t.layout) ? { ...t, layout: DEFAULT_LAYOUT } : t));
+    const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+    return this.#db.read('deckTemplates', []).map((t) => ((t.design && same(t.layout, TEAM_LAYOUT)) || same(t.layout, OLD_DEFAULT_LAYOUT) ? { ...t, layout: DEFAULT_LAYOUT } : t));
   }
 
   #save(list) {
