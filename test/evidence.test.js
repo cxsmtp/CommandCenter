@@ -40,6 +40,9 @@ test('beyond the scans: Developer Assist, AI triage and remediation, AI inventor
       devAssist: { users: 37, fixes: 1198, byScanner: { ASCA: 681, 'Open Source Security': 431 }, users30d: 14 },
       aiAssist: { triages: 2910, remediations: 518, byOutcome: { 'PR Created': 176, 'PR Merged': 17 } },
       aiAssets: { 'AI Model': 955, 'MCP Server': 35, 'MCP Client': 20, Skill: 9 },
+      // (the second map: Developer Assist users by client, and paid AI actions by kind)
+      assistClients: { 'VS Code': 24, 'Claude-cli': 6, Cursor: 3, Kiro: 1, 'Copilot-cli': 0, Eclipse_2: 0 },
+      byAction: { 'DAST Correlation': { count: 5, credits: 700 }, Triage: { count: 3305, credits: 3305 } },
       audit: { byType: { 'role.assign': { count: 576, last: '2026-12-10T09:00:00Z' }, 'sast-result.update': { count: 3792, last: '2026-12-10T08:00:00Z' } }, reports: { 'improved-scan-report': { count: 157, last: '2026-12-10T07:00:00Z' }, 'application-sbom-cyclonedx-report': { count: 1, last: '2026-12-05T07:00:00Z' } }, mcp: null },
     },
   };
@@ -58,6 +61,13 @@ test('beyond the scans: Developer Assist, AI triage and remediation, AI inventor
   assert.equal(jira.state, 'partial', 'set up and attached, but its tickets cannot be seen');
   assert.match(jira.missing, /not visible through the API/);
   assert.equal(of('sso').state, 'partial');
-  assert.equal(of('copilot').state, 'unseen', 'the API cannot show Copilot');
+  assert.equal(of('claude-code').state, 'proven');
+  assert.match(of('claude-code').sentence, /6 developers use Checkmarx Developer Assist from Claude Code/);
+  assert.equal(of('kiro').state, 'proven');
+  assert.equal(of('copilot').state, 'partial', 'listed as a client, nobody counted now');
+  assert.equal(of('windsurf').state, 'unseen', 'not a Developer Assist client, no scans');
+  assert.match(of('risk-orchestration').sentence, /DAST correlation ran 5 times/);
+  assert.equal(of('llm-scanner').state, 'partial', 'AI models found; their LLM risk review is confirmed by the SE');
+  assert.match(of('skills-scanner').sentence, /does not risk-score skills/);
   assert.equal(of('servicenow').state, 'unseen');
 });

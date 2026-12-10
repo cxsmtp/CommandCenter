@@ -63,13 +63,10 @@ const TOOL_NAMES = { webhook: 'push or pull-request webhooks', 'scheduled-scans'
 const ENGINES = { sast: ['sast', 'SAST'], iac: ['kics', 'IaC Security (KICS)'], sca: ['sca', 'SCA'], containers: ['containers', 'Container Security'], apisec: ['apisec', 'API Security'], aisc: ['aisc', 'AI Supply Chain'] };
 // What the API cannot show, said plainly (from the map).
 const UNSEEN = {
-  'llm-scanner': 'Checkmarx One shows no record of the LLM Scanner through its API.',
+  'llm-scanner': 'Checkmarx One has no LLM Scanner of its own to read: AI models found in the code are risk-evaluated on the scan’s AI Supply Chain view.',
   'dast-ai': 'Checkmarx One shows no record of DAST for AI through its API.',
   servicenow: 'ServiceNow is not a feedback app type in Checkmarx One: its tickets cannot be seen.',
-  copilot: 'Developer Assist analytics has no breakdown by IDE or AI agent, and GitHub Copilot starts no scans of its own.',
-  'claude-code': 'Developer Assist analytics has no breakdown by IDE or AI agent, and Claude Code starts no scans of its own.',
-  windsurf: 'Developer Assist analytics has no breakdown by IDE or AI agent, and Windsurf starts no scans of its own.',
-  kiro: 'Developer Assist analytics has no breakdown by IDE or AI agent, and Kiro starts no scans of its own.',
+  windsurf: 'Windsurf is not among the Developer Assist clients Checkmarx One lists, and starts no scans of its own.',
   bamboo: 'No scan has come from Bamboo yet; a Bamboo plugin scan would show here.',
   travis: 'No scan has come from Travis CI yet.',
   codebuild: 'No scan has come from AWS CodeBuild yet.',
@@ -148,7 +145,7 @@ export function proofOf(capId, { proof = null, snapshot = null, projects = [], s
     }
     case 'skills-scanner': {
       const n = ev.aiAssets?.Skill ?? 0;
-      if (n) return withWhere(result('proven', { sentence: `${plural(n, 'agent skill')} found in the code by the Skills Scanner.`, source: 'GET /api/ai-sc/global-inventory/results/aggregate' }));
+      if (n) return withWhere(result('proven', { sentence: `${plural(n, 'agent skill')} found in the code by the Skills Scanner (Checkmarx One lists them; it does not risk-score skills yet).`, source: 'GET /api/ai-sc/global-inventory/results/aggregate' }));
       return withWhere(result('none', { missing: 'A scan of a repository holding agent skills.' }));
     }
     case 'dast': {
@@ -168,13 +165,13 @@ export function proofOf(capId, { proof = null, snapshot = null, projects = [], s
     }
     case 'ai-triage': {
       const n = ev.aiAssist?.triages ?? 0;
-      const credits = snapshot?.credits?.actions?.triage ?? 0;
+      const credits = snapshot?.credits?.actions?.triage ?? Object.entries(ev.byAction ?? {}).find(([k]) => /^triage/i.test(k))?.[1]?.count ?? 0;
       if (n || credits) return withWhere(result('proven', { sentence: n ? `Triage Assist made ${plural(n, 'triage')} in the last year.` : `Checkmarx One counted ${plural(credits, 'AI triage action')}.`, source: 'POST /api/data_analytics/aiTriage' }));
       return withWhere(result('none', { missing: 'A finding triaged by Triage Assist.' }));
     }
     case 'ai-remediation': {
       const r = ev.aiAssist;
-      const credits = snapshot?.credits?.actions?.remediation ?? 0;
+      const credits = snapshot?.credits?.actions?.remediation ?? Object.entries(ev.byAction ?? {}).find(([k]) => /^remediation/i.test(k))?.[1]?.count ?? 0;
       if (r?.remediations || credits) {
         const pr = r?.byOutcome?.['PR Created'] ?? 0;
         const merged = r?.byOutcome?.['PR Merged'] ?? 0;
@@ -182,8 +179,14 @@ export function proofOf(capId, { proof = null, snapshot = null, projects = [], s
       }
       return withWhere(result('none', { missing: 'A fix made by Remediation Assist (a pull request or a fix applied).' }));
     }
+    case 'llm-scanner': {
+      const models = ev.aiAssets?.['AI Model'] ?? 0;
+      if (models) return withWhere(result('partial', { sentence: `${plural(models, 'AI model')} found in the code.`, missing: 'Their risk evaluation is shown per model on the scan’s AI Supply Chain view: confirm the LLM risks were reviewed.', source: 'GET /api/ai-sc/global-inventory/results/aggregate' }));
+      return withWhere(result('unseen', { missing: UNSEEN['llm-scanner'] }));
+    }
     case 'risk-orchestration': {
-      if (a.risks?.total > 0) return withWhere(result('proven', { sentence: `Risk Orchestration lists ${plural(a.risks.total, 'risk')} brought together from the engines' results.`, source: 'GET /api/risks' }));
+      const corr = Object.entries(ev.byAction ?? {}).find(([k]) => /correlation/i.test(k))?.[1];
+      if (a.risks?.total > 0 || corr?.count) return withWhere(result('proven', { sentence: [a.risks?.total ? `Risk Orchestration lists ${plural(a.risks.total, 'risk')} brought together from the engines' results` : '', corr?.count ? `DAST correlation ran ${plural(corr.count, 'time')} in the last 90 days` : ''].filter(Boolean).join('; ') + '.', source: 'GET /api/risks; GET /api/credits/consumption/by-action' }));
       return withWhere(result('none', { missing: 'Results from two engines on one project (they are correlated in Risk Orchestration).' }));
     }
     case 'arm': {
@@ -214,7 +217,7 @@ export function proofOf(capId, { proof = null, snapshot = null, projects = [], s
         return withWhere(since && last && Date.parse(last) < Date.parse(since) ? { ...out, state: 'partial', missing: 'Generated before the POV started: generate one during the POV.' } : out);
       }
       if (capId === 'analytics' && snapshot?.analytics && (snapshot.analytics.scans > 0 || snapshot.analytics.states?.total > 0)) return withWhere(result('partial', { sentence: `The Analytics dashboard holds the POV's data (${plural(snapshot.analytics.scans ?? 0, 'scan')} in the last 30 days).`, missing: 'A report generated from Analytics (it shows in the audit log).', source: 'POST /api/data_analytics/kpi/query' }));
-      if (capId === 'sbom') return withWhere(result(audit ? 'none' : 'unseen', { missing: 'An SBOM generated as a report (an application SBOM or AI-BOM). An SBOM exported from a scan is not recorded: confirm it by hand.' }));
+      if (capId === 'sbom') return withWhere(result(audit ? 'none' : 'unseen', { missing: 'An SBOM generated as a report (an application SBOM or AI-BOM). An SBOM exported from a scan leaves no trace in Checkmarx One (no audit event, no list): if that is how it was shown, confirm it by hand.' }));
       return withWhere(result('none', { missing: 'A report generated in Checkmarx One.' }));
     }
     case 'github':
@@ -301,6 +304,15 @@ export function proofOf(capId, { proof = null, snapshot = null, projects = [], s
     }
     default:
       break;
+  }
+  // ——— IDEs and AI coding agents: developers using Developer Assist from them (counts, no dates) ———
+  const CLIENTS = { vscode: /^vs\s*code/i, 'visual-studio': /^visual\s*studio(?!\s*code)/i, eclipse: /^eclipse/i, jetbrains: /jetbrains|intellij/i, cursor: /^cursor/i, 'claude-code': /^claude/i, kiro: /^kiro/i, copilot: /^copilot/i, windsurf: /^windsurf/i };
+  if (CLIENTS[capId] && ev.assistClients) {
+    const hits = Object.entries(ev.assistClients).filter(([k]) => CLIENTS[capId].test(k));
+    const n = hits.reduce((t, [, v]) => t + v, 0);
+    const rec = ORIGINS[capId] ? origin(ORIGINS[capId]) : null;
+    if (n) return withWhere(result('proven', { at: rec?.last ?? null, sentence: `${plural(n, 'developer')} use${n === 1 ? 's' : ''} Checkmarx Developer Assist from ${TOOL_NAMES[capId]}${rec ? `; ${plural(rec.count, 'scan')} started from it, latest on ${fmt(rec.last)}` : ''}.`, refs: rec ? scanRef(rec.lastScan) : [], source: 'GET /api/contributors/insights_details' }));
+    if (hits.length && !rec) return withWhere(result('partial', { sentence: `${TOOL_NAMES[capId]} is listed as a Developer Assist client.`, missing: `A developer using Developer Assist from ${TOOL_NAMES[capId]} (none counted now).`, source: 'GET /api/contributors/insights_details' }));
   }
   // ——— Where scans came from: CI/CD, IDEs, AI coding agents, CLI, portal, webhooks ———
   if (ORIGINS[capId]) {

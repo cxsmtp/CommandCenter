@@ -387,6 +387,10 @@ export async function aspm(client, connection = null) {
  *               findings on the latest scans that ran the micro-engines
  *   scmOrgs     GET /api/repos-manager/organizations/count: code-host organizations connected
  *   presets     GET /api/preset-manager/{sast,iac}/presets: the tenant's own presets, and how many are in use
+ *   assistClients GET /api/contributors/insights_details: developers using Developer Assist from each client (VS Code,
+ *               Claude-cli, Cursor, Kiro, Copilot-cli, Eclipse…); no dates, the licence's current count
+ *   byAction    GET /api/credits/consumption/by-action?period=last_90_days: paid AI actions by kind (Fusion scans,
+ *               Triage, Remediation, DAST Correlation)
  * Each part on its own: one this tenant lacks, or one that fails, is null and the others stand.
  */
 export async function evidenceSources(client, { scans = [] } = {}) {
@@ -397,7 +401,7 @@ export async function evidenceSources(client, { scans = [] } = {}) {
   const byCategory = (r) => (Array.isArray(r?.data) ? Object.fromEntries(r.data.filter((x) => x?.category).map((x) => [text(x.category, 40), n0(x.value) ?? 0])) : null);
   // The micro-engines' results on the latest scans that ran them (at most 3 scans): secrets and Repository Health.
   const micro = scans.filter((x) => x.done?.microengines !== undefined || (x.engines ?? []).includes('microengines')).filter((x) => /completed|partial/i.test(x.status)).slice(0, 3);
-  const [audit, users1y, fixed1y, users30d, triages, remediations, remBy, inventory, orgs, sastPresets, iacPresets, ...microResults] = await Promise.all([
+  const [audit, users1y, fixed1y, users30d, triages, remediations, remBy, inventory, orgs, sastPresets, iacPresets, details, byActionBody, ...microResults] = await Promise.all([
     soft(() => client.request('/api/audit-events', { query: { limit: 1000, offset: 0 }, retries: 1 })),
     kpi('devAssist', 'unique_users'),
     kpi('devAssist', 'fixed_by_scanner'),
@@ -409,6 +413,8 @@ export async function evidenceSources(client, { scans = [] } = {}) {
     soft(() => client.request('/api/repos-manager/organizations/count', { retries: 1 })),
     soft(() => client.request('/api/preset-manager/sast/presets', { query: { limit: 100, offset: 0, 'include-details': true }, retries: 1 })),
     soft(() => client.request('/api/preset-manager/iac/presets', { query: { limit: 100, offset: 0 }, retries: 1 })),
+    soft(() => client.request('/api/contributors/insights_details', { retries: 1 })),
+    soft(() => client.request('/api/credits/consumption/by-action', { query: { period: 'last_90_days' }, retries: 1 })),
     ...micro.map((x) => soft(() => client.request('/api/results', { query: { 'scan-id': x.id, limit: 1000, offset: 0 }, retries: 1 }))),
   ]);
   // The audit log, by event: how many and the latest; reports by name; the MCP's own actions.
@@ -453,7 +459,34 @@ export async function evidenceSources(client, { scans = [] } = {}) {
       if (count && !results[key]) results[key] = { count, scanId: scan.id, project: scan.projectName, at: scan.updatedAt ?? scan.createdAt };
     }
   });
+  // Developer Assist users by client: items[type=DeveloperAssist].insights[] = { sourceName, contributorCount }.
+  let assistClients = null;
+  const items = arrayIn(details, ['items', 'data', 'results']);
+  if (items) {
+    assistClients = {};
+    for (const it of items.filter((x) => /developer\s*assist/i.test(String(x?.type ?? '')))) {
+      for (const i of Array.isArray(it?.insights) ? it.insights : []) {
+        const name = text(i?.sourceName, 60);
+        if (name) assistClients[name] = (assistClients[name] ?? 0) + (n0(i?.contributorCount) ?? 0);
+      }
+    }
+  }
+  // Paid AI actions in the last 90 days, by kind: { "Triage": { count, credits }, "DAST Correlation": … }.
+  let byAction = null;
+  const rows = arrayIn(byActionBody, ['data', 'items', 'actions', 'results', 'consumption']);
+  if (rows) {
+    byAction = {};
+    for (const r of rows) {
+      const name = text(r?.action ?? r?.actionName ?? r?.name ?? r?.type, 80);
+      if (!name) continue;
+      const count = n0(r?.count ?? r?.actions ?? r?.actionsCount ?? r?.totalActions) ?? 0;
+      const credits = n0(r?.credits ?? r?.creditsUsed ?? r?.totalCredits) ?? 0;
+      byAction[name] = { count: (byAction[name]?.count ?? 0) + count, credits: (byAction[name]?.credits ?? 0) + credits };
+    }
+  }
   return {
+    assistClients,
+    byAction,
     audit: auditOut,
     devAssist: [users1y, fixed1y, users30d].some(Boolean) ? { users: total(users1y), fixes: total(fixed1y), byScanner: byCategory(fixed1y), users30d: total(users30d) } : null,
     aiAssist: [triages, remediations, remBy].some(Boolean) ? { triages: total(triages), remediations: total(remediations), byOutcome: byCategory(remBy) } : null,

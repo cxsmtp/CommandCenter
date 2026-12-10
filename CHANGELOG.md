@@ -2,6 +2,24 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.103 · 2026-12-10
+
+**Success criteria: the missing flows from the second capability map**
+
+- AI coding agents and IDEs: developers using Developer Assist from each
+  client (GET /api/contributors/insights_details): Claude Code, Kiro, Cursor,
+  VS Code, Visual Studio are proven by it; a client listed with nobody
+  counted (Copilot, Eclipse) is partial. Windsurf stays unseen.
+- Risk Orchestration: also proven by DAST correlation runs, from paid AI
+  actions by kind (GET /api/credits/consumption/by-action, 90 days), which
+  also backs Triage and Remediation Assist.
+- LLM Scanner: AI models found in the code are partial, with their risk
+  review confirmed by the SE.
+- Skills Scanner: proven by skills found, saying Checkmarx One does not
+  risk-score them yet.
+- SBOM: says plainly that an SBOM exported from a scan leaves no trace, so it
+  is confirmed by hand; SBOMs generated as reports are proven.
+
 ## 1.0.102 · 2026-12-10
 
 **Success criteria proven from what Checkmarx One records (first part of the capability map)**
