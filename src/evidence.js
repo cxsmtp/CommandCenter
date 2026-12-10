@@ -84,11 +84,13 @@ export function proofOf(capId, { proof = null, snapshot = null, projects = [], s
   const ev = snapshot?.evidence ?? {};
   const audit = ev.audit ?? null;
   const where = WHERE[capId] ?? '';
-  const scanRef = (s) => (s?.id ? [{ kind: 'scan', id: s.id, project: s.project ?? s.projectName ?? '', at: s.at ?? s.updatedAt ?? null }] : []);
+  const scanRef = (s) => (s?.id ? [{ kind: 'scan', id: s.id, projectId: s.projectId ?? '', project: s.project ?? s.projectName ?? '', at: s.at ?? s.updatedAt ?? null, origin: s.origin ?? '', engines: s.engines ?? [] }] : []);
   // A thing seen in finished scans (the proof record's bucket entry): proven, or only before the POV started.
   const seenIn = (rec, sentence, source = 'GET /api/scans') => {
     if (!rec) return null;
-    const out = result('proven', { at: rec.last, first: rec.first, sentence, refs: scanRef(rec.lastScan), source });
+    // The latest scan that shows it, and the first when it is another one.
+    const refs = [...scanRef(rec.lastScan), ...(rec.firstScan?.id && rec.firstScan.id !== rec.lastScan?.id ? scanRef(rec.firstScan) : [])];
+    const out = result('proven', { at: rec.last, first: rec.first, sentence, refs, source });
     if (since && rec.last && Date.parse(rec.last) < Date.parse(since)) return { ...out, state: 'partial', missing: `Last seen on ${fmt(rec.last)}, more than a month before the POV started (${fmt(start)}): run it again during the POV.` };
     return out;
   };
@@ -125,7 +127,7 @@ export function proofOf(capId, { proof = null, snapshot = null, projects = [], s
       const r = ev.results?.[capId];
       const name = capId === 'secrets' ? 'Secret Detection' : 'Repository Health (OSSF Scorecard)';
       if (r?.count) {
-        const out = result('proven', { at: r.at, sentence: `${name} ran: ${plural(r.count, 'finding')} on ${r.project || 'a project'} (scan ${shortId(r.scanId)}, ${fmt(r.at)}).`, refs: [{ kind: 'scan', id: r.scanId, project: r.project, at: r.at }], source: 'GET /api/results?scan-id=…' });
+        const out = result('proven', { at: r.at, sentence: `${name} ran: ${plural(r.count, 'finding')} on ${r.project || 'a project'} (scan ${shortId(r.scanId)}, ${fmt(r.at)}).`, refs: [{ kind: 'scan', id: r.scanId, projectId: r.projectId ?? '', project: r.project, at: r.at, findings: r.count }], source: 'GET /api/results?scan-id=…' });
         return withWhere(since && r.at && Date.parse(r.at) < Date.parse(since) ? { ...out, state: 'partial', missing: 'Seen before the POV started: run it again during the POV.' } : out);
       }
       const rec = proof?.engines?.microengines;

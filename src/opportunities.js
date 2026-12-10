@@ -46,7 +46,7 @@ export function keepProof(p, seenAt = new Date().toISOString()) {
     sentence: text(p.sentence, 400),
     source: text(p.source, 200),
     where: text(p.where, 200),
-    refs: (p.refs ?? []).slice(0, 3).map((r) => ({ kind: text(r.kind, 20), id: text(r.id, 80), project: text(r.project, 200), at: r.at ?? null })),
+    refs: (p.refs ?? []).slice(0, 3).map((r) => ({ kind: text(r.kind, 20), id: text(r.id, 80), projectId: text(r.projectId, 80), project: text(r.project, 200), at: r.at ?? null, ...(Number.isFinite(r.findings) ? { findings: r.findings } : {}), ...(r.origin ? { origin: text(r.origin, 60) } : {}) })),
   };
 }
 /** A criterion's status in words: one the SE demonstrated says so, never passing for the customer's own result. */

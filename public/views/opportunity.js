@@ -422,6 +422,41 @@ function critProofLine(c, ev, cap) {
   return `<p class="small muted" style="margin:0">${p?.missing ? `To prove it: ${esc(p.missing)}` : lookFor(cap)}${current.opportunity.tenant ? '' : ' Connect the tenant for Kendra to check it.'} Looking at a screen in Checkmarx One leaves nothing to check: if you showed it, set it to Completed successfully.</p>`;
 }
 
+/**
+ * The criterion's evidence, in full: how it stands, what was seen, first and last seen, the scans behind it (each
+ * with a link into Checkmarx One), the API call it was read from and where a person sees it. For one completed in
+ * the tenant, the proof kept then; for one completed before proofs were kept, the old line and today's evidence.
+ */
+function evidencePanel(c, ev, cap) {
+  const o = current.opportunity;
+  const base = o.tenant?.baseUrl ? String(o.tenant.baseUrl).replace(/\/$/, '') : '';
+  const kept = c.status === 'met' && c.statusSource === 'tenant' ? c.autoProof : null;
+  const p = kept ?? ev?.proof ?? null;
+  const tone = { detected: 'ok', partial: 'warn', unseen: 'muted', none: 'muted', mentioned: 'muted' };
+  let head;
+  if (c.status === 'met' && c.statusSource === 'tenant') head = ['ok', `✓ Proven in the customer’s Checkmarx One${kept?.seenAt ? ` · seen ${day(kept.seenAt)}` : c.confirmedAt ? ` · ${day(c.confirmedAt)}` : ''}`];
+  else if (c.status === 'met' && c.proofType === 'demo') head = ['ok', '✓ Demonstrated by the SE'];
+  else if (c.status === 'met') head = ['ok', `✓ Confirmed by ${esc(person(c.confirmedBy) || 'the SE')}${c.confirmedAt ? ` · ${day(c.confirmedAt)}` : ''}${c.confirmNote ? `: ${esc(c.confirmNote)}` : ''} <span class="muted">(not read from the tenant)</span>`];
+  else if (ev?.level === 'detected') head = ['ok', 'Seen in the tenant: marked done at the next read'];
+  else if (ev?.level === 'partial') head = ['warn', 'Partly shown in the tenant'];
+  else if (ev?.level === 'unseen') head = ['muted', 'Checkmarx One does not record this: confirm it by hand once shown'];
+  else head = ['muted', o.tenant ? 'Not seen in the tenant yet' : 'No tenant connected yet'];
+  const scanLink = (r) => (base && r.projectId && r.kind === 'scan' ? ` <a href="${esc(`${base}/projects/${encodeURIComponent(r.projectId)}/scans`)}" target="_blank" rel="noopener noreferrer">Open in Checkmarx One ↗</a>` : '');
+  const refs = (p?.refs ?? []).map((r, i) => `<li><b>${r.kind === 'scan' ? (i === 0 ? 'Latest scan' : 'First scan') : r.kind === 'project' ? 'Project' : r.kind === 'dast' ? 'DAST scan' : esc(r.kind)}</b> ${esc(String(r.id).slice(0, 8))}${r.project ? ` · ${esc(r.project)}` : ''}${r.at ? ` · ${day(r.at)}` : ''}${r.origin ? ` · from ${esc(r.origin)}` : ''}${Number.isFinite(r.findings) ? ` · ${r.findings} findings` : ''}${scanLink(r)}</li>`).join('');
+  const rows = [
+    p?.sentence ? `<div><dt>What was seen</dt><dd>${esc(p.sentence)}</dd></div>` : '',
+    p?.first || p?.at ? `<div><dt>Seen</dt><dd>${p.first && p.first !== p.at ? `first ${day(p.first)}, ` : ''}${p.at ? `latest ${day(p.at)}` : ''}</dd></div>` : '',
+    refs ? `<div><dt>Behind it</dt><dd><ul class="ev-refs">${refs}</ul></dd></div>` : '',
+    p?.missing && c.status !== 'met' ? `<div><dt>Still missing</dt><dd>${esc(p.missing)}</dd></div>` : '',
+    p?.source ? `<div><dt>Read from</dt><dd><code>${esc(p.source)}</code></dd></div>` : '',
+    p?.where ? `<div><dt>Where to see it</dt><dd>Checkmarx One → ${esc(p.where)}${base ? ` · <a href="${esc(base)}" target="_blank" rel="noopener noreferrer">open the tenant ↗</a>` : ''}</dd></div>` : '',
+    // Completed before proofs were kept: the line it was completed on, and today's evidence above it.
+    c.status === 'met' && c.statusSource === 'tenant' && !kept && (c.autoEvidence ?? []).length ? `<div><dt>Completed on</dt><dd>${(c.autoEvidence ?? []).map(esc).join(' · ')}${ev?.level === 'detected' ? '' : ' <span class="muted">(today’s checks do not find it yet: its proof is attached when they do)</span>'}</dd></div>` : '',
+    c.demo && c.status === 'met' ? `<div><dt>Demo</dt><dd>${esc(c.demo.date ?? '')}${c.demo.environment ? ` · ${esc(c.demo.environment)}` : ''}${c.demo.attendees ? ` · seen by ${esc(c.demo.attendees)}` : ''}</dd></div>` : '',
+  ].filter(Boolean).join('');
+  return `<section class="ev-panel ${tone[ev?.level] ?? ''}"><div class="ev-head ${head[0]}-t">${head[1]}</div>${rows ? `<dl class="ev-rows">${rows}</dl>` : !o.tenant ? '' : `<p class="small muted" style="margin:6px 0 0">${lookFor(cap)}</p>`}</section>`;
+}
+
 /** What Kendra looks for in the tenant to mark a capability done, in words. */
 function lookFor(cap) {
   const d = cap?.detect ?? {};
@@ -476,8 +511,7 @@ function openCriterion(c) {
       <div class="row center"><h2 style="flex:1">${esc(c.title)}</h2><button class="btn" data-close>Done</button></div>
       <div class="small muted">${c.priority === 'must' ? 'Must have' : 'Nice to have'}${cap ? ` · in Checkmarx One: ${esc(cap.cxName)}` : ''}</div>
       <div class="status-pick" role="group" aria-label="Status">${statuses.map(([k, l]) => `<button type="button" data-set="${k}" aria-pressed="${c.status === k}" ${ro()}>${esc(l)}</button>`).join('')}</div>
-      ${c.status === 'met' && c.statusSource === 'tenant' ? `<p class="ev ev-detected" style="margin:0">✓ Marked done by itself: ${(c.autoEvidence ?? []).map(esc).join(' · ')}. Choose another status to override it.</p>` : ev && ev.level !== 'none' ? `<p class="ev ev-${ev.level}" style="margin:0">${ev.level === 'detected' ? '● Found in the tenant' : '○ Mentioned in your notes'}: ${ev.evidence.map(esc).join(' · ')}</p>` : '<p class="small muted" style="margin:0">Nothing in the tenant proves it yet.</p>'}
-      ${critProofLine(c, ev, cap)}
+      ${evidencePanel(c, ev, cap)}
       ${cap?.proof ? `<details class="small"><summary>How to show it</summary><p>${esc(cap.proof)}</p>${cap.tech ? `<p class="muted">How Kendra checks: ${esc(cap.tech)}</p>` : ''}</details>` : ''}
       <div>${demoLine(c) || (current.canEdit ? `<button class="btn sm" data-demo="${esc(c.id)}">Record a demo</button> <span class="small muted">If you showed it yourself instead of in their tenant</span>` : '')}</div>
       <label class="field">Notes<textarea id="critNotes" rows="3" ${ro()} placeholder="What the customer saw, what they said">${esc(c.notes ?? '')}</textarea></label>

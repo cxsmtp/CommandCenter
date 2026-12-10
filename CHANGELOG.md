@@ -2,6 +2,18 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.108 · 2026-12-10
+
+**Criterion dialog: the evidence in full**
+
+The dialog's evidence is one panel instead of a line: how it stands (proven in
+the tenant, demonstrated, confirmed by the SE, partly shown, not recorded),
+what was seen, first and latest seen, the scans behind it (the latest and the
+first, each with its project, date, origin and a link to it in Checkmarx One),
+what is still missing, the API call it was read from, and where to see it in
+Checkmarx One. A criterion completed before proofs were kept shows the line it
+was completed on, and its proof once today's checks find it.
+
 ## 1.0.107 · 2026-12-10
 
 **Success criteria: the POV's own projects, "Confirm it was shown", all 64 checked**

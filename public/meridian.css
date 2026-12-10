@@ -742,3 +742,12 @@ details.pd-sec > summary { cursor: pointer; list-style: none; }
 .wz-crit.off b { text-decoration: line-through; opacity: .6; }
 /* Sign-in: getting access with a work address is a button, not a footnote */
 .join-btn { display: block; text-align: center; margin-top: 4px; text-decoration: none; }
+/* A criterion's evidence: how it stands, what was seen, when, the scans behind it, where it was read and seen */
+.ev-panel { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--panel); }
+.ev-head { font-weight: 600; font-size: 13.5px; }
+.ev-rows { display: grid; gap: 6px; margin: 8px 0 0; }
+.ev-rows > div { display: grid; grid-template-columns: 120px 1fr; gap: 10px; font-size: 13px; }
+.ev-rows dt { color: var(--muted); }
+.ev-rows dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.ev-refs { margin: 0; padding-left: 16px; }
+@media (max-width: 600px) { .ev-rows > div { grid-template-columns: 1fr; gap: 2px; } }

@@ -16,7 +16,7 @@ export const PROOF_VERSION = 2;
 
 const done = (s) => /completed|partial/i.test(String(s?.status ?? ''));
 const atOf = (s) => s.updatedAt ?? s.createdAt ?? null;
-const example = (s) => ({ id: s.id, project: s.projectName, branch: s.branch, at: atOf(s), startedAt: s.createdAt, initiator: s.initiator, origin: s.origin, engines: s.engines, scanType: s.scanType, status: s.status, ...(s.done ? { done: s.done } : {}) });
+const example = (s) => ({ id: s.id, projectId: s.projectId ?? '', project: s.projectName, branch: s.branch, at: atOf(s), startedAt: s.createdAt, initiator: s.initiator, origin: s.origin, engines: s.engines, scanType: s.scanType, status: s.status, ...(s.done ? { done: s.done } : {}) });
 
 /** An empty record for a tenant. */
 export const emptyProof = (tenant = '') => ({ v: PROOF_VERSION, tenant, syncedTo: null, scans: 0, engines: {}, scanTypes: {}, origins: {}, projects: {} });

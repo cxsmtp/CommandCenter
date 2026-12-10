@@ -456,7 +456,7 @@ export async function evidenceSources(client, { scans = [] } = {}) {
     if (!list) return;
     for (const [key, type] of [['secrets', 'sscs-secret-detection'], ['scorecard', 'sscs-scorecard']]) {
       const count = list.filter((r) => r?.type === type).length;
-      if (count && !results[key]) results[key] = { count, scanId: scan.id, project: scan.projectName, at: scan.updatedAt ?? scan.createdAt };
+      if (count && !results[key]) results[key] = { count, scanId: scan.id, projectId: scan.projectId, project: scan.projectName, at: scan.updatedAt ?? scan.createdAt };
     }
   });
   // Developer Assist users by client: items[type=DeveloperAssist].insights[] = { sourceName, contributorCount }.
