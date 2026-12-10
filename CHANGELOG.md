@@ -2,6 +2,28 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.110 · 2026-12-10
+
+**Portfolio table made readable; POVs can be left out of Insights**
+
+Table view:
+- Six columns that fit the screen, each answering one question: the POV (with
+  its SE and tenant), when it ends (and the days left or over), its criteria
+  (a bar, met / total, must-haves), its tenant (licence end, expired, or a
+  connection that fails, by cause), its outlook, and what it needs (health
+  with the reason). The single-value columns stay under Columns; a column
+  empty in every row is left out.
+- Rows grouped by stage (POV running, before the POV, completed or on hold,
+  won or lost), each group with its count and how many need you, and folding
+  away; within a group the most urgent first, then the soonest to end.
+- No filter box under every column: "Filter by column" shows them when
+  wanted. No sideways scrolling on a laptop screen. Everyone starts on the new
+  layout once; columns chosen after that are kept.
+
+Leave out of Insights (••• on a POV): a test, internal or demo POV stays on
+the Portfolio, marked, and counts in no Insights number, roll-up or daily
+reading until it is counted again.
+
 ## 1.0.109 · 2026-12-10
 
 **Tenants: read continuously, a refused connection named, Refresh with progress**

@@ -43,7 +43,7 @@ export async function renderOpportunity(main, id, tab, { crumbs, drawer = null }
         <h1>${esc(o.customer)}</h1>
         <div class="opp-line">
           ${d.canEdit ? `<label class="stage-pick" title="Move to another stage"><span class="sr">Stage</span><select id="stagePick">${Object.entries(state.meta.stages).map(([k, l]) => `<option value="${k}" ${k === o.stage ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>` : stageBadge(o.stage)}
-          ${daysBadge(r)}${r.muted ? '<span class="badge">Muted</span>' : ''}
+          ${daysBadge(r)}${r.muted ? '<span class="badge">Muted</span>' : ''}${o.insightsOff ? '<span class="badge" title="Insights does not count this POV (••• to change)">Left out of Insights</span>' : ''}
           <span class="muted">${esc(r.owner.name)}${o.name !== o.customer ? ` · ${esc(o.name)}` : ''}</span>
         </div>
         ${links.length || o.salesforce ? `<div class="opp-links">${links.join('')}${sfChip(o.salesforce)}</div>` : ''}
@@ -162,6 +162,7 @@ async function oppMenu() {
     `<div class="dbody"><h2>${esc(o.customer)}</h2><nav class="more-list">
       <button type="button" data-m="wizard"><span>Edit in the wizard</span><small class="muted">Every section: details, goals, toolchain, plan, criteria</small></button>
       <button type="button" data-m="edit"><span>Edit details</span><small class="muted">Name, dates, owner, Salesforce and SharePoint links</small></button>
+      <button type="button" data-m="insights"><span>${o.insightsOff ? 'Count it in Insights again' : 'Leave out of Insights'}</span><small class="muted">${o.insightsOff ? 'It is left out of every Insights number now' : 'A test, internal or demo POV: it stays on the Portfolio, Insights does not count it'}</small></button>
       <button type="button" data-m="note"><span>Add a note</span></button>
       <button type="button" data-m="sf"><span>Send the status to Salesforce</span><small class="muted">Through your Email to Salesforce address</small></button>
       <button type="button" data-m="results"><span>Open the results page</span></button>
@@ -177,6 +178,7 @@ async function oppMenu() {
             setTimeout(async () => {
               if (m === 'edit') editDetails();
               if (m === 'wizard') editAll();
+              if (m === 'insights') save({ insightsOff: !o.insightsOff }, o.insightsOff ? 'Counted in Insights again' : 'Left out of Insights');
               else if (m === 'note') doFix('note');
               else if (m === 'results') open(`/api/opportunities/${o.id}/results`, '_blank', 'noopener');
               else if (m === 'delete') removeOpportunity();

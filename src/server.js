@@ -185,7 +185,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     const h = db.read('insightsHistory', {});
     if (h[day] && Date.now() - (h[`${day}:at`] ?? 0) < 3_600_000) return;
     const now = Date.now();
-    h[day] = dayReading(opps.raw().map((o) => row(o, now)));
+    h[day] = dayReading(opps.raw().filter((o) => !o.insightsOff).map((o) => row(o, now)));
     h[`${day}:at`] = now;
     for (const k of Object.keys(h)) if (k.slice(0, 10) < new Date(now - 120 * 86_400_000).toISOString().slice(0, 10)) delete h[k];
     db.write('insightsHistory', h);
@@ -507,6 +507,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       alerts: alertsOf(opp, live, now),
       muted,
       mute: opp.mute,
+      insightsOff: opp.insightsOff === true,
       nextTask,
       value: live?.summary ? valueFor(opp, live) : null,
       creditPool: opp.tenant ? ai.pool(opp) : null,
@@ -1688,7 +1689,9 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     if (route === 'GET /insights') {
       const o = overview(user, url.searchParams);
       const region = url.searchParams.get('region');
-      const rows = region ? o.rows.filter((r) => r.region === region || r.tenant?.regionLabel === region) : o.rows;
+      // POVs left out of Insights (tests, internal, demos) count nowhere here.
+      const counted = o.rows.filter((r) => !r.insightsOff);
+      const rows = region ? counted.filter((r) => r.region === region || r.tenant?.regionLabel === region) : counted;
       recordReading();
       const more = insightsMore(rows, { oppOf: (id) => opps.get(id), catalog, history: db.read('insightsHistory', {}) });
       return send(res, 200, { at: o.at, ...rollups(rows, { teamOf, regionOf }), more, regions: [...new Set(o.rows.map((r) => r.region).filter(Boolean))].sort(), tenantRegions: [...new Set(o.rows.map((r) => r.tenant?.regionLabel).filter(Boolean))].sort() });

@@ -584,6 +584,8 @@ function applyFields(opp, b) {
   if ('reportStyle' in b && ['', 'classic', 'team'].includes(b.reportStyle)) set('reportStyle', b.reportStyle);
   if ('deckTemplateId' in b) set('deckTemplateId', text(b.deckTemplateId, 80));
   if ('povResult' in b && ['', 'successful', 'unsuccessful'].includes(b.povResult)) set('povResult', b.povResult);
+  // Left out of Insights (a test, an internal or a demo POV): it stays on the Portfolio, nothing in Insights counts it.
+  if ('insightsOff' in b) set('insightsOff', b.insightsOff === true);
   if (Array.isArray(b.goals)) {
     opp.goals = b.goals
       .slice(0, 12)

@@ -757,3 +757,20 @@ details.pd-sec > summary { cursor: pointer; list-style: none; }
 .rb-track { height: 6px; border-radius: 99px; background: color-mix(in srgb, var(--accent) 14%, transparent); overflow: hidden; }
 .rb-track > span { display: block; height: 100%; background: var(--accent); transition: width .4s ease; }
 .rb-list { margin: 0; padding-left: 16px; max-height: 180px; overflow-y: auto; font-size: 13px; }
+/* Portfolio table: few columns that fit, grouped by stage, a progress bar, no sideways scrolling on a laptop */
+.ptable { table-layout: auto; width: 100%; }
+.ptable td { vertical-align: top; }
+.ptable td.pt-pov { min-width: 160px; }
+.ptable td.pt-status { min-width: 180px; }
+.pt-why { margin-top: 3px; line-height: 1.35; }
+.pt-prog { display: flex; align-items: center; gap: 8px; }
+.pt-bar { display: inline-block; width: 70px; height: 6px; border-radius: 99px; background: color-mix(in srgb, var(--ink) 10%, transparent); overflow: hidden; }
+.pt-bar > i { display: block; height: 100%; border-radius: 99px; background: var(--accent); }
+.pt-bar > i.ok { background: var(--ok, #1a9b5c); }
+.pt-bar > i.mid { background: var(--accent); }
+.pt-bar > i.low { background: var(--warn, #d08a00); }
+.pt-ghead th { text-align: left; background: color-mix(in srgb, var(--accent) 6%, var(--panel)); padding: 0 !important; position: sticky; top: 0; }
+.pt-ghead button { all: unset; box-sizing: border-box; cursor: pointer; display: block; width: 100%; padding: 8px 12px; font-weight: 600; font-size: 13px; text-transform: none; letter-spacing: 0; }
+.pt-ghead button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ptable td.pt-status, .ptable td.pt-pov { white-space: normal; overflow: visible; }
+.ptable td.pt-status { max-width: none; }

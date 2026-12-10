@@ -169,35 +169,70 @@ function tenantEnd(end, povEnd) {
   if (expired) return `<span class="bad-t" title="The tenant’s licence has ended but the POV is still running: extend it">${day(end)}</span> <span class="small bad-t"><b>expired</b></span>`;
   return `<span${early ? ' class="warn-t" title="The tenant’s licence ends before the POV does: extend it"' : ''}>${day(end)}</span> <span class="small ${left < 0 ? 'muted' : left <= 14 || early ? 'warn-t' : 'muted'}">${left < 0 ? 'ended' : `${left}d`}${early ? ' · before POV end' : ''}</span>`;
 }
+// The table's default columns are few and each answers a question: which POV (and whose, on which tenant), where
+// it stands, how long is left, how far it got, whether the tenant's licence holds, how it is likely to end, and what
+// needs doing. The single-value columns stay available under Columns.
+const timelineCell = (r) => {
+  if (!r.endDate) return '<span class="muted">—</span>';
+  const live = ['pov', 'technical', 'discovery', 'first_call'].includes(r.stage);
+  const d = r.daysLeft;
+  const tag = !live || d == null ? '' : d < 0 ? `<span class="bad-t">${-d} d over</span>` : d === 0 ? '<span class="warn-t">ends today</span>' : `<span class="${d <= 7 ? 'warn-t' : 'muted'}">${d} d left</span>`;
+  return `${day(r.endDate)}${tag ? `<div class="small">${tag}</div>` : ''}`;
+};
+const progressCell = (r) => {
+  const p = r.progress;
+  if (!p.total) return '<span class="muted small">no criteria</span>';
+  const pct = Math.round((100 * p.met) / p.total);
+  return `<div class="pt-prog"><span class="pt-bar"><i style="width:${pct}%" class="${pct >= 80 ? 'ok' : pct >= 40 ? 'mid' : 'low'}"></i></span><b>${p.met}/${p.total}</b></div>${p.must ? `<div class="small ${p.mustMet === p.must ? 'ok-t' : 'muted'}">must-haves ${p.mustMet}/${p.must}</div>` : ''}`;
+};
+const licenceCell = (r) => {
+  if (!r.tenant) return r.stage === 'pov' ? '<span class="warn-t small">no tenant connected</span>' : '<span class="muted">—</span>';
+  if (r.live?.health === 'failed') return `<span class="bad-t small">${esc({ 'tenant-disabled': 'tenant disabled', 'tenant-gone': 'tenant gone', 'key-invalid': 'API key refused', unreachable: 'unreachable' }[r.live.error?.kind] ?? 'cannot be read')}</span>`;
+  const end = r.live?.summary?.license?.end;
+  return end ? tenantEnd(end, r.endDate) : '<span class="muted small">no licence date</span>';
+};
 const COLS = [
-  { key: 'customer', label: 'Customer', on: true, filter: 'text', v: (r) => r.customer, html: (r) => `<b>${esc(r.customer)}</b>${r.name && r.name !== r.customer ? `<div class="small muted">${esc(r.name)}</div>` : ''}` },
-  { key: 'se', label: 'SE', on: true, filter: 'select', v: (r) => r.owner.name },
+  { key: 'pov', label: 'POV', on: true, filter: 'text', v: (r) => `${r.customer} ${r.owner.name} ${r.tenant?.tenant ?? ''}`, sortV: (r) => r.customer, html: (r) => `<b>${esc(r.customer)}</b><div class="small muted">${esc(r.owner.name)}${r.tenant ? ` · ${esc(r.tenant.tenant)}` : ''}${r.insightsOff ? ' · <span title="Insights does not count it">left out of Insights</span>' : ''}</div>` },
+  { key: 'timeline', label: 'Ends', on: true, num: true, filter: 'num', v: (r) => (['pov', 'technical', 'discovery', 'first_call'].includes(r.stage) ? r.daysLeft : null), html: timelineCell },
+  { key: 'progress', label: 'Criteria', on: true, num: true, filter: 'num', v: (r) => (r.progress.total ? Math.round((100 * r.progress.met) / r.progress.total) : null), html: progressCell },
+  { key: 'licence', label: 'Tenant', on: true, filter: 'text', v: (r) => r.live?.summary?.license?.end ?? (r.tenant ? '' : 'none'), html: licenceCell },
+  { key: 'customer', label: 'Customer', on: false, filter: 'text', v: (r) => r.customer, html: (r) => `<b>${esc(r.customer)}</b>${r.name && r.name !== r.customer ? `<div class="small muted">${esc(r.name)}</div>` : ''}` },
+  { key: 'se', label: 'SE', on: false, filter: 'select', v: (r) => r.owner.name },
   { key: 'manager', label: 'Manager', on: false, filter: 'select', v: (r) => r.managers?.[0]?.name ?? '' },
-  { key: 'region', label: 'Region', on: true, filter: 'select', v: (r) => r.region || '' },
-  { key: 'stage', label: 'Stage', on: true, filter: 'select', v: (r) => state.meta.stages[r.stage] ?? r.stage, html: (r) => stageBadge(r.stage) },
+  { key: 'region', label: 'Region', on: false, filter: 'select', v: (r) => r.region || '' },
+  { key: 'stage', label: 'Stage', on: false, filter: 'select', v: (r) => state.meta.stages[r.stage] ?? r.stage, html: (r) => stageBadge(r.stage) },
   { key: 'start', label: 'POV start', on: false, filter: 'text', v: (r) => r.startDate || '', html: (r) => (r.startDate ? day(r.startDate) : '—') },
-  { key: 'end', label: 'POV end', on: true, filter: 'text', v: (r) => r.endDate || '', html: (r) => (r.endDate ? day(r.endDate) : '—') },
-  { key: 'close', label: 'Close date', on: true, filter: 'text', v: (r) => r.closeDate || '', html: (r) => closeCell(r) },
-  { key: 'days', label: 'Days left', on: true, num: true, filter: 'num', v: (r) => (['pov', 'technical', 'discovery', 'first_call'].includes(r.stage) ? r.daysLeft : null), html: (r) => (['pov', 'technical', 'discovery', 'first_call'].includes(r.stage) && r.daysLeft !== null ? `<span class="${r.daysLeft < 0 ? 'bad-t' : r.daysLeft <= 7 ? 'warn-t' : ''}">${r.daysLeft}</span>` : '—') },
-  { key: 'criteria', label: 'Criteria met', on: true, num: true, filter: 'num', v: (r) => (r.progress.total ? Math.round((100 * r.progress.met) / r.progress.total) : null), html: (r) => (r.progress.total ? `${r.progress.met}/${r.progress.total} <span class="small muted">${Math.round((100 * r.progress.met) / r.progress.total)}%</span>` : '—') },
-  { key: 'must', label: 'Must-haves', on: true, num: true, filter: 'num', v: (r) => (r.progress.must ? r.progress.mustMet : null), html: (r) => (r.progress.must ? `<span class="${r.progress.mustMet === r.progress.must ? 'ok-t' : ''}">${r.progress.mustMet}/${r.progress.must}</span>` : '—') },
-  { key: 'tStart', label: 'Tenant start', on: true, filter: 'text', v: (r) => r.live?.summary?.license?.start ?? '', html: (r) => (r.live?.summary?.license?.start ? day(r.live.summary.license.start) : '—') },
-  { key: 'tEnd', label: 'Tenant end', on: true, filter: 'text', v: (r) => r.live?.summary?.license?.end ?? '', html: (r) => tenantEnd(r.live?.summary?.license?.end, r.endDate) },
-  { key: 'tenant', label: 'Tenant', on: true, filter: 'text', v: (r) => r.tenant?.tenant ?? '', html: (r) => (r.tenant ? esc(r.tenant.tenant) : r.stage === 'pov' ? '<span class="warn-t">not connected</span>' : '—') },
-  { key: 'scans', label: 'Scans 7d', on: true, num: true, filter: 'num', v: (r) => n0(r.live?.summary?.scans7d) },
-  { key: 'critical', label: 'Critical', on: true, num: true, filter: 'num', v: (r) => n0(r.live?.summary?.findings?.critical) },
+  { key: 'end', label: 'POV end', on: false, filter: 'text', v: (r) => r.endDate || '', html: (r) => (r.endDate ? day(r.endDate) : '—') },
+  { key: 'close', label: 'Close date', on: false, filter: 'text', v: (r) => r.closeDate || '', html: (r) => closeCell(r) },
+  { key: 'days', label: 'Days left', on: false, num: true, filter: 'num', v: (r) => (['pov', 'technical', 'discovery', 'first_call'].includes(r.stage) ? r.daysLeft : null), html: (r) => (['pov', 'technical', 'discovery', 'first_call'].includes(r.stage) && r.daysLeft !== null ? `<span class="${r.daysLeft < 0 ? 'bad-t' : r.daysLeft <= 7 ? 'warn-t' : ''}">${r.daysLeft}</span>` : '—') },
+  { key: 'criteria', label: 'Criteria met', on: false, num: true, filter: 'num', v: (r) => (r.progress.total ? Math.round((100 * r.progress.met) / r.progress.total) : null), html: (r) => (r.progress.total ? `${r.progress.met}/${r.progress.total} <span class="small muted">${Math.round((100 * r.progress.met) / r.progress.total)}%</span>` : '—') },
+  { key: 'must', label: 'Must-haves', on: false, num: true, filter: 'num', v: (r) => (r.progress.must ? r.progress.mustMet : null), html: (r) => (r.progress.must ? `<span class="${r.progress.mustMet === r.progress.must ? 'ok-t' : ''}">${r.progress.mustMet}/${r.progress.must}</span>` : '—') },
+  { key: 'tStart', label: 'Tenant start', on: false, filter: 'text', v: (r) => r.live?.summary?.license?.start ?? '', html: (r) => (r.live?.summary?.license?.start ? day(r.live.summary.license.start) : '—') },
+  { key: 'tEnd', label: 'Tenant end', on: false, filter: 'text', v: (r) => r.live?.summary?.license?.end ?? '', html: (r) => tenantEnd(r.live?.summary?.license?.end, r.endDate) },
+  { key: 'tenant', label: 'Tenant name', on: false, filter: 'text', v: (r) => r.tenant?.tenant ?? '', html: (r) => (r.tenant ? esc(r.tenant.tenant) : r.stage === 'pov' ? '<span class="warn-t">not connected</span>' : '—') },
+  { key: 'scans', label: 'Scans 7d', on: false, num: true, filter: 'num', v: (r) => n0(r.live?.summary?.scans7d) },
+  { key: 'critical', label: 'Critical', on: false, num: true, filter: 'num', v: (r) => n0(r.live?.summary?.findings?.critical) },
   { key: 'high', label: 'High', on: false, num: true, filter: 'num', v: (r) => n0(r.live?.summary?.findings?.high) },
   { key: 'users', label: 'Users active', on: false, num: true, filter: 'num', v: (r) => n0(r.live?.summary?.users?.active), html: (r) => (r.live?.summary?.users?.total != null ? `${r.live.summary.users.active}/${r.live.summary.users.total}` : '—') },
   { key: 'credits', label: 'Credits used', on: false, num: true, filter: 'num', v: (r) => n0(r.live?.summary?.credits?.used) },
   { key: 'saved', label: 'AI saved (h)', on: false, num: true, filter: 'num', v: (r) => (r.value?.hours ? Math.round(r.value.hours) : null) },
   { key: 'outlook', label: 'Outlook', on: true, num: true, filter: 'num', v: (r) => n0(r.prediction?.score), html: (r) => { const sc = r.prediction?.score; return sc == null ? '—' : `<span class="score ${sc >= 70 ? 'ok' : sc >= 40 ? 'warn' : 'bad'}" title="${esc(r.prediction?.label ?? '')}">${sc}</span>`; } },
-  { key: 'health', label: 'Health', on: true, filter: 'select', v: (r) => healthOf(r), html: (r) => { const h = healthOf(r); return `<span class="badge ${h === 'Needs you' ? 'bad' : h === 'Watch' ? 'warn' : h === 'On track' ? 'ok' : ''}">${h}</span>`; } },
-  { key: 'status', label: 'What is going on', on: true, filter: 'text', v: (r) => why(r)[1], html: (r) => { const [t, x] = why(r); return `<span class="${t ? `${t}-t` : ''}">${esc(x)}</span>`; } },
+  { key: 'health', label: 'Health', on: false, filter: 'select', v: (r) => healthOf(r), html: (r) => { const h = healthOf(r); return `<span class="badge ${h === 'Needs you' ? 'bad' : h === 'Watch' ? 'warn' : h === 'On track' ? 'ok' : ''}">${h}</span>`; } },
+  { key: 'status', label: 'Needs', on: true, filter: 'text', v: (r) => `${healthOf(r)} ${why(r)[1]}`, sortV: (r) => ({ 'Needs you': 0, Watch: 1, 'On track': 2, 'Before the POV': 3, Closed: 4 })[healthOf(r)] ?? 5, html: (r) => { const h = healthOf(r); const [t, x] = why(r); return `<span class="badge ${h === 'Needs you' ? 'bad' : h === 'Watch' ? 'warn' : h === 'On track' ? 'ok' : ''}">${h}</span><div class="small ${t ? `${t}-t` : 'muted'} pt-why">${esc(x)}</div>`; } },
   { key: 'next', label: 'Next task', on: false, filter: 'text', v: (r) => (r.nextTask ? `${r.nextTask.title}${r.nextTask.due ? ` (${r.nextTask.due})` : ''}` : '') },
   { key: 'sfStage', label: 'Salesforce stage', on: false, filter: 'select', v: (r) => r.sf?.stage ?? '' },
   { key: 'amount', label: 'Amount', on: false, num: true, filter: 'num', v: (r) => n0(r.sf?.amount ?? r.amount) },
   { key: 'note', label: 'Last note', on: false, filter: 'text', v: (r) => r.lastNoteAt ?? '', html: (r) => (r.lastNoteAt ? ago(r.lastNoteAt) : '—') },
 ];
+// The table's new layout (1.0.110): everyone starts on it once; their own choice of columns after that is kept.
+if (ui.tableV !== 2) {
+  ui.cols = null;
+  ui.colsKnown = null;
+  ui.colFilter = {};
+  ui.sort = null;
+  ui.tableV = 2;
+  local.set('cc.dash', ui);
+}
 // A column added since someone chose theirs is shown when it is on by default (they can hide it again).
 if (ui.cols) {
   const known = new Set(ui.colsKnown ?? ui.cols);
@@ -238,29 +273,66 @@ function tableRows(rows) {
   if (s) {
     const dir = ui.sort.dir === 'desc' ? -1 : 1;
     out = [...out].sort((a, b) => {
-      const x = s.v(a);
-      const y = s.v(b);
+      const x = (s.sortV ?? s.v)(a);
+      const y = (s.sortV ?? s.v)(b);
       if (x === y) return 0;
       if (x === null || x === undefined || x === '') return 1;
       if (y === null || y === undefined || y === '') return -1;
       return (s.num ? x - y : String(x).localeCompare(String(y))) * dir;
     });
   }
+  // No column chosen: the most urgent first (needs you, then watch, …), then the soonest to end.
+  if (!s) out = [...out].sort((a, b) => (STATUS_RANK[healthOf(a)] ?? 5) - (STATUS_RANK[healthOf(b)] ?? 5) || (a.daysLeft ?? 9999) - (b.daysLeft ?? 9999));
   return out;
 }
+const STATUS_RANK = { 'Needs you': 0, Watch: 1, 'On track': 2, 'Before the POV': 3, Closed: 4 };
+// The table's groups, in this order: what is running first.
+const STAGE_GROUPS = [
+  ['running', 'POV running', (r) => r.stage === 'pov'],
+  ['before', 'Before the POV', (r) => ['first_call', 'discovery', 'technical'].includes(r.stage)],
+  ['done', 'POV completed or on hold', (r) => ['completed', 'on_hold'].includes(r.stage)],
+  ['closed', 'Won or lost', (r) => ['won', 'lost'].includes(r.stage)],
+];
 function tableHtml(rows, everything = rows.length) {
-  const cols = shownCols();
+  // A column empty in every row says nothing: left out (it comes back when it has something).
+  const cols = shownCols().filter((c) => c.key === 'pov' || c.key === 'customer' || rows.some((r) => { const v = c.v(r); return v !== null && v !== undefined && v !== '' && v !== 'none'; }));
   const f = ui.colFilter ?? {};
   const list = tableRows(rows);
   const opts = (c) => [...new Set(rows.map((r) => String(c.v(r) ?? '')).filter(Boolean))].sort();
   const arrow = (c) => (ui.sort?.key === c.key ? (ui.sort.dir === 'desc' ? ' ▼' : ' ▲') : '');
   const any = Object.values(f).some(Boolean);
-  return `<div class="panel ptable-wrap"><div class="ptable-meta small muted">${list.length} of ${everything} shown${list.length < everything ? ' · <button class="btn sm ghost" data-act="reset">Show everything</button>' : ''}${any ? ' · <button class="btn sm ghost" data-act="clear-cols">Clear column filters</button>' : ''}<span class="spacer"></span>Filters take text, a choice, or a number like &gt;5, &lt;10, =0</div>
+  return `<div class="panel ptable-wrap"><div class="ptable-meta small muted">${list.length} of ${everything} shown${list.length < everything ? ' · <button class="btn sm ghost" data-act="reset">Show everything</button>' : ''}${any ? ' · <button class="btn sm ghost" data-act="clear-cols">Clear column filters</button>' : ''}<span class="spacer"></span><button class="btn sm ghost" data-act="colfilters" aria-pressed="${Boolean(ui.showColFilters)}" title="A filter under each column: text, a choice, or a number like >5, <10, =0">${ui.showColFilters ? 'Hide column filters' : 'Filter by column'}</button></div>
     <div class="ptable-scroll"><table class="ptable"><thead><tr>${cols.map((c) => `<th class="${c.num ? 'n' : ''}" aria-sort="${ui.sort?.key === c.key ? (ui.sort.dir === 'desc' ? 'descending' : 'ascending') : 'none'}"><button type="button" data-sort="${c.key}" aria-label="Sort by ${esc(c.label)}">${esc(c.label)}${arrow(c)}</button></th>`).join('')}</tr>
-      <tr class="frow">${cols.map((c) => `<th>${c.filter === 'select' ? `<select data-cf="${c.key}" aria-label="Filter ${esc(c.label)}"><option value="">All</option>${opts(c).map((o) => `<option ${f[c.key] === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>` : `<input data-cf="${c.key}" value="${esc(f[c.key] ?? '')}" placeholder="${c.filter === 'num' ? '>0' : 'Filter'}" aria-label="Filter ${esc(c.label)}"${badNum(c, f[c.key]) ? ' aria-invalid="true" title="Use a number, or >, <, = and a number: >5, <10, =0"' : ''}>`}</th>`).join('')}</tr></thead>
-      <tbody>${list.map((r) => `<tr data-row="${esc(r.id)}" class="${ui.open === r.id ? 'selected' : ''}" tabindex="0">${cols.map((c) => `<td class="${c.num ? 'n' : ''}" title="${esc(String(c.v(r) ?? ''))}">${c.html ? c.html(r) : esc(c.v(r) ?? '—') || '—'}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${cols.length}" class="muted">Nothing matches these filters.</td></tr>`}</tbody></table></div></div>`;
+      ${ui.showColFilters || any ? `<tr class="frow">${cols.map((c) => `<th>${c.filter === 'select' ? `<select data-cf="${c.key}" aria-label="Filter ${esc(c.label)}"><option value="">All</option>${opts(c).map((o) => `<option ${f[c.key] === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>` : `<input data-cf="${c.key}" value="${esc(f[c.key] ?? '')}" placeholder="${c.filter === 'num' ? '>0' : 'Filter'}" aria-label="Filter ${esc(c.label)}"${badNum(c, f[c.key]) ? ' aria-invalid="true" title="Use a number, or >, <, = and a number: >5, <10, =0"' : ''}>`}</th>`).join('')}</tr>` : ''}</thead>
+      ${groupedBodies(list, cols)}
+      <tbody hidden>${[].map((r) => `<tr data-row="${esc(r.id)}" class="${ui.open === r.id ? 'selected' : ''}" tabindex="0">${cols.map((c) => `<td class="${c.num ? 'n' : ''}" title="${esc(String(c.v(r) ?? ''))}">${c.html ? c.html(r) : esc(c.v(r) ?? '—') || '—'}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${cols.length}" class="muted">Nothing matches these filters.</td></tr>`}</tbody></table></div></div>`;
+}
+/** The table's rows by stage group, each group under a heading row with its count. */
+function groupedBodies(list, cols) {
+  const row = (r) => `<tr data-row="${esc(r.id)}" class="${ui.open === r.id ? 'selected' : ''}" tabindex="0">${cols.map((c) => `<td class="${c.num ? 'n' : ''} pt-${c.key}">${c.html ? c.html(r) : esc(c.v(r) ?? '—') || '—'}</td>`).join('')}</tr>`;
+  if (!list.length) return `<tbody><tr><td colspan="${cols.length}" class="muted">Nothing matches these filters.</td></tr></tbody>`;
+  return STAGE_GROUPS.map(([key, label, test]) => {
+    const inGroup = list.filter(test);
+    if (!inGroup.length) return '';
+    const closed = (ui.closedGroups ?? []).includes(key);
+    const needs = inGroup.filter((r) => healthOf(r) === 'Needs you').length;
+    return `<tbody class="pt-group"><tr class="pt-ghead"><th colspan="${cols.length}"><button type="button" data-group="${key}" aria-expanded="${!closed}">${closed ? '▸' : '▾'} ${esc(label)} <span class="muted">${inGroup.length}</span>${needs ? ` <span class="bad-t small">· ${needs} need you</span>` : ''}</button></th></tr>${closed ? '' : inGroup.map(row).join('')}</tbody>`;
+  }).join('');
 }
 function wireTable(main, rows) {
+  for (const b of main.querySelectorAll('[data-group]'))
+    b.addEventListener('click', () => {
+      const set = new Set(ui.closedGroups ?? []);
+      set.has(b.dataset.group) ? set.delete(b.dataset.group) : set.add(b.dataset.group);
+      ui.closedGroups = [...set];
+      save();
+      document.dispatchEvent(new CustomEvent('cc:rerender'));
+    });
+  main.querySelector('[data-act="colfilters"]')?.addEventListener('click', () => {
+    ui.showColFilters = !ui.showColFilters;
+    save();
+    document.dispatchEvent(new CustomEvent('cc:rerender'));
+  });
   const rerender = () => document.dispatchEvent(new CustomEvent('cc:rerender'));
   for (const b of main.querySelectorAll('[data-sort]'))
     b.addEventListener('click', () => {
