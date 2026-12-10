@@ -400,6 +400,22 @@ function criteria(d) {
 }
 
 /** Everything about one criterion, in its own sheet. */
+/**
+ * The criterion's proof in the dialog: what proved it (kept with it when the tenant completed it), or for one still
+ * open, what the tenant shows now (proven: done at the next read; partial: what is missing; unseen: confirm by hand).
+ */
+function critProofLine(c, ev, cap) {
+  const when = (iso) => (iso ? day(iso) : '');
+  const where = (p) => (p?.where ? ` <span class="muted">· In Checkmarx One: ${esc(p.where)}</span>` : '');
+  if (c.status === 'met' && c.autoProof) return `<p class="small ok-t" style="margin:0">✓ Proven in the tenant${c.autoProof.seenAt ? ` (seen ${when(c.autoProof.seenAt)})` : ''}: ${esc(c.autoProof.sentence)}${where(c.autoProof)}</p>`;
+  if (c.status === 'met' || c.status === 'na') return '';
+  const p = ev?.proof;
+  if (ev?.level === 'detected') return `<p class="small ok-t" style="margin:0">Seen in the tenant: ${ev.evidence.map(esc).join(' · ')} It is marked done at the next read.${where(p)}</p>`;
+  if (ev?.level === 'partial') return `<p class="small warn-t" style="margin:0">Partly shown: ${esc(p?.sentence ?? '')} <b>Still missing:</b> ${esc(p?.missing ?? '')}${where(p)}</p>`;
+  if (ev?.level === 'unseen') return `<p class="small muted" style="margin:0">${esc(p?.missing ?? '')} Checkmarx One does not record this: set it yourself once shown.</p>`;
+  return `<p class="small muted" style="margin:0">${p?.missing ? `To prove it: ${esc(p.missing)}` : lookFor(cap)}${current.opportunity.tenant ? '' : ' Connect the tenant for Kendra to check it.'} Looking at a screen in Checkmarx One leaves nothing to check: if you showed it, set it to Completed successfully.</p>`;
+}
+
 /** What Kendra looks for in the tenant to mark a capability done, in words. */
 function lookFor(cap) {
   const d = cap?.detect ?? {};
@@ -445,7 +461,7 @@ function openCriterion(c) {
       <div class="small muted">${c.priority === 'must' ? 'Must have' : 'Nice to have'}${cap ? ` · in Checkmarx One: ${esc(cap.cxName)}` : ''}</div>
       <div class="status-pick" role="group" aria-label="Status">${statuses.map(([k, l]) => `<button type="button" data-set="${k}" aria-pressed="${c.status === k}" ${ro()}>${esc(l)}</button>`).join('')}</div>
       ${c.status === 'met' && c.statusSource === 'tenant' ? `<p class="ev ev-detected" style="margin:0">✓ Marked done by itself: ${(c.autoEvidence ?? []).map(esc).join(' · ')}. Choose another status to override it.</p>` : ev && ev.level !== 'none' ? `<p class="ev ev-${ev.level}" style="margin:0">${ev.level === 'detected' ? '● Found in the tenant' : '○ Mentioned in your notes'}: ${ev.evidence.map(esc).join(' · ')}</p>` : '<p class="small muted" style="margin:0">Nothing in the tenant proves it yet.</p>'}
-      ${c.status !== 'met' && c.status !== 'na' ? `<p class="small ${ev?.level === 'detected' ? 'ok-t' : 'muted'}" style="margin:0">${ev?.level === 'detected' ? `Seen in the tenant: ${ev.evidence.map(esc).join(' · ')}. It is marked done at the next read.` : `${lookFor(cap)}${current.opportunity.tenant ? ' Not seen in the tenant yet.' : ' Connect the tenant for Kendra to check it.'} Looking at it in Checkmarx One leaves nothing to check: if you showed it, set it to Completed successfully.`}</p>` : ''}
+      ${critProofLine(c, ev, cap)}
       ${cap?.proof ? `<details class="small"><summary>How to show it</summary><p>${esc(cap.proof)}</p>${cap.tech ? `<p class="muted">How Kendra checks: ${esc(cap.tech)}</p>` : ''}</details>` : ''}
       <div>${demoLine(c) || (current.canEdit ? `<button class="btn sm" data-demo="${esc(c.id)}">Record a demo</button> <span class="small muted">If you showed it yourself instead of in their tenant</span>` : '')}</div>
       <label class="field">Notes<textarea id="critNotes" rows="3" ${ro()} placeholder="What the customer saw, what they said">${esc(c.notes ?? '')}</textarea></label>

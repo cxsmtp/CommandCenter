@@ -55,9 +55,32 @@ export function scanTypeOf(scan) {
   if (!engines.includes('ai')) return 'none';
   const configs = Array.isArray(scan?.metadata?.configs) ? scan.metadata.configs : [];
   const ai = configs.find((c) => String(c?.type ?? '').toLowerCase() === 'ai')?.value;
+  const yes = (v) => v === true || v === 'true';
+  // (The Checkmarx One capability map, Dec 2026: Fusion is configs.ai.fusionEnabled, LLM-based SAST is
+  // configs.ai.pansophiaEnabled, both strings.)
+  if (yes(ai?.fusionEnabled)) return 'fusion';
+  if (yes(ai?.pansophiaEnabled)) return 'last';
   const on = ai?.fusionEnabled;
   return on === false || on === 'false' ? 'last' : 'fusion';
 }
+
+/** The engines that finished in a scan (statusDetails Completed), each with how long it took in seconds. */
+export function enginesDone(scan) {
+  const out = {};
+  for (const d of Array.isArray(scan?.statusDetails) ? scan.statusDetails : []) {
+    if (!/^completed$/i.test(String(d?.status ?? ''))) continue;
+    const name = engineNames([d?.name])[0];
+    if (!name) continue;
+    const secs = (Date.parse(d?.endDate) - Date.parse(d?.startDate)) / 1000;
+    out[name] = Number.isFinite(secs) && secs >= 0 ? Math.round(secs) : null;
+  }
+  return out;
+}
+const incrementalOf = (scan) => {
+  if (scan?.isIncremental === true || scan?.isIncremental === 'true') return true;
+  const sast = (Array.isArray(scan?.metadata?.configs) ? scan.metadata.configs : []).find((c) => String(c?.type ?? '').toLowerCase() === 'sast')?.value;
+  return sast?.incremental === true || sast?.incremental === 'true';
+};
 
 const ORIGIN_LABELS = [
   [/jenkins/i, 'Jenkins'],
@@ -103,6 +126,9 @@ export function slimScan(s) {
     userAgent: text(s.userAgent, 200),
     sourceType: text(s.sourceType, 40),
     engines: engineNames(s.engines),
+    // Each engine that finished, with its time (seconds), and whether SAST ran incrementally.
+    done: enginesDone(s),
+    incremental: incrementalOf(s),
     scanType: scanTypeOf(s),
     reason: /fail/i.test(String(s.status)) ? failureReason(s) : '',
   };
@@ -342,10 +368,115 @@ export async function aspm(client, connection = null) {
     aiInventory: aiCount == null ? null : { assets: aiCount },
     contributors: contributors && typeof contributors === 'object' ? { total: n0(contributors.total), tools } : null,
     schedules: scheduleList ? { total: n0(schedules?.total_count) ?? scheduleList.length, active: scheduleList.filter((x) => x?.active !== false).length } : null,
-    policies: policies ? { made: made.length, applied: made.filter((x) => x.projects?.length || x.tags?.length).length, breakBuild: made.filter((x) => x.breakBuild || x.netNewBreakBuild).length, violations } : null,
-    dast: envs ? { environments: n0(dast?.totalItems) ?? envs.length, scanned: dastScans.length, lastScanAt: dastScans[0] ? new Date(dastScans[0]).toISOString() : null } : null,
+    policies: policies ? { made: made.length, applied: made.filter((x) => x.projects?.length || x.tags?.length).length, breakBuild: made.filter((x) => x.breakBuild || x.netNewBreakBuild).length, violations, lastViolated: made.map((x) => Date.parse(x?.lastViolated)).filter(Number.isFinite).sort((a, b) => b - a).map((t) => new Date(t).toISOString())[0] ?? null } : null,
+    dast: envs ? { environments: n0(dast?.totalItems) ?? envs.length, scanned: dastScans.length, lastScanAt: dastScans[0] ? new Date(dastScans[0]).toISOString() : null, finished: dastFinished(envs) } : null,
     cloud: accounts ? { accounts: n0(cloud?.total) ?? accounts.length, lastScanAt: last ? new Date(last).toISOString() : null } : null,
   };
+}
+
+/**
+ * What proves the POV's success criteria beyond the scans (from the Checkmarx One capability map, Dec 2026), read with
+ * the slow parts. Counts, names of reports and dates only; nothing about people, no code, no findings' content.
+ *   audit       GET /api/audit-events (the latest 1,000): reports asked for (report.request, by report name, SBOMs
+ *               among them), API keys made, roles given, triage changes, the Checkmarx MCP's own actions ("MCP: …")
+ *   devAssist   POST /api/data_analytics/devAssist: developers using Developer Assist and the fixes, by scanner (1 year)
+ *   aiAssist    POST /api/data_analytics/aiTriage: AI triages and remediations, pull requests opened and merged (1 year)
+ *   aiAssets    GET /api/ai-sc/global-inventory/results/aggregate?group-by=assetType: AI models, agents, MCP servers
+ *               and clients, skills found in the code, by type
+ *   results     GET /api/results?scan-id=…: secrets (sscs-secret-detection) and Repository Health (sscs-scorecard)
+ *               findings on the latest scans that ran the micro-engines
+ *   scmOrgs     GET /api/repos-manager/organizations/count: code-host organizations connected
+ *   presets     GET /api/preset-manager/{sast,iac}/presets: the tenant's own presets, and how many are in use
+ * Each part on its own: one this tenant lacks, or one that fails, is null and the others stand.
+ */
+export async function evidenceSources(client, { scans = [] } = {}) {
+  const soft = (fn) => fn().catch(() => null);
+  const filters = { tags: [], states: [], groups: [], projects: [], applications: [], scanners: [], branchNames: [], environments: [], severities: [] };
+  const kpi = (area, k, range = '1y') => soft(() => client.request(`/api/data_analytics/${area}`, { method: 'POST', body: { kpi: k, format: 'category', filters, range: { definedRange: range }, step: '1d' }, retries: 1 }));
+  const total = (r) => n0(r?.total ?? r?.data?.total ?? r?.value ?? r?.data?.value) ?? (Array.isArray(r?.data) ? r.data.reduce((t, x) => t + (n0(x?.value) ?? 0), 0) : null);
+  const byCategory = (r) => (Array.isArray(r?.data) ? Object.fromEntries(r.data.filter((x) => x?.category).map((x) => [text(x.category, 40), n0(x.value) ?? 0])) : null);
+  // The micro-engines' results on the latest scans that ran them (at most 3 scans): secrets and Repository Health.
+  const micro = scans.filter((x) => x.done?.microengines !== undefined || (x.engines ?? []).includes('microengines')).filter((x) => /completed|partial/i.test(x.status)).slice(0, 3);
+  const [audit, users1y, fixed1y, users30d, triages, remediations, remBy, inventory, orgs, sastPresets, iacPresets, ...microResults] = await Promise.all([
+    soft(() => client.request('/api/audit-events', { query: { limit: 1000, offset: 0 }, retries: 1 })),
+    kpi('devAssist', 'unique_users'),
+    kpi('devAssist', 'fixed_by_scanner'),
+    kpi('devAssist', 'unique_users', '30d'),
+    kpi('aiTriage', 'total_triages'),
+    kpi('aiTriage', 'total_remediations'),
+    kpi('aiTriage', 'remediations'),
+    soft(() => client.request('/api/ai-sc/global-inventory/results/aggregate', { query: { 'group-by': 'assetType' }, retries: 1 })),
+    soft(() => client.request('/api/repos-manager/organizations/count', { retries: 1 })),
+    soft(() => client.request('/api/preset-manager/sast/presets', { query: { limit: 100, offset: 0, 'include-details': true }, retries: 1 })),
+    soft(() => client.request('/api/preset-manager/iac/presets', { query: { limit: 100, offset: 0 }, retries: 1 })),
+    ...micro.map((x) => soft(() => client.request('/api/results', { query: { 'scan-id': x.id, limit: 1000, offset: 0 }, retries: 1 }))),
+  ]);
+  // The audit log, by event: how many and the latest; reports by name; the MCP's own actions.
+  let auditOut = null;
+  const events = arrayIn(audit, ['events', 'auditEvents', 'data', 'items', 'results']);
+  if (events) {
+    const byType = {};
+    const reports = {};
+    let mcp = null;
+    let oldest = null;
+    for (const e of events) {
+      const type = text(e?.eventType ?? e?.type ?? e?.actionType, 60);
+      const at = e?.eventDate ?? e?.date ?? e?.createdAt ?? e?.timestamp ?? null;
+      if (!type) continue;
+      const t = Date.parse(at);
+      const later = (cur) => (Number.isFinite(t) && (!cur || t > Date.parse(cur)) ? new Date(t).toISOString() : cur);
+      byType[type] = { count: (byType[type]?.count ?? 0) + 1, last: later(byType[type]?.last ?? null) };
+      if (Number.isFinite(t) && (!oldest || t < Date.parse(oldest))) oldest = new Date(t).toISOString();
+      const data = e?.data && typeof e.data === 'object' ? e.data : e?.details && typeof e.details === 'object' ? e.details : {};
+      if (type === 'report.request') {
+        const name = text(data.reportName ?? data.reportType ?? e?.reportName ?? '', 80) || 'report';
+        reports[name] = { count: (reports[name]?.count ?? 0) + 1, last: later(reports[name]?.last ?? null) };
+      }
+      if (/^mcp:/i.test(String(e?.message ?? data.message ?? ''))) mcp = { count: (mcp?.count ?? 0) + 1, last: later(mcp?.last ?? null) };
+    }
+    auditOut = { events: events.length, from: oldest, byType, reports, mcp };
+  }
+  const groups = arrayIn(inventory, ['groupsCounter', 'groups', 'data', 'items']);
+  const aiAssets = groups ? Object.fromEntries(groups.filter((g) => g?.assetTypeName || g?.name).map((g) => [text(g.assetTypeName ?? g.name, 40), n0(g.count) ?? 0])) : null;
+  const custom = (body) => {
+    const list = arrayIn(body, ['presets', 'data', 'items', 'results']);
+    if (!list) return null;
+    const mine = list.filter((p) => p?.custom === true || p?.custom === 'true');
+    return { custom: mine.length, inUse: mine.filter((p) => (n0(p?.associatedProjects) ?? (Array.isArray(p?.associatedProjects) ? p.associatedProjects.length : 0)) > 0).length };
+  };
+  const results = {};
+  micro.forEach((scan, i) => {
+    const list = arrayIn(microResults[i], ['results', 'data', 'items']);
+    if (!list) return;
+    for (const [key, type] of [['secrets', 'sscs-secret-detection'], ['scorecard', 'sscs-scorecard']]) {
+      const count = list.filter((r) => r?.type === type).length;
+      if (count && !results[key]) results[key] = { count, scanId: scan.id, project: scan.projectName, at: scan.updatedAt ?? scan.createdAt };
+    }
+  });
+  return {
+    audit: auditOut,
+    devAssist: [users1y, fixed1y, users30d].some(Boolean) ? { users: total(users1y), fixes: total(fixed1y), byScanner: byCategory(fixed1y), users30d: total(users30d) } : null,
+    aiAssist: [triages, remediations, remBy].some(Boolean) ? { triages: total(triages), remediations: total(remediations), byOutcome: byCategory(remBy) } : null,
+    aiAssets,
+    results: micro.length ? results : null,
+    scmOrgs: orgs == null ? null : n0(orgs?.count ?? orgs?.total ?? orgs),
+    presets: sastPresets || iacPresets ? { sast: custom(sastPresets), iac: custom(iacPresets) } : null,
+  };
+}
+
+/** DAST environments with a finished scan that has results, by kind (web DAST, API, MCP): how many and the latest. */
+function dastFinished(envs) {
+  const out = {};
+  for (const e of envs) {
+    if (!(e?.hasResults === true || e?.hasResults === 'true') || !/^finished/i.test(String(e?.lastStatus ?? ''))) continue;
+    const kind = /mcp/i.test(e?.scanType ?? '') ? 'mcp' : /api/i.test(e?.scanType ?? '') ? 'api' : 'web';
+    const at = Date.parse(e?.lastScanTime);
+    const cur = out[kind];
+    const row = { count: (cur?.count ?? 0) + 1, last: cur?.last ?? null, scanId: cur?.scanId ?? '', risk: cur?.risk ?? '' };
+    if (Number.isFinite(at) && (!row.last || at > Date.parse(row.last))) Object.assign(row, { last: new Date(at).toISOString(), scanId: text(e?.lastScanID ?? e?.lastScanId, 80), risk: text(e?.riskLevel, 20) });
+    out[kind] = row;
+  }
+  return out;
 }
 
 /** Built-in SAST presets have small ids; those a tenant makes get large generated ones. */
@@ -596,9 +727,9 @@ export async function collect(connection, { client = new CxClient(connection), n
   // The Analytics dashboard for the POV's projects: every project but those muted on the POV (demos, tests).
   const muted = new Set(scope?.exclude ?? []);
   const analyticsScope = { projectIds: muted.size ? projects.list.map((p) => p.id).filter((pid) => !muted.has(pid)) : [], range: scope?.range ?? '30d' };
-  const [creditInfo, ai, people, aspmInfo, analyticsInfo] = keep
-    ? [previous.credits ?? null, previous.ai ?? null, previous.people ?? null, previous.aspm ?? null, previous.analytics ?? null]
-    : await Promise.all([part('credits', () => credits(client, names), null), part('ai', () => tenantAi(client), null), part('people', () => iamPeople(client, connection, now), null), part('aspm', () => aspm(client, connection), null), part('analytics', () => analytics(client, analyticsScope), null)]);
+  const [creditInfo, ai, people, aspmInfo, analyticsInfo, evidenceInfo] = keep
+    ? [previous.credits ?? null, previous.ai ?? null, previous.people ?? null, previous.aspm ?? null, previous.analytics ?? null, previous.evidence ?? null]
+    : await Promise.all([part('credits', () => credits(client, names), null), part('ai', () => tenantAi(client), null), part('people', () => iamPeople(client, connection, now), null), part('aspm', () => aspm(client, connection), null), part('analytics', () => analytics(client, analyticsScope), null), part('evidence', () => evidenceSources(client, { scans }), null)]);
   const findings = projects.list.length ? await part('findings', () => latestFindings(client, projects.list.map((p) => p.id)), null) : { critical: 0, high: 0, medium: 0, low: 0, info: 0, total: 0, byProject: {} };
   // Malicious packages: asked of the latest scans with the slow parts, kept in between.
   if (aspmInfo && findings?.byProject) {
@@ -614,7 +745,7 @@ export async function collect(connection, { client = new CxClient(connection), n
   }
   const recent = scans.filter((s) => timeOf(s.createdAt) >= timeOf(since)).slice(0, MAX_SCANS);
   const older = scans.length > recent.length ? scans.filter((s) => timeOf(s.createdAt) < timeOf(since)) : [];
-  return { at: new Date(now).toISOString(), ms: Date.now() - started, identity, projects, scans: recent, older, active, findings, credits: creditInfo, ai, people, aspm: aspmInfo, analytics: analyticsInfo, errors };
+  return { at: new Date(now).toISOString(), ms: Date.now() - started, identity, projects, scans: recent, older, active, findings, credits: creditInfo, ai, people, aspm: aspmInfo, analytics: analyticsInfo, evidence: evidenceInfo, errors };
 }
 
 /**

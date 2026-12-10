@@ -482,7 +482,12 @@ test('criteria the tenant proves are completed by themselves; a status set by ha
     return c?.status === 'met' ? c : null;
   });
   assert.equal(sast.statusSource, 'tenant');
-  assert.match(sast.autoEvidence[0], /sast/);
+  assert.match(sast.autoEvidence[0], /SAST finished in \d+ scans?; latest on/);
+  // What proved it is kept with it: when, the line for the customer, the scan behind it, the API call, where to see it.
+  assert.match(sast.autoProof.sentence, /SAST finished/);
+  assert.equal(sast.autoProof.source, 'GET /api/scans');
+  assert.match(sast.autoProof.where, /Scans/);
+  assert.ok(sast.autoProof.refs[0]?.id, 'the scan behind it');
   const d = await call('se1', `/api/opportunities/${ids.alpha}`);
   assert.ok(d.body.opportunity.history.some((h) => /Completed in the tenant: SAST/.test(h.what)));
 
@@ -1008,8 +1013,8 @@ test('ASPM and DAST read the way the portal reads them: counts kept, names and l
   assert.deepEqual(a.feedback, { jira: { apps: 1, projects: 3 }, email: { apps: 1, projects: 2 }, slack: { apps: 1, projects: 0 } });
   assert.deepEqual(a.access, { sso: 1, ssoKinds: ['SAML'], ldap: 1, groups: 2 });
   assert.deepEqual(a.triage, { customStates: 1, customPresets: 1 });
-  assert.deepEqual(a.policies, { made: 2, applied: 1, breakBuild: 1, violations: 12 });
-  assert.deepEqual(a.dast, { environments: 4, scanned: 1, lastScanAt: '2026-11-21T09:00:00.000Z' });
+  assert.deepEqual(a.policies, { made: 2, applied: 1, breakBuild: 1, violations: 12, lastViolated: null });
+  assert.deepEqual(a.dast, { environments: 4, scanned: 1, lastScanAt: '2026-11-21T09:00:00.000Z', finished: {} });
   assert.ok(!/hunter2|Payments|shop\.example|secret\.py|prod|Acme Jira|AppSec|okta|corp|Accepted risk|Acme preset|Nightly|claude-sonnet/.test(JSON.stringify(a)), 'no names, no passwords');
   // A tenant without ASPM answers nothing: every part is null, the read goes on.
   const none = await aspm({ request: async () => Promise.reject(new Error('403')) });

@@ -35,6 +35,7 @@ import { finalDeck } from './deck.js';
 import { wipDeck, checkTemplate, analyzeTemplate } from './wip.js';
 import { SharePoint } from './sharepoint.js';
 import { DeckTemplates, SLIDES, DEFAULT_LAYOUT, SLIDE_VARIANTS, DEFAULT_VARIANTS, cleanLayout, cleanVariants, cleanTitles } from './deck-templates.js';
+import { proofOf } from './evidence.js';
 import { demoOpportunity, demoScreenshot } from './deck-demo.js';
 import { canPreview, previewDeck, fingerprint, prunePreviews, previewProblem } from './deck-preview.js';
 import { lockDataDir, preflight, AdminAlerts, ErrorLog, verifyManifest } from './stability.js';
@@ -374,11 +375,21 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     const facts = snap || proof ? tenantFacts(snap, proof) : null;
     const words = wordsOf(opp);
     const out = {};
+    const latest = opp.tenant ? monitor.snapshot(opp.id) : null;
     for (const c of opp.criteria ?? []) {
       const cap = c.capabilityId || c.capRef ? catalog.get(c.capabilityId || c.capRef) : null;
       const own = { engines: c.engines ?? [], origins: c.origins ?? [], keywords: c.keywords ?? [] };
       const rule = { detect: cap ? { ...cap.detect, engines: [...(cap.detect.engines ?? []), ...own.engines], origins: [...(cap.detect.origins ?? []), ...own.origins], keywords: [...(cap.detect.keywords ?? []), ...own.keywords] } : own };
-      out[c.id] = evaluate(rule, facts, words);
+      const old = evaluate(rule, facts, words);
+      // The capability's own proof (src/evidence.js, from the Checkmarx One capability map): what the API records,
+      // during the POV, with when, what and where. Words in the notes only hint; the old rules stay for the team's own.
+      const p = cap && opp.tenant ? proofOf(cap.id, { proof, snapshot: latest, projects: latest?.projects?.list ?? [], since: opp.startDate || null }) : null;
+      if (!p) {
+        out[c.id] = old;
+        continue;
+      }
+      const level = p.state === 'proven' ? 'detected' : p.state === 'partial' ? 'partial' : p.state === 'unseen' ? 'unseen' : old.level === 'mentioned' ? 'mentioned' : 'none';
+      out[c.id] = { level, evidence: p.sentence ? [p.sentence] : level === 'mentioned' ? old.evidence : [], proof: p };
     }
     return out;
   };
@@ -426,7 +437,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     const opp = opps.get(e.id);
     if (!opp?.tenant || ['won', 'lost'].includes(opp.stage)) return;
     const ev = evidenceOf(opp);
-    const found = (opp.criteria ?? []).filter((c) => ev[c.id]?.level === 'detected' && c.statusSource !== 'manual' && ['not_started', 'in_progress'].includes(c.status)).map((c) => ({ criterionId: c.id, evidence: ev[c.id].evidence }));
+    const found = (opp.criteria ?? []).filter((c) => ev[c.id]?.level === 'detected' && c.statusSource !== 'manual' && ['not_started', 'in_progress'].includes(c.status)).map((c) => ({ criterionId: c.id, evidence: ev[c.id].evidence, proof: ev[c.id].proof ?? null }));
     if (found.length && opps.autoComplete(opp.id, found).length) notify({ id: opp.id });
   });
   function row(opp, now = Date.now(), colour = colours()[opp.id]) {

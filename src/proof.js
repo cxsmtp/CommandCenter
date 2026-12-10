@@ -10,7 +10,7 @@ const MAX_KEYS = 200;
 
 const done = (s) => /completed|partial/i.test(String(s?.status ?? ''));
 const atOf = (s) => s.updatedAt ?? s.createdAt ?? null;
-const example = (s) => ({ id: s.id, project: s.projectName, branch: s.branch, at: atOf(s), startedAt: s.createdAt, initiator: s.initiator, origin: s.origin, engines: s.engines, scanType: s.scanType, status: s.status });
+const example = (s) => ({ id: s.id, project: s.projectName, branch: s.branch, at: atOf(s), startedAt: s.createdAt, initiator: s.initiator, origin: s.origin, engines: s.engines, scanType: s.scanType, status: s.status, ...(s.done ? { done: s.done } : {}) });
 
 /** An empty record for a tenant. */
 export const emptyProof = (tenant = '') => ({ tenant, syncedTo: null, scans: 0, engines: {}, scanTypes: {}, origins: {} });
@@ -42,7 +42,21 @@ export function mergeProof(proof, scans, { tenant = '', at = new Date().toISOStr
   };
   for (const s of scans ?? []) {
     if (!s?.id || !done(s)) continue;
-    for (const e of s.engines ?? []) note(p.engines, e, s);
+    // An engine counts when it finished in the scan (its own status Completed); older reads only knew the list.
+    const finished = s.done && Object.keys(s.done).length ? Object.keys(s.done) : s.engines ?? [];
+    for (const e of finished) note(p.engines, e, s);
+    if (s.incremental) note(p.modes ??= {}, 'incremental', s);
+    // SAST times, incremental and full, on each project (the last 20 of each), for the scan speed criterion.
+    const secs = s.done?.sast;
+    if (Number.isFinite(secs) && !seenIds.has(s.id) && s.projectName) {
+      p.speed ??= {};
+      const k = String(s.projectName).slice(0, 120);
+      const row = (p.speed[k] ??= { inc: [], full: [] });
+      (s.incremental ? row.inc : row.full).push(secs);
+      row.inc = row.inc.slice(-20);
+      row.full = row.full.slice(-20);
+      if (Object.keys(p.speed).length > 200) delete p.speed[Object.keys(p.speed)[0]];
+    }
     if (s.scanType && s.scanType !== 'none') note(p.scanTypes, s.scanType, s);
     for (const o of [s.origin, s.originRaw, s.userAgent]) note(p.origins, o, s);
     if (!seenIds.has(s.id)) {

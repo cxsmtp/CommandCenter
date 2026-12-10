@@ -37,6 +37,18 @@ export function dupKey(c, all) {
   if (c.capRef || c.goal) return all.find((x) => !x.capabilityId && x.capRef === c.capRef && x.capRef) === c ? `id:${c.id}` : `goal:${c.goal}|${String(c.title).trim().toLowerCase()}`;
   return `own:${String(c.title).trim().toLowerCase()}`;
 }
+/** A proof as kept on a criterion (src/evidence.js proofOf), its text and lists bounded. */
+export function keepProof(p, seenAt = new Date().toISOString()) {
+  return {
+    seenAt,
+    at: p.at ?? null,
+    first: p.first ?? null,
+    sentence: text(p.sentence, 400),
+    source: text(p.source, 200),
+    where: text(p.where, 200),
+    refs: (p.refs ?? []).slice(0, 3).map((r) => ({ kind: text(r.kind, 20), id: text(r.id, 80), project: text(r.project, 200), at: r.at ?? null })),
+  };
+}
 /** A criterion's status in words: one the SE demonstrated says so, never passing for the customer's own result. */
 export const statusText = (c) => (c.status === 'met' && c.proofType === 'demo' ? 'Demonstrated by the SE' : CRITERION_STATUS[c.status] ?? '');
 /** The demonstration, in a line (when, where, seen by whom, the recording). */
@@ -254,10 +266,11 @@ export class Opportunities {
     if (!opp || ['won', 'lost'].includes(opp.stage)) return [];
     const now = new Date().toISOString();
     const done = [];
-    for (const { criterionId, evidence } of found) {
+    for (const { criterionId, evidence, proof = null } of found) {
       const c = (opp.criteria ?? []).find((x) => x.id === criterionId);
       if (!c || c.statusSource === 'manual' || !['not_started', 'in_progress'].includes(c.status)) continue;
-      Object.assign(c, { status: 'met', statusSource: 'tenant', proofType: 'tenant', confirmedBy: '', confirmedAt: now, autoEvidence: evidence.slice(0, 5) });
+      // What proved it, kept as it was seen: when, the line for the customer, the scans behind it, the API call, where.
+      Object.assign(c, { status: 'met', statusSource: 'tenant', proofType: 'tenant', confirmedBy: '', confirmedAt: now, autoEvidence: evidence.slice(0, 5), autoProof: proof ? keepProof(proof, now) : null });
       (opp.history ??= []).push({ at: now, by: '', byName: 'Kendra', what: text(`Completed in the tenant: ${c.title} — ${evidence[0] ?? ''}`, 400) });
       this.onHistory?.({ opp, actor: null, what: text(`Completed in the tenant: ${c.title} — ${evidence[0] ?? ''}`, 400) });
       done.push(c.title);
@@ -495,6 +508,7 @@ export const CLEANERS = {
       // (Only autoComplete() sets 'tenant'; whatever a request sends for these fields is ignored.)
       statusSource: existing && status !== existing.status ? 'manual' : existing?.statusSource ?? '',
       autoEvidence: existing?.statusSource === 'tenant' && status === existing.status ? existing.autoEvidence ?? [] : [],
+      autoProof: existing?.statusSource === 'tenant' && status === existing.status ? existing.autoProof ?? null : null,
     };
   },
 };

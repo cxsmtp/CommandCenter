@@ -2,6 +2,26 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.102 · 2026-12-10
+
+**Success criteria proven from what Checkmarx One records (first part of the capability map)**
+
+From the live tenant map (64 capabilities: 38 provable, 16 partly, 10 not):
+- Each scan keeps which engines finished (and their times), whether SAST was
+  incremental, and Fusion vs LLM-based SAST from its own settings
+  (fusionEnabled / pansophiaEnabled).
+- New reads, hourly: the audit log (reports and SBOMs generated, API keys,
+  roles, triage changes, the MCP's actions), Developer Assist and AI Triage /
+  Remediation analytics, the AI inventory by type, Secret Detection and
+  Repository Health findings, code-host organizations, presets in use, DAST
+  environments by kind, policies' last violation.
+- A check per capability (src/evidence.js): proven, partial (set up only, or
+  used more than a month before the POV), none (what is missing), or unseen
+  (the API cannot show it: the SE confirms it).
+- A criterion the tenant completes keeps its proof: when, the line for the
+  customer, the scan behind it, the API call, where to see it.
+- The criterion dialog shows it, and for one still open what is missing.
+
 ## 1.0.101 · 2026-12-10
 
 **POV panel over the page, not beside it**
