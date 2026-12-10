@@ -2,6 +2,26 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.107 · 2026-12-10
+
+**Success criteria: the POV's own projects, "Confirm it was shown", all 64 checked**
+
+- Only the POV's projects count: those named in its plan's "Repositories in
+  scope" (when they exist in the tenant), the muted ones (demos, tests) left
+  out. Scans elsewhere in a shared tenant do not prove its criteria. The proof
+  record keeps what each project proved for this.
+- The proof record is version 2: each tenant's next read takes its whole scan
+  history again, once, so every POV is judged on the new checks. Criteria the
+  tenant completed before get their proof attached at the next read that
+  finds it; no status is changed backwards.
+- "Confirm it was shown…" on a criterion the tenant cannot prove (or not yet):
+  the SE says how (a Jira ticket created, an SSO sign-in); it is completed as
+  confirmed by the SE, with that note in the report, the results page and the
+  deck, never as tenant proof. The Criteria tab says how many were proven in
+  the tenant, demonstrated, and confirmed by the SE.
+- Tests: all 64 capabilities on a tenant shaped like the mapped one, each
+  judged as the map judges it (the deliberate differences written down).
+
 ## 1.0.106 · 2026-12-10
 
 **Checkmarx people get access by themselves, as in the FTR command center**

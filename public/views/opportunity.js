@@ -384,7 +384,7 @@ function criteria(d) {
   }
   if (!all.length) return `<div class="hero-empty"><h2>No success criteria yet</h2><p>Pick a template or the capabilities the customer wants to see. Kendra then marks each one done by itself when the tenant proves it.</p>${current.canEdit ? '<button class="btn primary" data-act="add-caps">Add success criteria</button>' : ''}</div>`;
   return `<div class="crit-top">
-      <div class="crit-sum">${ring(p, { size: 52 })}<div><b>${p.met} of ${p.total} done</b>${p.must ? `<div class="small muted">Must-haves ${p.mustMet} of ${p.must}</div>` : ''}</div></div>
+      <div class="crit-sum">${ring(p, { size: 52 })}<div><b>${p.met} of ${p.total} done</b>${p.must ? `<div class="small muted">Must-haves ${p.mustMet} of ${p.must}</div>` : ''}${proofMix(all)}</div></div>
       <span class="spacer"></span>
       ${current.canEdit && dupCount(all) ? `<button class="btn" data-act="merge-dups" title="The same engine twice (picked on its own and through a business goal), or the same words twice">Merge ${dupCount(all)} duplicate${dupCount(all) === 1 ? '' : 's'}</button>` : ''}
       ${current.canEdit ? '<button class="btn primary" data-act="add-caps">Add</button><button class="btn" data-act="add-custom">Your own</button>' : ''}
@@ -412,6 +412,8 @@ function critProofLine(c, ev, cap) {
   const when = (iso) => (iso ? day(iso) : '');
   const where = (p) => (p?.where ? ` <span class="muted">· In Checkmarx One: ${esc(p.where)}</span>` : '');
   if (c.status === 'met' && c.autoProof) return `<p class="small ok-t" style="margin:0">✓ Proven in the tenant${c.autoProof.seenAt ? ` (seen ${when(c.autoProof.seenAt)})` : ''}: ${esc(c.autoProof.sentence)}${where(c.autoProof)}</p>`;
+  if (c.status === 'met' && c.statusSource === 'tenant') return `<p class="small ok-t" style="margin:0">✓ Completed in the tenant: ${esc((c.autoEvidence ?? [])[0] ?? '')}${ev?.level === 'detected' ? '' : ' <span class="muted">(its proof is attached at the next read that finds it)</span>'}</p>`;
+  if (c.status === 'met' && c.confirmNote) return `<p class="small ok-t" style="margin:0">✓ Confirmed by the SE: ${esc(c.confirmNote)}</p>`;
   if (c.status === 'met' || c.status === 'na') return '';
   const p = ev?.proof;
   if (ev?.level === 'detected') return `<p class="small ok-t" style="margin:0">Seen in the tenant: ${ev.evidence.map(esc).join(' · ')} It is marked done at the next read.${where(p)}</p>`;
@@ -433,6 +435,16 @@ function lookFor(cap) {
     ...(d.aspm ?? []).map((k) => ASPM[k] ?? (k.startsWith('feedback:') ? `a ${k.slice(9)} feedback app set up` : k)),
   ];
   return bits.length ? `Kendra marks it done when the tenant shows ${[...new Set(bits)].slice(0, 3).join(', or ')}.` : 'Kendra cannot see this one in the tenant: set it yourself once shown.';
+}
+
+/** How the completed criteria were proven: by the tenant, demonstrated, confirmed by the SE. */
+function proofMix(list) {
+  const met = list.filter((c) => c.status === 'met');
+  if (!met.length) return '';
+  const tenant = met.filter((c) => c.statusSource === 'tenant').length;
+  const demo = met.filter((c) => c.statusSource !== 'tenant' && c.proofType === 'demo').length;
+  const se = met.length - tenant - demo;
+  return `<div class="small muted">${[tenant && `${tenant} proven in the tenant`, demo && `${demo} demonstrated`, se && `${se} confirmed by the SE`].filter(Boolean).join(' · ')}</div>`;
 }
 
 /** How many criteria repeat another (the same engine, or the same words). */
@@ -469,7 +481,7 @@ function openCriterion(c) {
       ${cap?.proof ? `<details class="small"><summary>How to show it</summary><p>${esc(cap.proof)}</p>${cap.tech ? `<p class="muted">How Kendra checks: ${esc(cap.tech)}</p>` : ''}</details>` : ''}
       <div>${demoLine(c) || (current.canEdit ? `<button class="btn sm" data-demo="${esc(c.id)}">Record a demo</button> <span class="small muted">If you showed it yourself instead of in their tenant</span>` : '')}</div>
       <label class="field">Notes<textarea id="critNotes" rows="3" ${ro()} placeholder="What the customer saw, what they said">${esc(c.notes ?? '')}</textarea></label>
-      ${current.canEdit ? `<div class="dialog-actions"><button type="button" class="btn ghost danger" data-del>Remove</button><span class="spacer"></span><button type="button" class="btn ghost" data-adv>More settings</button></div>` : ''}
+      ${current.canEdit ? `<div class="dialog-actions"><button type="button" class="btn ghost danger" data-del>Remove</button><span class="spacer"></span>${c.status !== 'met' && c.status !== 'na' && ev?.level !== 'detected' ? '<button type="button" class="btn" data-confirm title="Shown to the customer, but the tenant cannot prove it (or not yet): say how it was shown">Confirm it was shown…</button>' : ''}<button type="button" class="btn ghost" data-adv>More settings</button></div>` : ''}
     </div>`,
     {
       onOpen(dl) {
@@ -484,6 +496,14 @@ function openCriterion(c) {
         });
         for (const b of dl.querySelectorAll('[data-set]')) b.addEventListener('click', () => done({ status: b.dataset.set, notes: dl.querySelector('#critNotes').value }, state.meta.criterionStatus[b.dataset.set]));
         dl.querySelector('[data-demo]')?.addEventListener('click', () => (closeDialog(), setTimeout(() => recordDemo(c), 60)));
+        // Confirmed by the SE, with how it was shown (a Jira ticket, a sign-in through SSO…): reports say so, never as tenant proof.
+        dl.querySelector('[data-confirm]')?.addEventListener('click', async () => {
+          closeDialog();
+          const note = await ask(`How was “${c.title}” shown?`, { input: '', placeholder: 'e.g. Jira ticket NW-123 created from a finding; reviewed with the AppSec team', ok: 'Confirm', title: 'Confirm it was shown', detail: 'It is marked completed and shown as confirmed by you, with this note, in the reports.' });
+          if (note === null) return;
+          if (!note.trim()) return toast('Say how it was shown: it goes in the reports.', { bad: true });
+          await item('criteria', { ...c, status: 'met', confirmNote: note.trim() }, 'Confirmed');
+        });
         dl.querySelector('[data-del]')?.addEventListener('click', () => (closeDialog(), setTimeout(() => removeItem('criteria', c.id, 'this success criterion'), 60)));
         dl.querySelector('[data-adv]')?.addEventListener('click', () => (closeDialog(), setTimeout(() => editCriterion(c), 60)));
         on(dl, '[data-watch]', (b) => {

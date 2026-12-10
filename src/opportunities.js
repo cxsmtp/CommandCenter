@@ -282,6 +282,27 @@ export class Opportunities {
     return done;
   }
 
+  /**
+   * Criteria the tenant completed before their proof was kept (before 1.0.107) get it now, from the next read that
+   * proves them. Their status never changes here.
+   */
+  attachProofs(id, list) {
+    if (!list.length) return 0;
+    const all = this.#all();
+    const opp = all.find((o) => o.id === id);
+    if (!opp) return 0;
+    let n = 0;
+    const now = new Date().toISOString();
+    for (const { criterionId, proof } of list) {
+      const c = (opp.criteria ?? []).find((x) => x.id === criterionId);
+      if (!c || c.status !== 'met' || c.statusSource !== 'tenant' || c.autoProof || !proof) continue;
+      c.autoProof = keepProof(proof, now);
+      n += 1;
+    }
+    if (n) this.#save(all);
+    return n;
+  }
+
   remove(actor, id, settings) {
     const opp = this.get(id);
     if (!opp || !this.canView(actor, opp)) throw fail(404, 'No such opportunity.');
@@ -509,6 +530,8 @@ export const CLEANERS = {
       statusSource: existing && status !== existing.status ? 'manual' : existing?.statusSource ?? '',
       autoEvidence: existing?.statusSource === 'tenant' && status === existing.status ? existing.autoEvidence ?? [] : [],
       autoProof: existing?.statusSource === 'tenant' && status === existing.status ? existing.autoProof ?? null : null,
+      // Confirmed by the SE: how it was shown, when the tenant cannot prove it (a ticket created, an SSO sign-in…).
+      confirmNote: status === 'met' ? text(c.confirmNote ?? existing?.confirmNote ?? '', 300) : '',
     };
   },
 };

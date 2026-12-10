@@ -36,6 +36,7 @@ import { wipDeck, checkTemplate, analyzeTemplate } from './wip.js';
 import { SharePoint } from './sharepoint.js';
 import { DeckTemplates, SLIDES, DEFAULT_LAYOUT, SLIDE_VARIANTS, DEFAULT_VARIANTS, cleanLayout, cleanVariants, cleanTitles } from './deck-templates.js';
 import { proofOf } from './evidence.js';
+import { scopedProof } from './proof.js';
 import { demoOpportunity, demoScreenshot } from './deck-demo.js';
 import { canPreview, previewDeck, fingerprint, prunePreviews, previewProblem } from './deck-preview.js';
 import { lockDataDir, preflight, AdminAlerts, ErrorLog, verifyManifest } from './stability.js';
@@ -378,6 +379,10 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     const words = wordsOf(opp);
     const out = {};
     const latest = opp.tenant ? monitor.snapshot(opp.id) : null;
+    // The POV's own projects: those its plan names (Repositories in scope), else all, the muted ones left out. Scans
+    // elsewhere in a shared tenant do not prove this POV's criteria.
+    const scope = povProjects(opp, latest);
+    const scoped = scope.ids ? scopedProof(proof, scope.ids) : proof;
     for (const c of opp.criteria ?? []) {
       const cap = c.capabilityId || c.capRef ? catalog.get(c.capabilityId || c.capRef) : null;
       const own = { engines: c.engines ?? [], origins: c.origins ?? [], keywords: c.keywords ?? [] };
@@ -385,7 +390,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const old = evaluate(rule, facts, words);
       // The capability's own proof (src/evidence.js, from the Checkmarx One capability map): what the API records,
       // during the POV, with when, what and where. Words in the notes only hint; the old rules stay for the team's own.
-      const p = cap && opp.tenant ? proofOf(cap.id, { proof, snapshot: latest, projects: latest?.projects?.list ?? [], since: opp.startDate || null }) : null;
+      const p = cap && opp.tenant ? proofOf(cap.id, { proof: scoped, snapshot: latest, projects: scope.list ?? latest?.projects?.list ?? [], since: opp.startDate || null }) : null;
       if (!p) {
         out[c.id] = old;
         continue;
@@ -395,6 +400,21 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     }
     return out;
   };
+
+  /**
+   * Which of the tenant's projects are the POV's: those whose name or repository matches a line of the plan's
+   * "Repositories in scope" (when it names any that exist), the muted ones (demos, tests) left out. { ids: null } when
+   * every project counts.
+   */
+  function povProjects(opp, snap) {
+    const all = snap?.projects?.list ?? [];
+    const muted = new Set(opp.mute?.projects ?? []);
+    const words = String(opp.plan?.repositories ?? '').split(/[\n,;]+/).map((x) => x.trim().toLowerCase().replace(/^https?:\/\/[^/]+\//, '').replace(/\.git$/, '')).filter((x) => x.length >= 3);
+    let list = all.filter((p) => !muted.has(p.id));
+    const named = words.length ? list.filter((p) => words.some((w) => String(p.name).toLowerCase().includes(w) || String(p.repoUrl ?? '').toLowerCase().includes(w))) : [];
+    if (named.length) list = named;
+    return named.length || muted.size ? { ids: list.map((p) => p.id), list, named: named.length } : { ids: null, list: all, named: 0 };
+  }
 
   function alertsOf(opp, live, now = Date.now()) {
     const out = [];
@@ -441,6 +461,9 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     const ev = evidenceOf(opp);
     const found = (opp.criteria ?? []).filter((c) => ev[c.id]?.level === 'detected' && c.statusSource !== 'manual' && ['not_started', 'in_progress'].includes(c.status)).map((c) => ({ criterionId: c.id, evidence: ev[c.id].evidence, proof: ev[c.id].proof ?? null }));
     if (found.length && opps.autoComplete(opp.id, found).length) notify({ id: opp.id });
+    // Completed by the tenant before proofs were kept: the proof now, where the new checks find it.
+    const backfill = (opp.criteria ?? []).filter((c) => c.status === 'met' && c.statusSource === 'tenant' && !c.autoProof && ev[c.id]?.level === 'detected').map((c) => ({ criterionId: c.id, proof: ev[c.id].proof }));
+    if (backfill.length && opps.attachProofs(opp.id, backfill)) notify({ id: opp.id });
   });
   function row(opp, now = Date.now(), colour = colours()[opp.id]) {
     const key = `${opp.updatedAt}|${colour}|${Math.floor(now / 60_000)}|${ai.ledger(opp.id).length}`;
@@ -2163,6 +2186,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
           // How it was proven, as kept when it was completed: by the tenant (with what and where), or by a person.
           autoProof: c.status === 'met' && c.statusSource === 'tenant' ? c.autoProof ?? null : null,
           statusSource: c.statusSource ?? '',
+          confirmNote: c.confirmNote ?? '',
           scans: opp.tenant ? provingScans(rule, monitor.provingSnapshot(opp.id)) : [],
           timeline: history.filter((h) => h.what.includes(`"${c.title}"`)).map((h) => ({ at: h.at, what: h.what.replace(`"${c.title}": `, '').replace(` "${c.title}"`, ''), by: users.get(h.by)?.name ?? '' })),
         };
