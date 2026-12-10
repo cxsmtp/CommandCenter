@@ -2,6 +2,18 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.104 · 2026-12-10
+
+**Success criteria: how each was proven, in the POV and in what the customer sees**
+
+- Criteria tab: each row says how it stands with its priority: Proven in the
+  tenant, Demonstrated by the SE, Confirmed by the SE; or for one still open,
+  seen in the tenant, partly shown, or not recorded by Checkmarx One.
+- Results page (each criterion's record), success-criteria report and the
+  results deck: "How it was proven" from the proof kept when it completed
+  (what, when, where to see it, the API call, the scan), so it stays after the
+  tenant ends; one confirmed by a person says so, never as tenant proof.
+
 ## 1.0.103 · 2026-12-10
 
 **Success criteria: the missing flows from the second capability map**

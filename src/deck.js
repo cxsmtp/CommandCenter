@@ -116,7 +116,7 @@ export async function finalDeck(opp, { owner, live, people, evidence = {}, categ
       { text: catLabel[c.category] ?? 'Custom', options: { color: MUTED, fontSize: 10 } },
       { text: `${c.title}${c.priority === 'nice' ? ' (nice to have)' : ''}`, options: { color: INK, fontSize: 11 } },
       { text: statusText(c), options: { color: STATUS_COLOR[c.status], bold: true, fontSize: 11, align: 'center', valign: 'middle' } },
-      { text: [demoText(c), c.notes, ...(evidence[c.id]?.level === 'detected' ? evidence[c.id].evidence : [])].filter(Boolean).join(' · ').slice(0, 220), options: { color: MUTED, fontSize: 9 } },
+      { text: [demoText(c), c.status === 'met' && c.autoProof ? `Proven in the tenant: ${c.autoProof.sentence}` : '', c.notes, ...(evidence[c.id]?.level === 'detected' ? evidence[c.id].evidence : [])].filter(Boolean).join(' · ').slice(0, 220), options: { color: MUTED, fontSize: 9 } },
     ]);
     slide.addTable([head, ...body], { x: 0.6, y: 1.65, w: 12.1, colW: [2.2, 4.3, 1.5, 4.1], fontFace: BODY, border: { type: 'solid', color: LINE, pt: 0.5 }, rowH: 0.42, valign: 'middle' });
   }

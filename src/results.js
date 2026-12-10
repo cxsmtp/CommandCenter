@@ -43,6 +43,15 @@ const ICONS = {
 const icon = (key, color) => `<span class="ic" style="--c:${color}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[key] ?? ICONS.code}</svg></span>`;
 
 /** The page. `data` is resultsData()'s answer (src/server.js). */
+/** How a completed criterion was proven: read from the tenant (what, when, where), demonstrated, or confirmed by a person. */
+function provenHow(c) {
+  if (!['done', 'demo'].includes(c.state)) return '';
+  const p = c.autoProof;
+  if (p) return `<h3>How it was proven</h3><p><b>Read from the customer’s Checkmarx One</b>${p.seenAt ? ` on ${day(p.seenAt)}` : ''}: ${esc(p.sentence)}</p><p class="m">${p.where ? `Where to see it: ${esc(p.where)}. ` : ''}${p.source ? `Read from ${esc(p.source)}.` : ''}${p.refs?.length ? ` ${p.refs.map((r) => `${esc(r.kind)} ${esc(String(r.id).slice(0, 8))}${r.project ? ` (${esc(r.project)})` : ''}`).join(', ')}.` : ''}</p>`;
+  if (c.state === 'demo') return '';
+  return `<h3>How it was proven</h3><p>Confirmed by ${esc(c.confirmedBy || 'the Solution Engineer')}${c.confirmedAt ? ` on ${day(c.confirmedAt)}` : ''}: not read from the tenant.</p>`;
+}
+
 export function resultsPage(data, { nonce = '' } = {}) {
   const d = data;
   const v = d.platform;
@@ -282,6 +291,7 @@ function record(c, d) {
   ${c.demo ? `<h3>Demonstrated by the SE</h3><div class="demo"><p><b>${esc(c.demo.by || 'The SE')}</b> showed it on <b>${day(c.demo.date)}</b>${c.demo.environment ? `, in ${esc(c.demo.environment)}` : ''}${c.state === 'demo' ? ', rather than in the customer’s tenant' : ''}.</p>${c.demo.attendees ? `<p class="m">Seen by ${esc(c.demo.attendees)}</p>` : ''}${c.demo.notes ? `<p class="pre">${esc(c.demo.notes)}</p>` : ''}${c.demo.video ? `<button class="play" data-play="${esc(c.id)}">${PLAY} Play the demo <span class="m">${esc(c.demo.video.name)} · ${c.demo.video.size < 1048576 ? `${Math.max(1, Math.round(c.demo.video.size / 1024))} KB` : `${(c.demo.video.size / 1048576).toFixed(1)} MB`}</span></button><div class="vid" id="vid-${esc(c.id)}"></div><p class="m small print-note">The demo video plays in the HTML page.</p>` : ''}${c.demo.recordingUrl ? `<p><a href="${esc(c.demo.recordingUrl)}" target="_blank" rel="noopener noreferrer">Session recording ↗</a></p>` : ''}</div>` : ''}
   ${c.cxName ? `<h3>In Checkmarx One</h3><p>${esc(c.cxName)}</p>` : ''}
   ${c.proof ? `<h3>What was shown</h3><p>${esc(c.proof)}</p>` : ''}
+  ${provenHow(c)}
   <h3>Evidence from Checkmarx One</h3>${c.evidence?.evidence?.length ? `<ul>${c.evidence.evidence.map((x) => `<li>${esc(x)}${c.evidence.level === 'mentioned' ? ' <span class="m">(from the notes)</span>' : ''}</li>`).join('')}</ul>` : '<p class="m">None read from the tenant: confirmed by the Solution Engineer.</p>'}
   ${c.scans.length ? `<h3>Scans that proved it</h3><table class="tbl mini"><thead><tr><th>When</th><th>Project</th><th>Branch</th><th>By</th><th>From</th><th>Why</th></tr></thead><tbody>${c.scans.map((s) => `<tr><td>${stamp(s.at)}</td><td>${esc(s.project)}</td><td>${esc(s.branch)}</td><td>${esc(s.initiator)}</td><td>${esc(s.origin)}</td><td>${esc(s.why.join(', '))}</td></tr>`).join('')}</tbody></table>` : ''}
   ${c.notes ? `<h3>Notes</h3><p class="pre">${esc(c.notes)}</p>` : ''}

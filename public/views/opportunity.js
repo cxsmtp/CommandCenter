@@ -356,13 +356,17 @@ const CRIT_ICON = { met: ['✓', 'ok'], in_progress: ['◐', 'warn'], not_starte
 let critFilter = 'todo';
 /** One short line on where a criterion stands: what proves it, or what is missing. */
 function critNote(c, ev) {
-  if (c.status === 'met' && c.statusSource === 'tenant') return ['ok-t', 'Done by itself in the tenant'];
-  if (c.status === 'met' && c.proofType === 'demo') return ['ok-t', 'Shown in a demo'];
-  if (c.status === 'met') return ['ok-t', `Done${c.confirmedAt ? ` · ${ago(c.confirmedAt)}` : ''}`];
-  if (ev?.level === 'detected') return ['ok-t', 'Found in the tenant'];
-  if (c.demo) return ['', 'Demo recorded'];
-  if (ev?.level === 'mentioned') return ['muted', 'Mentioned in your notes'];
-  return ['muted', c.priority === 'must' ? 'Must have' : 'Nice to have'];
+  // How it stands, and its priority: proven by the tenant, demonstrated, confirmed by the SE; or what the tenant shows.
+  const prio = c.priority === 'must' ? 'Must have' : 'Nice to have';
+  if (c.status === 'met' && c.statusSource === 'tenant') return ['ok-t', `Proven in the tenant${c.autoProof?.seenAt ? ` · ${ago(c.autoProof.seenAt)}` : ''}`];
+  if (c.status === 'met' && c.proofType === 'demo') return ['ok-t', 'Demonstrated by the SE'];
+  if (c.status === 'met') return ['ok-t', `Confirmed by the SE${c.confirmedAt ? ` · ${ago(c.confirmedAt)}` : ''}`];
+  if (ev?.level === 'detected') return ['ok-t', `${prio} · seen in the tenant: done at the next read`];
+  if (ev?.level === 'partial') return ['warn-t', `${prio} · partly shown in the tenant`];
+  if (ev?.level === 'unseen') return ['muted', `${prio} · not recorded by Checkmarx One: confirm by hand`];
+  if (c.demo) return ['', `${prio} · demo recorded`];
+  if (ev?.level === 'mentioned') return ['muted', `${prio} · mentioned in your notes`];
+  return ['muted', prio];
 }
 function criteria(d) {
   const o = d.opportunity;
