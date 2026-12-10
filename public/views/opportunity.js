@@ -120,7 +120,7 @@ const person = (id) => current.people[id] ?? '';
 
 // ——— What to do next: from the gaps, each with the step that fixes it ———
 const FIX = {
-  tenant: 'connect', read: 'connect', key: 'connect', criteria: 'add-caps', 'must-open': 'go-criteria', engines: 'go-criteria', asked: 'add-caps', tools: 'go-criteria',
+  tenant: 'connect', read: 'connect', key: 'connect', 'key-invalid': 'connect', 'tenant-gone': 'connect', 'tenant-disabled': 'go-tenant', unreachable: 'go-tenant', 'tenant-expired': 'go-tenant', 'tenant-ending': 'go-tenant', criteria: 'add-caps', 'must-open': 'go-criteria', engines: 'go-criteria', asked: 'add-caps', tools: 'go-criteria',
   overdue: 'edit', end: 'edit', salesforce: 'edit', sharepoint: 'edit', people: 'go-tenant', quiet: 'go-tenant', pool: 'go-tenant',
   stakeholders: 'add-person', tasks: 'go-notes', result: 'result', 'sf-lost': 'open-sf', 'sf-close': 'open-sf', 'sf-past': 'open-sf', 'sf-won': 'won',
 };

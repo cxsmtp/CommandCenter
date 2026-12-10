@@ -23,6 +23,7 @@ import { mergeProof, historyFrom, proofScans } from './proof.js';
 
 const SLOW_EVERY_MS = 60 * 60_000;
 const MAX_BACKOFF_MS = 60 * 60_000;
+const IDLE_READ_MS = 6 * 60 * 60_000;
 
 /** Two queues, one slot pool: a person's refresh goes ahead of the clock's. */
 class Lanes {
@@ -120,12 +121,16 @@ export class Monitor extends EventEmitter {
   }
 
   /** When the next read is due: longer for a quiet tenant, much longer for a failing one. */
-  #nextDelay(entry) {
+  #nextDelay(entry, id = null) {
     if (entry.error) {
-      // A key Checkmarx One refuses will not start working by itself: once an hour, until it is replaced.
-      if ([400, 401, 403].includes(entry.error.status)) return MAX_BACKOFF_MS;
-      return Math.min(MAX_BACKOFF_MS, this.#intervalMs * 2 ** Math.min(entry.failures, 6));
+      // Tried again for as long as it takes: a refused key or a disabled tenant every hour (they come back when the
+      // key is replaced or the tenant enabled), an unreachable one sooner (a network blip), at most every 15 minutes.
+      if (['key-invalid', 'tenant-disabled', 'tenant-gone'].includes(entry.error.kind) || [400, 401, 403].includes(entry.error.status)) return MAX_BACKOFF_MS;
+      return Math.min(15 * 60_000, this.#intervalMs * 2 ** Math.min(entry.failures, 6));
     }
+    // A POV that is not running (completed, on hold, before the POV): its tenant every 6 hours, so its connection and
+    // licence stay known.
+    if (id && !this.#source.polled(id)) return IDLE_READ_MS;
     const s = summarize(entry.snapshot);
     const quiet = s && !(s.running + s.queued) && (!s.lastActivityAt || Date.now() - Date.parse(s.lastActivityAt) > 3 * 86_400_000);
     return quiet ? this.#intervalMs * 3 : this.#intervalMs;
@@ -151,7 +156,7 @@ export class Monitor extends EventEmitter {
 
   schedule(id, delayMs) {
     const entry = this.#entry(id);
-    delayMs ??= this.#nextDelay(entry);
+    delayMs ??= this.#nextDelay(entry, id);
     clearTimeout(entry.timer);
     entry.nextAt = Date.now() + delayMs;
     entry.timer = setTimeout(() => this.refresh(id).catch(() => {}), delayMs);
@@ -170,7 +175,9 @@ export class Monitor extends EventEmitter {
   refresh(id, { force = false } = {}) {
     const entry = this.#entry(id);
     if (!this.#source.ids().includes(id)) return Promise.resolve(null);
-    if (!force && !this.#source.polled(id)) {
+    // Not running: read every 6 hours (or each hour while it fails), not at the running POVs' pace.
+    const lastAt = Date.parse(entry.error?.at ?? entry.snapshot?.at ?? '') || 0;
+    if (!force && !this.#source.polled(id) && Date.now() - lastAt < (entry.error ? MAX_BACKOFF_MS : IDLE_READ_MS) - 60_000) {
       this.schedule(id);
       return Promise.resolve(entry.snapshot);
     }
@@ -199,7 +206,8 @@ export class Monitor extends EventEmitter {
       } catch (error) {
         entry.failures = (entry.failures ?? 0) + 1;
         this.stats.failures += 1;
-        entry.error = { at: new Date().toISOString(), message: String(error.message ?? error).slice(0, 400), status: error.status ?? 0, failures: entry.failures };
+        // Since when it fails, and why: the tenant disabled or gone, the key refused, or the tenant unreachable.
+        entry.error = { at: new Date().toISOString(), since: entry.error?.since ?? new Date().toISOString(), message: String(error.message ?? error).slice(0, 400), status: error.status ?? 0, kind: error.kind ?? '', failures: entry.failures };
         // A refused key: drop the cached client, so a replaced key is used at once.
         if ([400, 401, 403].includes(error.status)) this.#clients.delete(id);
       } finally {
@@ -253,7 +261,7 @@ export class Monitor extends EventEmitter {
       summary,
       error: entry.error,
       refreshing: Boolean(entry.refreshing),
-      nextAt: entry.nextAt && this.#source.polled(id) ? new Date(entry.nextAt).toISOString() : null,
+      nextAt: entry.nextAt ? new Date(entry.nextAt).toISOString() : null,
       trend: entry.history.slice(-48).map((h) => ({ at: h.at, ch: (h.critical ?? 0) + (h.high ?? 0), scans24h: h.scans24h, running: h.running })),
     };
   }

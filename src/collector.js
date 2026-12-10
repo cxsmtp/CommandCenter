@@ -742,7 +742,7 @@ export async function collect(connection, { client = new CxClient(connection), n
     try {
       return await fn();
     } catch (error) {
-      errors.push({ part: name, message: text(error.message, 300), status: error.status ?? 0 });
+      errors.push({ part: name, message: text(error.message, 300), status: error.status ?? error.httpStatus ?? 0, ...(error.kind ? { kind: error.kind } : {}) });
       return fallback;
     }
   };
@@ -774,7 +774,7 @@ export async function collect(connection, { client = new CxClient(connection), n
   }
   // Nothing at all could be read (a rejected key, an unreachable tenant): the read failed.
   if (['projects', 'scans', 'running'].every((name) => errors.some((e) => e.part === name))) {
-    throw Object.assign(new Error(errors[0].message), { status: errors[0].status, errors });
+    throw Object.assign(new Error(errors[0].message), { status: errors[0].status, errors, kind: errors.find((e) => e.kind)?.kind ?? (/fetch failed|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|timed out|could not reach/i.test(errors[0].message) ? 'unreachable' : undefined) });
   }
   const recent = scans.filter((s) => timeOf(s.createdAt) >= timeOf(since)).slice(0, MAX_SCANS);
   const older = scans.length > recent.length ? scans.filter((s) => timeOf(s.createdAt) < timeOf(since)) : [];

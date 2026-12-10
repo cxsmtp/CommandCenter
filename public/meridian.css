@@ -751,3 +751,9 @@ details.pd-sec > summary { cursor: pointer; list-style: none; }
 .ev-rows dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .ev-refs { margin: 0; padding-left: 16px; }
 @media (max-width: 600px) { .ev-rows > div { grid-template-columns: 1fr; gap: 2px; } }
+/* "Read every POV tenant now": progress, then what it found */
+.refresh-bar { position: fixed; right: 20px; bottom: 20px; z-index: 60; width: min(440px, calc(100vw - 32px)); background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.22); padding: 12px 14px; display: grid; gap: 8px; }
+.rb-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.rb-track { height: 6px; border-radius: 99px; background: color-mix(in srgb, var(--accent) 14%, transparent); overflow: hidden; }
+.rb-track > span { display: block; height: 100%; background: var(--accent); transition: width .4s ease; }
+.rb-list { margin: 0; padding-left: 16px; max-height: 180px; overflow-y: auto; font-size: 13px; }

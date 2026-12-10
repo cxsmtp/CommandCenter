@@ -2,6 +2,24 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.109 · 2026-12-10
+
+**Tenants: read continuously, a refused connection named, Refresh with progress**
+
+- Every POV with a tenant is read, not only running ones: running POVs at the
+  usual pace, others every 6 hours, so a tenant's connection and licence stay
+  known. A failing connection is tried again for as long as it takes: every
+  hour for a refused key or a disabled tenant, every 15 minutes when Checkmarx
+  One cannot be reached.
+- A refused connection says which, from Checkmarx One's own answer: the tenant
+  disabled ("Realm not enabled": the key may be fine), the tenant gone, the
+  API key refused (revoked, expired, another tenant), or unreachable; since
+  when; and the fix, in the POV's to-do (one line, not two) and its health.
+- "Read every POV tenant now" reads every tenant you see whatever the stage
+  (Refresh skipped completed POVs before), shows its progress, and ends with
+  what it found: how many read, criteria newly proven, and each POV with a
+  problem, its cause and a link.
+
 ## 1.0.108 · 2026-12-10
 
 **Criterion dialog: the evidence in full**

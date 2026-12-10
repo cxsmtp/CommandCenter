@@ -94,6 +94,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   const mailer = new Mailer(db);
   const PREVIEWS = path.join(dataDir, 'previews');
   const staticCache = new Map();
+  /** "Read every POV tenant now", per person: how far it got and what it found. */
+  const refreshJobs = new Map();
   const links = new Links(db);
   // Single sign-on with SAML 2.0 (src/sso.js, as in the FTR command center).
   const sso = new Sso({ settings: () => db.read('settings', {}).sso, publicUrl: String(process.env.CC_PUBLIC_URL || '') });
@@ -420,7 +422,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     const out = [];
     const add = (level, what) => out.push({ level, what });
     const pov = opp.stage === 'pov';
-    if (live?.health === 'failed') add('bad', `Cannot read the tenant: ${live.error?.message ?? ''}`);
+    // (A connection that fails is a gap with its cause and its fix: src/insights.js. Not said twice here.)
     const s = live?.summary;
     if (pov && s) {
       const mutedProjects = new Set(opp.mute?.projects ?? []);
@@ -1704,10 +1706,36 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       audit.record(user, 'reports', `Downloaded ${list.length} POV results page${list.length === 1 ? '' : 's'}`);
       return file(res, `POV results ${new Date().toISOString().slice(0, 10)}.zip`, 'application/zip', zip([{ name: 'index.html', data: index }, ...files]));
     }
+    // Read every tenant this person sees, now, whatever the POV's stage: with progress, and a result to show.
     if (route === 'POST /refresh') {
-      monitor.refreshAll(opps.visible(user).filter((o) => o.tenant).map((o) => o.id)).catch(() => {});
-      return send(res, 202, { ok: true });
+      const list = opps.visible(user).filter((o) => o.tenant);
+      const key = user.id;
+      const running = refreshJobs.get(key);
+      if (running && !running.doneAt) return send(res, 202, running);
+      const provenBefore = new Map(list.map((o) => [o.id, (o.criteria ?? []).filter((c) => c.status === 'met' && c.statusSource === 'tenant').length]));
+      const job = { startedAt: new Date().toISOString(), total: list.length, done: 0, ok: 0, problems: [], proven: 0, doneAt: null };
+      refreshJobs.set(key, job);
+      const one = async (o) => {
+        await monitor.refresh(o.id, { force: true }).catch(() => {});
+        const e = monitor.live(o.id).error;
+        const fresh = opps.get(o.id);
+        job.proven += Math.max(0, (fresh?.criteria ?? []).filter((c) => c.status === 'met' && c.statusSource === 'tenant').length - (provenBefore.get(o.id) ?? 0));
+        if (e && Date.parse(e.at) >= Date.parse(job.startedAt)) job.problems.push({ id: o.id, customer: o.customer, kind: e.kind || 'read', message: e.message });
+        else job.ok += 1;
+        job.done += 1;
+      };
+      (async () => {
+        // A few at a time (each tenant's own lane keeps it polite); the slow parts are read as well.
+        const queue = [...list];
+        await Promise.all(Array.from({ length: Math.min(4, queue.length) }, async () => {
+          while (queue.length) await one(queue.shift());
+        }));
+        job.doneAt = new Date().toISOString();
+        audit.record(user, 'tenants', `Read every POV tenant now: ${job.ok} read, ${job.problems.length} with a problem, ${job.proven} criteria newly proven`);
+      })().catch(() => {});
+      return send(res, 202, job);
     }
+    if (route === 'GET /refresh') return send(res, 200, refreshJobs.get(user.id) ?? null);
     if (route === 'POST /keys/inspect') {
       const b = await readBody(req);
       const connection = deriveConnection(b.apiKey, b.overrides ?? {});

@@ -76,7 +76,7 @@ export class TokenProvider {
         signal: AbortSignal.timeout(60_000),
       });
     } catch (error) {
-      throw Object.assign(new AuthError(`Could not reach the Checkmarx One IAM host at ${new URL(tokenUrl).host}: ${networkReason(error)}.`, 502), { cause: error });
+      throw Object.assign(new AuthError(`Could not reach the Checkmarx One IAM host at ${new URL(tokenUrl).host}: ${networkReason(error)}.`, 502), { cause: error, kind: 'unreachable' });
     }
 
     if (!response.ok) {
@@ -86,7 +86,14 @@ export class TokenProvider {
           ? 'The API key is invalid, revoked or expired.'
           : detail;
       // The answer's own words (and status) say which of several reasons it was: src/troubleshoot.js.
-      throw Object.assign(new AuthError(`Checkmarx One rejected the API key (${response.status} ${response.statusText}). ${hint}`.trim()), { httpStatus: response.status, detail });
+      // Which it is, from Checkmarx One's own answer: the tenant switched off (or gone), or the key itself.
+      const kind = connectionProblem(response.status, detail);
+      const said = {
+        'tenant-disabled': `The Checkmarx One tenant is disabled (${response.status}: ${/realm not enabled/i.test(detail) ? 'Realm not enabled' : 'access denied'}). The key may be fine: ask for the tenant to be enabled again.`,
+        'tenant-gone': `The Checkmarx One tenant does not exist any more (${response.status}): it was deleted or renamed.`,
+        'key-invalid': `Checkmarx One refuses the API key (${response.status}): it was revoked, has expired, or belongs to another tenant. Paste a new key.`,
+      }[kind];
+      throw Object.assign(new AuthError(said ?? `Checkmarx One rejected the API key (${response.status} ${response.statusText}). ${hint}`.trim()), { httpStatus: response.status, detail, kind: kind ?? 'key-invalid' });
     }
 
     const data = await response.json();
@@ -97,4 +104,18 @@ export class TokenProvider {
     this.#expiresAt = Date.now() + Math.max(lifetimeMs - EXPIRY_SKEW_MS, 5_000);
     return this.#token;
   }
+}
+
+/**
+ * Why Checkmarx One's sign-in refused: 'tenant-disabled' (the realm is switched off: "Realm not enabled", or access
+ * denied for the whole realm), 'tenant-gone' (no such realm), or 'key-invalid' (the key revoked, expired, for another
+ * tenant: invalid_grant, "Token is not active", "Session not active").
+ */
+export function connectionProblem(status, detail = '') {
+  const d = String(detail);
+  if (/realm\s+not\s+enabled|realm\s+is\s+disabled|tenant\s+(is\s+)?disabled/i.test(d)) return 'tenant-disabled';
+  if (/realm\s+does\s+not\s+exist|realm\s+not\s+found/i.test(d) || status === 404) return 'tenant-gone';
+  if (status === 403 && /access_denied/i.test(d) && !/invalid_grant|token/i.test(d)) return 'tenant-disabled';
+  if ([400, 401, 403].includes(status)) return 'key-invalid';
+  return null;
 }

@@ -206,7 +206,16 @@ test('a draft never invents a recipient', () => {
 });
 
 test('a tenant that cannot be reached fails the read with its reason', async () => {
-  await assert.rejects(collect(deriveConnection(apiKeyFor(mock.origin, 'revoked'))), /rejected the API key/);
+  await assert.rejects(collect(deriveConnection(apiKeyFor(mock.origin, 'revoked'))), (e) => /refuses the API key/.test(e.message) && e.kind === 'key-invalid');
+});
+
+test('a refused connection says which: the tenant disabled or gone, or the key itself', async () => {
+  const { connectionProblem } = await import('../src/cxone/auth.js');
+  assert.equal(connectionProblem(403, '{"error":"access_denied","error_description":"Realm not enabled"}'), 'tenant-disabled', 'Yamaha’s case');
+  assert.equal(connectionProblem(404, '{"error":"Realm does not exist"}'), 'tenant-gone');
+  assert.equal(connectionProblem(400, '{"error":"invalid_grant","error_description":"Token is not active"}'), 'key-invalid');
+  assert.equal(connectionProblem(401, ''), 'key-invalid');
+  assert.equal(connectionProblem(500, 'oops'), null);
 });
 
 test('people in the tenant: IAM users and sign-ins joined with who scanned', async () => {

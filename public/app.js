@@ -238,6 +238,44 @@ function connectStream() {
   };
 }
 
+// ——— Read every POV tenant now: progress while it runs, then what it found ———
+async function refreshAllTenants() {
+  let job;
+  try {
+    job = await api('/refresh', { method: 'POST' });
+  } catch (error) {
+    return toast(error.message, { bad: true });
+  }
+  if (!job?.total) return toast('No POV has a tenant connected yet.');
+  let bar = document.getElementById('refreshBar');
+  if (!bar) {
+    bar = Object.assign(document.createElement('div'), { id: 'refreshBar', className: 'refresh-bar', role: 'status' });
+    document.body.append(bar);
+  }
+  const KIND = { 'tenant-disabled': 'tenant disabled', 'tenant-gone': 'tenant gone', 'key-invalid': 'API key refused', unreachable: 'cannot be reached', read: 'cannot be read' };
+  const draw = (j) => {
+    const pct = Math.round((100 * j.done) / Math.max(1, j.total));
+    const finished = Boolean(j.doneAt);
+    bar.innerHTML = `<div class="rb-top"><b>${finished ? 'Every POV tenant read' : `Reading POV tenants… ${j.done} of ${j.total}`}</b><button type="button" class="btn sm ghost" aria-label="Close">✕</button></div>
+      <div class="rb-track"><span style="width:${pct}%"></span></div>
+      <div class="small">${j.ok} read${j.proven ? ` · <span class="ok-t">${j.proven} criteria newly proven</span>` : ''}${j.problems.length ? ` · <span class="bad-t">${j.problems.length} with a problem</span>` : ''}</div>
+      ${j.problems.length ? `<ul class="rb-list">${j.problems.map((p) => `<li><a href="#/opp/${encodeURIComponent(p.id)}/tenant">${esc(p.customer)}</a>: <b>${esc(KIND[p.kind] ?? p.kind)}</b> <span class="muted small">${esc(p.message)}</span></li>`).join('')}</ul>` : ''}`;
+    bar.querySelector('button').addEventListener('click', () => bar.remove());
+  };
+  draw(job);
+  while (!job.doneAt) {
+    await new Promise((r) => setTimeout(r, 1500));
+    try {
+      job = (await api('/refresh')) ?? job;
+    } catch {
+      break;
+    }
+    if (!document.body.contains(bar)) return;
+    draw(job);
+  }
+  document.dispatchEvent(new CustomEvent('cc:rerender'));
+}
+
 // ——— A new version on the server: the open page moves to it (an open tab keeps running the code it loaded) ———
 let loadedVersion = null;
 let versionBar = null;
@@ -279,10 +317,7 @@ document.addEventListener('click', async (e) => {
     }
     return;
   }
-  if (action === 'refresh-all') {
-    await attempt(() => api('/refresh', { method: 'POST' }), 'Reading every POV tenant…');
-    return;
-  }
+  if (action === 'refresh-all') return refreshAllTenants();
   const go = e.target.closest('[data-go]');
   if (go && !e.target.closest('a, button, input, select, textarea, label')) {
     location.hash = go.dataset.go;

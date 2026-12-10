@@ -77,7 +77,18 @@ export function gaps(opp, row, { facts = null, people = null, catalog = null, no
   if (!live) return out;
   const pov = opp.stage === 'pov';
   if (pov && !opp.tenant) add('bad', 'tenant', 'The POV is running without a Checkmarx One tenant connected', 'Connect the tenant’s API key');
-  if (pov && row.live?.health === 'failed') add('bad', 'read', `The tenant cannot be read: ${row.live.error?.message ?? ''}`.trim(), 'Replace the API key or check the network');
+  // The connection, by its cause: each has its own fix. (Every POV with a tenant, not only running ones.)
+  if (row.live?.health === 'failed') {
+    const e = row.live.error ?? {};
+    const since = e.since ? ` since ${String(e.since).slice(0, 10)}` : '';
+    const how = {
+      'tenant-disabled': ['tenant-disabled', `The Checkmarx One tenant is disabled${since} (Realm not enabled): nothing can be read`, 'Ask for the tenant to be enabled again; Kendra retries every hour'],
+      'tenant-gone': ['tenant-gone', `The Checkmarx One tenant no longer exists${since}`, 'Connect the POV’s current tenant with a new API key'],
+      'key-invalid': ['key-invalid', `Checkmarx One refuses the API key${since}: revoked, expired, or for another tenant`, 'Paste a new API key (Tenant → •••); Kendra retries every hour'],
+      unreachable: ['unreachable', `Checkmarx One cannot be reached${since}: ${e.message ?? ''}`.trim(), 'Check the network from this server; Kendra retries every 15 minutes'],
+    }[e.kind] ?? ['read', `The tenant cannot be read${since}: ${e.message ?? ''}`.trim(), 'Replace the API key or check the network'];
+    if (pov || !['won', 'lost'].includes(opp.stage)) add(pov ? 'bad' : 'warn', how[0], how[1], how[2]);
+  }
   if (['pov', 'completed'].includes(opp.stage) && !p.total) add('bad', 'criteria', 'No success criteria agreed', 'Add them from the capabilities');
   if (pov && !opp.endDate) add('warn', 'end', 'No POV end date', 'Set the end date');
   // The tenant's licence: ended while the POV runs (nothing can be scanned), or ending before the POV does.
