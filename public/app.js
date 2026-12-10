@@ -13,6 +13,7 @@ async function renderDrawer(r) {
   if (!r.open || !['dashboard', 'insights'].includes(r.view)) {
     if (el) {
       el.remove();
+      document.getElementById('drawerScrim')?.remove();
       document.body.classList.remove('drawer-open');
       drawerReturn?.focus?.();
       drawerFor = '';
@@ -25,7 +26,10 @@ async function renderDrawer(r) {
     el.setAttribute('role', 'dialog');
     el.setAttribute('aria-label', 'POV details');
     el.innerHTML = `<div class="drawer-bar"><button class="btn ghost sm" data-drawer="close" aria-label="Close (Esc)">✕ Close</button><span class="spacer"></span><a class="btn ghost sm" data-drawer="full">Open full page ↗</a></div><div class="drawer-body"></div>`;
-    document.body.append(el);
+    // Over the page, not beside it: a backdrop behind the panel closes it when clicked.
+    const scrim = Object.assign(document.createElement('div'), { className: 'drawer-scrim', id: 'drawerScrim' });
+    scrim.addEventListener('click', () => closeDrawer());
+    document.body.append(scrim, el);
     document.body.classList.add('drawer-open');
   }
   const body = el.querySelector('.drawer-body');

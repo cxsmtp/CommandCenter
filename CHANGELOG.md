@@ -2,6 +2,14 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.101 · 2026-12-10
+
+**POV panel over the page, not beside it**
+
+Opening a POV from the Portfolio or Insights slides its panel over the page,
+which keeps its full size and columns, behind a dimmed backdrop. Clicking the
+backdrop, Close or Esc closes it.
+
 ## 1.0.100 · 2026-12-09
 
 **Version log: every release back, with the right numbers**

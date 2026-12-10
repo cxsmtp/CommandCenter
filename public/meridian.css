@@ -207,9 +207,6 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select { mi
 .desk-only { }
 @media (max-width: 760px) { .desk-only { display: none !important; } }
 /* With the drawer open (wide screens), the list keeps only who, the status and the score. */
-body.drawer-open .headline, body.drawer-open .page-head { display: none; }
-body.drawer-open .pov { grid-template-columns: 4px minmax(0, 1fr) auto; }
-body.drawer-open .pov .stage, body.drawer-open .pov .why { display: none; }
 
 /* The sidebar on anything wider than a phone; the tab bar below that. No hamburger anywhere. */
 .menu-btn { display: none !important; }
@@ -563,8 +560,6 @@ details:not([open]) > :not(summary) { display: none; }
   .pv2 .score.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
   .pv2 .score.warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); }
   .pv2 .score.bad { color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); }
-  body.drawer-open .pv2 .pv-head, body.drawer-open .pv2 .pov { grid-template-columns: 8px minmax(0, 1fr) 48px; }
-  body.drawer-open .pv2 .pv-head > span:nth-child(n+3):not(:last-child), body.drawer-open .pv2 .stg, body.drawer-open .pv2 .crit, body.drawer-open .pv2 .dts { display: none; }
 }
 @media (max-width: 760px) {
   .pv2 .pv-head { display: none; }

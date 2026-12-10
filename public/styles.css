@@ -341,19 +341,10 @@ tr.click.selected td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .drawer-bar { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
 .drawer-body { overflow-y: auto; padding: 18px 22px 60px; flex: 1; }
 .drawer-body .opp-head h1 { font-size: 24px; }
-body.drawer-open main { padding-right: calc(min(1040px, 56vw) + 24px); }
 body.drawer-open .layout-list .table-wrap { overflow-x: auto; }
-@media (max-width: 1100px) { .drawer { width: 100vw; } body.drawer-open main { padding-right: 16px; } }
+@media (max-width: 1100px) { .drawer { width: 100vw; } }
 @media (prefers-reduced-motion: reduce) { .drawer { animation: none; } }
-/* With the drawer open, the left side is a compact list to move from POV to POV: POV, stage, outlook, gaps. */
-body.drawer-open .ins-hero, body.drawer-open .pipeline, body.drawer-open .layout-list > .panel:not(.list-panel), body.drawer-open .toolbar .seg, body.drawer-open .toolbar [data-act="results"] { display: none; }
-body.drawer-open table[data-table="dash"] th:nth-child(2), body.drawer-open table[data-table="dash"] td:nth-child(2),
-body.drawer-open table[data-table="dash"] th:nth-child(5), body.drawer-open table[data-table="dash"] td:nth-child(5),
-body.drawer-open table[data-table="dash"] th:nth-child(n+6), body.drawer-open table[data-table="dash"] td:nth-child(n+6) { display: none; }
-body.drawer-open .gapcell { max-width: 200px; }
-body.drawer-open table[data-table="dash"] .outlook > span { display: none; }
-body.drawer-open table[data-table="dash"] .outlook { padding: 2px 3px; }
-body.drawer-open table[data-table="dash"] td:first-child { min-width: 0; }
+
 
 /* Settings → System & backups */
 .sys-head { border-left: 4px solid var(--ok); } .sys-head.warn { border-left-color: var(--warn); } .sys-head.bad { border-left-color: var(--bad); }
@@ -434,3 +425,8 @@ body.sf-dragging::after { content: 'Drop the Salesforce report to bring it in'; 
 .tpl-card { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--line); border-radius: 12px; padding: 12px; min-height: 130px; }
 .tpl-card.hidden-tpl { opacity: .6; }
 @media (max-width: 720px) { .wz-body { max-height: none; } .wz-steps button { font-size: 12px; } }
+
+/* The POV panel slides over the page (the page keeps its size), with a dimmed backdrop that closes it. */
+.drawer-scrim { position: fixed; inset: 0; z-index: 29; background: rgba(12, 10, 30, 0.32); animation: scrim-in 0.18s ease-out; }
+@keyframes scrim-in { from { opacity: 0; } to { opacity: 1; } }
+body.drawer-open { overflow: hidden; }
