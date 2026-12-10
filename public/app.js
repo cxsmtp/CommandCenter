@@ -403,7 +403,7 @@ function showLogin(message = '') {
     <p class="muted small" style="margin:0">First start? The Admin's password is in the server log.</p>
   </form></div>`;
   api('/auth/options').then((o) => {
-    const bits = [o.reset ? '<a href="#/forgot">Forgot your password?</a>' : '', o.join ? `<a href="#/join">New here? Join with your ${o.join.domains.map((d) => `@${esc(d)}`).join(' or ')} email</a>` : ''].filter(Boolean);
+    const bits = [o.reset ? '<a href="#/forgot">Forgot your password?</a>' : '', o.join ? `<a class="btn join-btn" href="#/join">New here? Get access with your ${o.join.domains.map((d) => `@${esc(d)}`).join(' or ')} email</a>` : ''].filter(Boolean);
     const el = document.getElementById('ssLinks');
     if (el) el.innerHTML = bits.join(' · ');
     if (o.sso && document.getElementById('loginForm')) {

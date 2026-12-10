@@ -101,7 +101,9 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   // Sign-in rules (Settings → Sign-in): who may reset a forgotten password by email; who may join by themselves.
   const signinRules = () => {
     const v = db.read('settings', {}).signin ?? {};
-    return { reset: ['everyone', 'not-admins', 'nobody'].includes(v.reset) ? v.reset : 'everyone', join: { enabled: v.join?.enabled === true, domains: Array.isArray(v.join?.domains) && v.join.domains.length ? v.join.domains : ['checkmarx.com'] } };
+    // As in the FTR command center: anyone with a checkmarx.com address may join by themselves unless an Admin turned
+    // it off (an Admin's own choice is kept; this only fills the gap where nothing was chosen).
+    return { reset: ['everyone', 'not-admins', 'nobody'].includes(v.reset) ? v.reset : 'everyone', join: { enabled: v.join?.enabled !== false, domains: Array.isArray(v.join?.domains) && v.join.domains.length ? v.join.domains : ['checkmarx.com'] } };
   };
   const publicUrl = () => String(process.env.CC_PUBLIC_URL || '').replace(/\/$/, '');
   const mailReady = () => {

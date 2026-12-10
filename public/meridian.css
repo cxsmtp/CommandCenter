@@ -740,3 +740,5 @@ details.pd-sec > summary { cursor: pointer; list-style: none; }
 .wz-crit > span { display: flex; flex-direction: column; min-width: 0; }
 .wz-crit > span b { font-weight: 600; font-size: 13.5px; }
 .wz-crit.off b { text-decoration: line-through; opacity: .6; }
+/* Sign-in: getting access with a work address is a button, not a footnote */
+.join-btn { display: block; text-align: center; margin-top: 4px; text-decoration: none; }

@@ -2,6 +2,17 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.106 · 2026-12-10
+
+**Checkmarx people get access by themselves, as in the FTR command center**
+
+Joining with a checkmarx.com address is on unless an Admin turned it off (a
+choice already saved is kept). The sign-in page offers it as a button: "New
+here? Get access with your @checkmarx.com email". The email link proves the
+address; they choose their name, manager and password, and are in as an
+Associate, listed on People for review. Arriving from the FTR command center
+signs them in with no link.
+
 ## 1.0.105 · 2026-12-10
 
 **Opportunity wizard: see, take out and add success criteria at any step**
