@@ -2,6 +2,20 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.105 · 2026-12-10
+
+**Opportunity wizard: see, take out and add success criteria at any step**
+
+- A "Success criteria (N)" panel on every step after the first: each criterion
+  the POV will get, from its business goals, the engines and integrations
+  picked, and the team's own words.
+- Any one can be taken out there: a business goal's criterion on its own (the
+  goal stays; "Add back" returns it), a pick, or one in their own words; and
+  one in the customer's words can be added from any step.
+- The server leaves out the goal criteria taken out (new, add and edit), and
+  an engine freed that way can be picked on its own.
+- Once the customer is named, any step can be opened from the top.
+
 ## 1.0.104 · 2026-12-10
 
 **Success criteria: how each was proven, in the POV and in what the customer sees**

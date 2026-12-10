@@ -1700,7 +1700,9 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         await checkKey(connection);
       }
       let opp = opps.create(user, b, fullSettings());
-      for (const g of (Array.isArray(b.goalIds) ? b.goalIds : []).slice(0, 12)) for (const e of bank.forGoal(text(g, 60))) opps.upsertItem(user, opp.id, 'criteria', { ...e, fromGoal: true, statement: e.title }, fullSettings());
+      // A business goal's criteria, but those the SE took out in the wizard ("goal|title").
+      const skip = new Set((Array.isArray(b.skipGoalEntries) ? b.skipGoalEntries : []).slice(0, 200).map((x) => text(x, 400)));
+      for (const g of (Array.isArray(b.goalIds) ? b.goalIds : []).slice(0, 12)) for (const e of bank.forGoal(text(g, 60))) if (!skip.has(`${e.goal}|${e.title}`)) opps.upsertItem(user, opp.id, 'criteria', { ...e, fromGoal: true, statement: e.title }, fullSettings());
       // From the first-call wizard: who joined, the session itself and the agreed next step, saved with it.
       for (const [kind, list] of [['stakeholders', b.stakeholders], ['sessions', b.sessions], ['tasks', b.tasks]]) {
         for (const item of (Array.isArray(list) ? list : []).slice(0, 30)) {
@@ -1794,7 +1796,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
           if (text(title)) opps.upsertItem(user, id, 'criteria', { title, category: 'custom', priority: c?.priority === 'must' ? 'must' : 'nice', ...(c?.engines ? { engines: c.engines } : {}) }, s);
         }
         if (Array.isArray(b.templateIds)) templates.used(b.templateIds.slice(0, 20).map((x) => text(x, 60)));
-        for (const g of (Array.isArray(b.goalIds) ? b.goalIds : []).slice(0, 12)) for (const e of bank.forGoal(text(g, 60))) opps.upsertItem(user, id, 'criteria', { ...e, fromGoal: true, statement: e.title }, s);
+        const skip = new Set((Array.isArray(b.skipGoalEntries) ? b.skipGoalEntries : []).slice(0, 200).map((x) => text(x, 400)));
+        for (const g of (Array.isArray(b.goalIds) ? b.goalIds : []).slice(0, 12)) for (const e of bank.forGoal(text(g, 60))) if (!skip.has(`${e.goal}|${e.title}`)) opps.upsertItem(user, id, 'criteria', { ...e, fromGoal: true, statement: e.title }, s);
         return done();
       }
       // A demo session recorded against a criterion (completed by the SE's demonstration, not in the tenant)

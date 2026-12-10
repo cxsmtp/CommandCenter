@@ -731,3 +731,12 @@ details.pd-sec > summary { cursor: pointer; list-style: none; }
 @media (max-width: 720px) { .wz { height: auto; } }
 /* Insights figures in the page's own font: plain zeros (the mono font slashes them, reading as θ) */
 .ins2 .caprow, .ins2 .caprow b, .ins2 .num, .ins2 .kv { font-family: var(--font, inherit); font-variant-numeric: tabular-nums; font-feature-settings: "zero" 0; }
+/* The wizard's success criteria, on every step: see them, take any out, add one back or in their own words */
+.wz-critpanel { margin-top: 16px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--accent) 4%, var(--panel)); }
+.wz-critpanel > summary { cursor: pointer; padding: 10px 14px; list-style: none; }
+.wz-critpanel > summary::-webkit-details-marker { display: none; }
+.wz-critlist { padding: 4px 14px 12px; display: flex; flex-direction: column; gap: 4px; max-height: 300px; overflow-y: auto; }
+.wz-crit { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 5px 8px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); }
+.wz-crit > span { display: flex; flex-direction: column; min-width: 0; }
+.wz-crit > span b { font-weight: 600; font-size: 13.5px; }
+.wz-crit.off b { text-decoration: line-through; opacity: .6; }

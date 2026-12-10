@@ -60,6 +60,8 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
     picked: new Set(),
     manual: new Map(),
     custom: template ? [...(template.custom ?? [])] : [],
+    // A business goal's criteria the SE took out ("goal|title"): the goal stays, those criteria are not added.
+    skipGoal: new Set(),
     apiKey: '',
     save: { on: false, name: '', description: '', scope: 'team' },
     tpl: { name: template ? (copy ? `${template.name} (copy)` : template.name) : '', description: template?.description ?? '', scope: template?.scope === 'everyone' && !copy ? 'everyone' : 'team' },
@@ -90,7 +92,7 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
     for (const t of tpls.templates.filter((x) => w.picked.has(x.id))) for (const i of t.items) if (m.get(i.capabilityId) !== 'must') m.set(i.capabilityId, i.priority);
     return m;
   };
-  const inGoals = () => new Set([...w.goals].filter((k) => !edit || !goalsBefore.has(k)).flatMap((k) => goalEntries(k).map((e) => e.capabilityId)).filter(Boolean).filter((id) => !existing.has(id)));
+  const inGoals = () => new Set([...w.goals].filter((k) => !edit || !goalsBefore.has(k)).flatMap((k) => goalEntries(k).filter((e) => !w.skipGoal?.has(`${k}|${e.title}`)).map((e) => e.capabilityId)).filter(Boolean).filter((id) => !existing.has(id)));
   const prio = (id) => (w.manual.has(id) ? w.manual.get(id) : fromTemplates().get(id) ?? 'off');
   const chosen = () => [...caps.keys()].filter((id) => !have.has(id) && !inGoals().has(id) && prio(id) !== 'off').map((id) => ({ capabilityId: id, priority: prio(id) }));
   const customFromTemplates = () => tpls.templates.filter((x) => w.picked.has(x.id)).flatMap((t) => t.custom ?? []);
@@ -291,7 +293,22 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
     },
   };
   // The criteria the newly chosen goals bring, once each (as the server adds them: by goal and title).
-  const goalCriteria = () => new Set([...w.goals].filter((k) => !goalsBefore.has(k)).flatMap((k) => goalEntries(k).map((e) => `${k}|${e.title}`))).size;
+  const goalCriteria = () => new Set([...w.goals].filter((k) => !goalsBefore.has(k)).flatMap((k) => goalEntries(k).map((e) => `${k}|${e.title}`)).filter((x) => !w.skipGoal.has(x))).size;
+  // Every criterion the POV will get from here, to look at and take out at any step: the goals' and the picks.
+  const criteriaPanel = () => {
+    const goalRows = [...w.goals].filter((k) => !goalsBefore.has(k)).flatMap((k) => goalEntries(k).map((e) => ({ key: `${k}|${e.title}`, goal: goalsAll.find((g) => g.key === k)?.title ?? k, title: e.title })));
+    const picks = (edit ? criteriaChanges().add : chosen()).map((x) => ({ id: x.capabilityId, title: caps.get(x.capabilityId)?.name ?? x.capabilityId, priority: x.priority }));
+    const own = [...customFromTemplates(), ...w.custom];
+    const row = (label, sub, btn, off = false) => `<div class="wz-crit${off ? ' off' : ''}"><span><b>${esc(label)}</b><small class="muted">${esc(sub)}</small></span>${btn}</div>`;
+    return `<details class="wz-critpanel" ${w.panelOpen ? 'open' : ''}><summary><b>Success criteria (${goalCriteria() + picks.length + own.length})</b> <span class="small muted">— see, take out or add back any of them, at any step</span></summary>
+      <div class="wz-critlist">
+        ${goalRows.map((r) => (w.skipGoal.has(r.key) ? row(r.title, `${r.goal} · taken out`, `<button type="button" class="btn sm" data-goalback="${esc(r.key)}">Add back</button>`, true) : row(r.title, `${r.goal} · business goal`, `<button type="button" class="btn sm ghost" data-goalout="${esc(r.key)}" aria-label="Take out ${esc(r.title)}">✕</button>`))).join('')}
+        ${picks.map((p) => row(p.title, `${LABEL[p.priority]} · picked`, `<button type="button" class="btn sm ghost" data-pickout="${esc(p.id)}" aria-label="Take out ${esc(p.title)}">✕</button>`)).join('')}
+        ${own.map((c, i) => row(c.title, `${LABEL[c.priority] ?? 'Nice to have'} · in your words`, i >= customFromTemplates().length ? `<button type="button" class="btn sm ghost" data-del-custom="${i - customFromTemplates().length}" aria-label="Take out">✕</button>` : '<span class="small muted">from a template</span>')).join('')}
+        ${!goalRows.length && !picks.length && !own.length ? '<p class="small muted" style="margin:0">None yet: pick business goals, engines and integrations, or add one in your words.</p>' : ''}
+        <div class="row" style="margin-top:6px"><input id="wzPanelCustom" placeholder="Add one in the customer’s words" style="flex:1;min-width:180px"><select id="wzPanelPrio" aria-label="Priority"><option value="must">Must have</option><option value="nice" selected>Nice to have</option></select><button type="button" class="btn sm" data-act="panel-add">Add</button></div>
+      </div></details>`;
+  };
   // Editing: what Save will change in the criteria, the rest is saved as it is on each step.
   const criteriaChanges = () => {
     const want = new Map(chosen().map((x) => [x.capabilityId, x.priority]));
@@ -329,8 +346,8 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
     const count = (edit ? criteriaChanges().add.length : chosen().length) + customFromTemplates().length + w.custom.length + goalCriteria();
     return `<form id="wz" class="wz" novalidate>
       <div class="wz-top"><h2>${esc(title)}</h2>
-        <ol class="wz-steps">${stepsNow().map(([, l], i) => `<li class="${i < w.step ? 'done' : i === w.step ? 'current' : ''}"><button type="button" data-goto="${i}" ${i > w.step && !edit ? 'disabled' : ''}><span>${i < w.step && !edit ? '✓' : i + 1}</span>${esc(l)}</button></li>`).join('')}</ol></div>
-      <div class="wz-body" id="wzBody">${VIEWS[key]()}</div>
+        <ol class="wz-steps">${stepsNow().map(([, l], i) => `<li class="${i < w.step ? 'done' : i === w.step ? 'current' : ''}"><button type="button" data-goto="${i}" ${i > w.step && !edit && !(mode === 'new' && String(w.details.customer ?? '').trim()) ? 'disabled' : ''}><span>${i < w.step && !edit ? '✓' : i + 1}</span>${esc(l)}</button></li>`).join('')}</ol></div>
+      <div class="wz-body" id="wzBody">${VIEWS[key]()}${mode !== 'template' && key !== 'details' && key !== 'call' ? criteriaPanel() : ''}</div>
       <p class="form-error" role="alert">${esc(w.error)}</p>
       <div class="dialog-actions wz-foot"><button type="button" class="btn ghost" data-act="cancel">Cancel</button><span class="spacer"></span>
         ${key !== 'details' ? `<span class="small muted wz-count">${edit ? `${count} to add` : `${count} criteria`}</span>` : ''}
@@ -404,7 +421,7 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
       for (const c of change) await api(`/opportunities/${id}/criteria/${c.id}`, { method: 'POST', body: c });
       for (const c of remove) await api(`/opportunities/${id}/criteria/${c.id}`, { method: 'DELETE' });
       const newGoals = [...w.goals].filter((k) => !goalsBefore.has(k));
-      if (add.length || custom.length || templateIds.length || newGoals.length) await api(`/opportunities/${id}/criteria/bulk`, { method: 'POST', body: { items: add, custom, templateIds, goalIds: newGoals } });
+      if (add.length || custom.length || templateIds.length || newGoals.length) await api(`/opportunities/${id}/criteria/bulk`, { method: 'POST', body: { items: add, custom, templateIds, goalIds: newGoals, skipGoalEntries: [...w.skipGoal] } });
       return 'ok';
     }
     if (mode === 'new') {
@@ -426,6 +443,7 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
         custom,
         templateIds,
         goalIds: [...w.goals],
+        skipGoalEntries: [...w.skipGoal],
         toolchain,
         plan: { scope: lines(p.scope), support: lines(p.support), success: lines(p.success), outOfScope: p.outOfScope, accountName: p.accountName },
         ...(w.apma ? { apma: w.apma } : {}),
@@ -445,7 +463,7 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
       // Keep the APMA report itself with the POV too.
       if (w.apmaFile) await fetch(`/api/opportunities/${id}/apma`, { method: 'POST', headers: { 'X-Requested-With': 'Kendra', 'Content-Type': 'application/pdf', 'X-File-Name': encodeURIComponent(w.apmaFile.name) }, body: w.apmaFile }).catch(() => {});
     } else {
-      await api(`/opportunities/${id}/criteria/bulk`, { method: 'POST', body: { items, custom, templateIds, goalIds: [...w.goals].filter((k) => !(opp?.goals ?? []).some((g) => g.key === k)) } });
+      await api(`/opportunities/${id}/criteria/bulk`, { method: 'POST', body: { items, custom, templateIds, goalIds: [...w.goals].filter((k) => !(opp?.goals ?? []).some((g) => g.key === k)), skipGoalEntries: [...w.skipGoal] } });
     }
     if (w.save.on && w.save.name.trim()) {
       await api('/templates', { method: 'POST', body: { name: w.save.name, scope: w.save.scope, items, custom } })
@@ -615,6 +633,24 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
       $('#wzCustom', d).focus();
     });
     $('#wzCustom', d)?.addEventListener('keydown', (e) => e.key === 'Enter' && (e.preventDefault(), f.querySelector('[data-act="add-custom"]').click()));
+    // The criteria panel: take a goal's criterion out or add it back, take a pick out, add one in their words.
+    const panelRedraw = () => {
+      w.panelOpen = true;
+      redraw();
+    };
+    for (const b of f.querySelectorAll('[data-goalout]')) b.addEventListener('click', () => (w.skipGoal.add(b.dataset.goalout), panelRedraw()));
+    for (const b of f.querySelectorAll('[data-goalback]')) b.addEventListener('click', () => (w.skipGoal.delete(b.dataset.goalback), panelRedraw()));
+    for (const b of f.querySelectorAll('[data-pickout]')) b.addEventListener('click', () => (w.manual.set(b.dataset.pickout, 'off'), panelRedraw()));
+    f.querySelector('.wz-critpanel')?.addEventListener('toggle', (e) => (w.panelOpen = e.target.open));
+    const panelAdd = () => {
+      const t = $('#wzPanelCustom', d)?.value.trim();
+      if (!t) return;
+      w.custom.push({ title: t, priority: $('#wzPanelPrio', d).value });
+      panelRedraw();
+      $('#wzPanelCustom', d)?.focus();
+    };
+    f.querySelector('[data-act="panel-add"]')?.addEventListener('click', panelAdd);
+    $('#wzPanelCustom', d)?.addEventListener('keydown', (e) => e.key === 'Enter' && (e.preventDefault(), panelAdd()));
     for (const b of f.querySelectorAll('[data-del-custom]'))
       b.addEventListener('click', () => {
         w.custom.splice(Number(b.dataset.delCustom), 1);
