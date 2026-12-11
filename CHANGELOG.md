@@ -2,6 +2,14 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.121 · 2026-12-11
+
+**Slide previews: how to turn them on, on the page**
+
+When previews cannot be drawn, the presentation designer says why and how: LibreOffice
+inside the container (not on the server), a container made again from the current image,
+the data volume kept, and the check that it works.
+
 ## 1.0.120 · 2026-12-11
 
 **Criteria matched to their evidence**

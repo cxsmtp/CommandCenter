@@ -245,6 +245,11 @@ async function designer(el, list, reload) {
       ${foundChips ? `<div><div class="small muted" style="margin-bottom:6px">Found in it, by itself:</div><div class="pd-chips">${foundChips}</div></div>` : ''}</div></section>` : ''}
     <section class="panel st-panel"><div class="st-ph"><h2>Slides</h2><div class="seg st-seg" style="margin-left:auto">${[['wip', 'WIP deck'], ['results', 'Final report']].map(([v, l]) => `<label><input type="radio" name="pdDeck" value="${v}" ${ui.deck === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div></div>
       <p class="st-note" id="pdStatus">${d.canPreview ? '' : `No previews: ${d.previewProblem || 'LibreOffice is not available in the container'}. Meanwhile, download the demo deck.`}</p>
+      ${d.canPreview ? '' : `<details class="small"><summary>How to turn previews on</summary><p>Previews are drawn by LibreOffice <b>inside the container</b> Kendra runs in. LibreOffice or OpenOffice installed on the server itself is not seen. The current image has it; an update in Settings changes Kendra’s code but not the container, so a container made from an older image needs making again from the current one. Your data is in the volume and stays.</p>
+        <ol><li>Get the current image: <code>podman pull ghcr.io/cxsmtp/commandcenter:latest</code></li>
+        <li>Remove the container (not the volume): <code>podman rm -f &lt;container&gt;</code></li>
+        <li>Start it again with the same options as before (the same volume, secret and settings).</li>
+        <li>Check it: <code>podman exec &lt;container&gt; soffice --headless --version</code> prints LibreOffice’s version. Then open this page again.</li></ol></details>`}
       <div id="pdStrip" class="pd-strip"></div></section>
     ${edit ? `<section class="panel st-panel"><div class="st-ph"><h2>The template’s words</h2></div><div class="st-form">
       <div class="st-cols2"><label class="field">Support lines <span class="small muted">one per line</span><textarea id="pdSupport" rows="3">${esc(draft.support)}</textarea></label><label class="field">Success lines<textarea id="pdSuccess" rows="3">${esc(draft.success)}</textarea></label></div>
