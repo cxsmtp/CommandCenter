@@ -55,6 +55,41 @@ export const shownToText = (c) => {
   const n = (c?.shownTo ?? []).filter(Boolean);
   return n.length ? `Shown to ${n.length > 1 ? `${n.slice(0, -1).join(', ')} and ${n.at(-1)}` : n[0]}` : '';
 };
+/**
+ * A criterion's own record of what happened to it (planned, started, proven, shown, linked…), newest last. Only
+ * events from now on are kept here; what came before is read back from the POV's history (criterionTimeline).
+ */
+export function track(c, kind, what, by = '', at = new Date().toISOString()) {
+  (c.log ??= []).push({ at, by: by ?? '', kind, what: text(what, 300) });
+  if (c.log.length > 60) c.log = c.log.slice(-60);
+}
+
+/**
+ * When and how a criterion got where it is: its own log, and for what came before that log, the POV history's
+ * lines that name it, the proof kept and the demo. Nothing is written: older criteria are read as they are.
+ * Each: { at, by (a person's id, '' for Kendra), kind, what }.
+ */
+export function criterionTimeline(c, opp) {
+  const own = c.log ?? [];
+  const first = own.length ? own[0].at : null;
+  const out = [];
+  const title = String(c.title ?? '');
+  if (title) {
+    for (const h of opp?.history ?? []) {
+      if (first && h.at >= first) continue;
+      const w = String(h.what ?? '');
+      if (!(w.includes(`"${title}"`) || w.startsWith(`Completed in the tenant: ${title} —`))) continue;
+      const kind = /^Added /.test(w) ? 'added' : /^Completed in the tenant/.test(w) ? 'proven' : /linked scan/.test(w) ? 'linked' : /demonstrated by the SE/.test(w) ? 'demo' : /: .+ → /.test(w) ? 'status' : 'changed';
+      out.push({ at: h.at, by: h.by ?? '', byName: h.byName, kind, what: w.replace(`"${title}": `, '').replace(`Completed in the tenant: ${title} — `, 'Proven in the tenant: ').replace(`Added success criterion "${title}"`, 'Added to the POV') });
+    }
+  }
+  out.push(...own);
+  // What the record holds but no line says (criteria from before either was kept).
+  if (c.autoProof?.at && !out.some((e) => e.kind === 'proven' || e.kind === 'linked')) out.push({ at: c.autoProof.at, by: '', kind: 'proven', what: `Proven in the tenant: ${c.autoProof.sentence ?? ''}` });
+  if (c.demo?.at && !out.some((e) => e.kind === 'demo')) out.push({ at: c.demo.at, by: '', kind: 'demo', what: `Demonstrated by the SE on ${c.demo.date}${c.demo.attendees ? ` to ${c.demo.attendees}` : ''}` });
+  return out.filter((e) => e.at).sort((a, b) => String(a.at).localeCompare(String(b.at)));
+}
+
 export const statusText = (c) => (c.status === 'met' && c.proofType === 'demo' ? 'Demonstrated by the SE' : CRITERION_STATUS[c.status] ?? '');
 /** The demonstration, in a line (when, where, seen by whom, the recording). */
 export const demoText = (c) => {
@@ -276,6 +311,7 @@ export class Opportunities {
       if (!c || c.statusSource === 'manual' || !['not_started', 'in_progress'].includes(c.status)) continue;
       // What proved it, kept as it was seen: when, the line for the customer, the scans behind it, the API call, where.
       Object.assign(c, { status: 'met', statusSource: 'tenant', proofType: 'tenant', confirmedBy: '', confirmedAt: now, autoEvidence: evidence.slice(0, 5), autoProof: proof ? keepProof(proof, now) : null });
+      track(c, 'proven', `Proven in the tenant: ${proof?.sentence || evidence[0] || 'seen in Checkmarx One'}`, '', now);
       (opp.history ??= []).push({ at: now, by: '', byName: 'Kendra', what: text(`Completed in the tenant: ${c.title} — ${evidence[0] ?? ''}`, 400) });
       this.onHistory?.({ opp, actor: null, what: text(`Completed in the tenant: ${c.title} — ${evidence[0] ?? ''}`, 400) });
       done.push(c.title);
@@ -374,6 +410,7 @@ export class Opportunities {
       if (kind === 'criteria' && !existing) return this.#addCriterion(opp, item, actor);
       const next = clean({ ...(existing ?? {}), ...item }, actor, existing);
       const what = describe(kind, next, existing);
+      if (kind === 'criteria' && existing) trackChange(existing, next, actor);
       if (existing) Object.assign(existing, next);
       else list.push({ id: randomUUID(), ...next });
       log(opp, actor, what, this.onHistory);
@@ -448,6 +485,7 @@ export class Opportunities {
       }
       const crit = { id: randomUUID(), ...CLEANERS.criteria({ category: ref?.category ?? 'custom', ...item, capabilityId: '', capRef: ref?.id ?? '' }, actor) };
       this.#ensureGoal(opp, crit.goal);
+      track(crit, 'added', `Added to the POV${crit.goal ? ` (business goal ${crit.goal})` : ''}`, actor?.id);
       opp.criteria.push(crit);
       if (actor) log(opp, actor, `Added success criterion "${crit.title}"`, this.onHistory);
       return crit;
@@ -472,6 +510,7 @@ export class Opportunities {
     const crit = { id: randomUUID(), ...CLEANERS.criteria({ title: cap?.name, category: cap?.category ?? 'custom', ...filled, ...Object.fromEntries(Object.entries(item).filter(([, v]) => v !== '' && v !== undefined)), capabilityId: cap?.id ?? '' }, actor) };
     if (crit.goal) this.#ensureGoal(opp, crit.goal);
     if (!crit.title) throw fail(400, 'Give the success criterion a title.');
+    track(crit, 'added', 'Added to the POV', actor?.id);
     opp.criteria.push(crit);
     if (actor) log(opp, actor, `Added success criterion "${crit.title}"`, this.onHistory);
     return crit;
@@ -484,6 +523,18 @@ export class Opportunities {
     const g = this.#bank?.goal(key);
     if (g) opp.goals.push({ key: g.key, title: g.title, statement: g.statement ?? '', persona: g.persona ?? '', driver: g.driver ?? '', measures: g.measures ?? [] });
   }
+}
+
+/** A person's change to a criterion, in its own log: status, how it was shown and to whom, the evidence link. */
+function trackChange(before, next, actor) {
+  const by = actor?.id ?? '';
+  if (before.status !== next.status) {
+    const how = next.status === 'met' && next.confirmNote ? `: ${next.confirmNote}` : '';
+    track(before, next.status === 'met' ? 'confirmed' : 'status', `${CRITERION_STATUS[before.status] ?? before.status} → ${CRITERION_STATUS[next.status] ?? next.status}${how}`, by);
+  } else if (next.status === 'met' && (next.confirmNote ?? '') !== (before.confirmNote ?? '') && next.confirmNote) track(before, 'confirmed', `How it was shown: ${next.confirmNote}`, by);
+  if (next.status === 'met' && String(before.shownTo ?? []) !== String(next.shownTo ?? []) && next.shownTo?.length) track(before, 'shown', shownToText(next), by);
+  if (next.evidenceLink && next.evidenceLink !== before.evidenceLink) track(before, 'changed', `Evidence link: ${next.evidenceLink}`, by);
+  if (next.title !== before.title && before.title) track(before, 'changed', `Renamed from “${before.title}”`, by);
 }
 
 const KIND_LABEL = { stakeholders: 'stakeholder', sessions: 'session', notes: 'note', tasks: 'task', criteria: 'success criterion' };

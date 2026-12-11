@@ -275,6 +275,15 @@ test('completed by hand: who it was shown to is kept, and the report and results
   const results = await call('se1', `/api/opportunities/${ids.alpha}/results`, { raw: true });
   assert.match(results.body, /Shown to/);
   assert.match(results.body, /Priya Shah/);
+  const tl = await call('se1', `/api/opportunities/${ids.alpha}/criteria/${c.id}/timeline`);
+  assert.equal(tl.status, 200);
+  const kinds = tl.body.timeline.map((e) => e.kind);
+  assert.equal(kinds[0], 'added', 'the timeline starts where it was planned');
+  assert.ok(kinds.includes('confirmed') && kinds.includes('shown'));
+  const shown = tl.body.timeline.find((e) => e.kind === 'shown');
+  assert.match(shown.what, /Priya Shah/);
+  assert.ok(shown.by && shown.by !== 'Kendra', 'by the person who confirmed it');
+  assert.ok(tl.body.timeline.every((e, i, a) => !i || a[i - 1].at <= e.at), 'oldest first');
   const back = await call('se1', `/api/opportunities/${ids.alpha}/criteria`, { method: 'POST', body: { ...kept, status: 'in_progress' } });
   assert.deepEqual(back.body.opportunity.criteria.find((x) => x.id === c.id).shownTo, [], 'no longer completed: no one to have shown it to');
   await call('se1', `/api/opportunities/${ids.alpha}/criteria/${c.id}`, { method: 'DELETE' });

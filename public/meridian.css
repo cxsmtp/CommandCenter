@@ -787,3 +787,15 @@ details.pd-sec > summary { cursor: pointer; list-style: none; }
 .name-suggest li { display: flex; flex-direction: column; gap: 1px; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
 .name-suggest li[aria-selected="true"], .name-suggest li:hover { background: var(--panel-2); }
 .name-suggest li.fresh b { color: var(--accent); }
+
+/* A criterion's timeline: when, what, who. */
+.crit-timeline summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+.tl-list { list-style: none; margin: 8px 0 0; padding: 0 0 0 14px; border-left: 2px solid var(--line); display: grid; gap: 8px; }
+.tl-list li { position: relative; display: grid; grid-template-columns: 92px 1fr auto; gap: 10px; font-size: 13px; align-items: baseline; }
+.tl-list li::before { content: ''; position: absolute; left: -20px; top: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--panel); border: 2px solid var(--muted); }
+.tl-list li.tl-proven::before, .tl-list li.tl-linked::before, .tl-list li.tl-confirmed::before, .tl-list li.tl-demo::before { border-color: var(--good, var(--accent)); background: var(--good, var(--accent)); }
+.tl-list li.tl-shown::before { border-color: var(--accent); }
+.tl-list li.muted::before { display: none; }
+.tl-when { color: var(--muted); white-space: nowrap; }
+.tl-by { font-size: 12px; white-space: nowrap; }
+@media (max-width: 560px) { .tl-list li { grid-template-columns: 1fr; gap: 2px; } }

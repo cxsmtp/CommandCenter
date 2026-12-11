@@ -662,6 +662,7 @@ function openCriterion(c) {
       ${evidencePanel(c, ev, cap)}
       ${cap?.proof ? `<details class="small"><summary>How to show it</summary><p>${esc(cap.proof)}</p>${cap.tech ? `<p class="muted">How Kendra checks: ${esc(cap.tech)}</p>` : ''}</details>` : ''}
       <div>${demoLine(c) || (current.canEdit ? `<button class="btn sm" data-demo="${esc(c.id)}">Record a demo</button> <span class="small muted">If you showed it yourself instead of in their tenant</span>` : '')}</div>
+      <details class="crit-timeline" data-timeline><summary>Timeline</summary><ol class="tl-list"><li class="muted small">Reading…</li></ol></details>
       <label class="field">Notes<textarea id="critNotes" rows="3" ${ro()} placeholder="What the customer saw, what they said">${esc(c.notes ?? '')}</textarea></label>
       ${current.canEdit ? `<div class="dialog-actions"><button type="button" class="btn ghost danger" data-del>Remove</button><span class="spacer"></span>${c.status !== 'met' && c.status !== 'na' && ev?.level !== 'detected' && LINKABLE.has(capId) && current.opportunity.tenant ? '<button type="button" class="btn" data-link-scan title="A scan from the build or the IDE: Kendra reads it from the tenant and checks it">Link a scan…</button>' : ''}${c.status !== 'met' && c.status !== 'na' && ev?.level !== 'detected' ? '<button type="button" class="btn" data-confirm title="Shown to the customer, but the tenant cannot prove it (or not yet): say how it was shown">Confirm it was shown…</button>' : ''}<button type="button" class="btn ghost" data-adv>More settings</button></div>` : ''}
     </div>`,
@@ -683,6 +684,19 @@ function openCriterion(c) {
             if (b.dataset.set === 'met' && c.status !== 'met') return closeDialog(), setTimeout(() => confirmShown({ ...c, notes }), 60);
             done({ status: b.dataset.set, notes }, state.meta.criterionStatus[b.dataset.set]);
           });
+        const tl = dl.querySelector('[data-timeline]');
+        tl?.addEventListener('toggle', async () => {
+          if (!tl.open || tl.dataset.read) return;
+          tl.dataset.read = '1';
+          const list = tl.querySelector('.tl-list');
+          try {
+            const { timeline } = await api(`/opportunities/${oid()}/criteria/${encodeURIComponent(c.id)}/timeline`);
+            list.innerHTML = timeline.length ? timeline.map((e) => `<li class="tl-${esc(e.kind)}"><span class="tl-when" title="${esc(when(e.at))}">${esc(day(e.at))}</span><span class="tl-what">${esc(e.what)}</span><span class="tl-by muted">${esc(e.by)}</span></li>`).join('') : '<li class="muted small">Nothing recorded yet.</li>';
+          } catch {
+            list.innerHTML = '<li class="muted small">The timeline could not be read. Close and open the criterion to try again.</li>';
+            delete tl.dataset.read;
+          }
+        });
         dl.querySelector('[data-demo]')?.addEventListener('click', () => (closeDialog(), setTimeout(() => recordDemo(c), 60)));
         // Confirmed by the SE, with how it was shown (a Jira ticket, a sign-in through SSO…): reports say so, never as tenant proof.
         dl.querySelector('[data-confirm]')?.addEventListener('click', () => (closeDialog(), setTimeout(() => confirmShown(c), 60)));

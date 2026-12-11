@@ -2,6 +2,14 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.117 · 2026-12-11
+
+**Each criterion keeps its timeline**
+
+When a criterion was planned, started, proven in the tenant, linked to a scan,
+demonstrated, confirmed by hand and shown to whom, and by whom: a Timeline in the
+criterion. Criteria from before read theirs from the POV history; nothing stored changes.
+
 ## 1.0.116 · 2026-12-11
 
 **Completed by hand: say who it was shown to**

@@ -26,7 +26,7 @@ import { tenantEvidence } from './tenant-evidence.js';
 import { Library } from './library.js';
 import { Users, ROLES, PERMISSIONS, DEFAULT_MATRIX, THEMES } from './users.js';
 import { Catalog, CATEGORIES, tenantFacts, evaluate, provingScans } from './catalog.js';
-import { Opportunities, STAGES, CRITERION_STATUS, SESSION_TYPES, publicOpp, keepProof, progressOf, wordsOf, isMuted, povTeam, customerText } from './opportunities.js';
+import { Opportunities, STAGES, CRITERION_STATUS, SESSION_TYPES, publicOpp, keepProof, track, criterionTimeline, progressOf, wordsOf, isMuted, povTeam, customerText } from './opportunities.js';
 import { Monitor } from './monitor.js';
 import { Mailer, TEMPLATES, draft, cleanMessage, toEml } from './mail.js';
 import { successReport } from './report.js';
@@ -1935,11 +1935,19 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
           if (!x) throw fail(404, 'No such criterion.');
           Object.assign(x, { status: 'met', statusSource: 'tenant', proofType: 'tenant', confirmedBy: user.id, confirmedAt: now, autoEvidence: [sentence], autoProof: keepProof({ at, sentence, source: `GET /api/scans/${scanId}${build ? ` · build ${build}` : ''}`, refs: [{ kind: 'scan', id: scanId, projectId: scan.projectId, project: scan.projectName, at, origin: scan.origin || scan.originRaw }] }, now) });
           (o.history ??= []).push({ at: now, by: user.id, what: text(`"${x.title}": completed by a linked scan — ${sentence}`, 400) });
+          track(x, 'linked', `Completed by a linked scan: ${sentence}`, user.id, now);
         });
         audit.record(user, 'opportunity', `Linked scan ${scanId.slice(0, 8)} to "${tool}" (${opp.customer})`);
         return done();
       }
       // A demo session recorded against a criterion (completed by the SE's demonstration, not in the tenant)
+      // A criterion's timeline: when it was planned, started, proven, shown and to whom, by whom.
+      if (sub === 'criteria' && parts[3] && parts[4] === 'timeline' && m === 'GET') {
+        const opp = viewOpp(user, id);
+        const c = (opp.criteria ?? []).find((x) => x.id === parts[3]);
+        if (!c) throw fail(404, 'No such criterion.');
+        return send(res, 200, { timeline: timelineWithNames(c, opp) });
+      }
       if (sub === 'criteria' && parts[3] && parts[4] === 'demo' && m === 'POST') {
         const b = await readBody(req);
         opps.mutate(user, id, s, (o) => {
@@ -1949,6 +1957,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
           const next = opps.cleanCriterion({ ...c, status: b.markCompleted === false ? c.status : 'met', proofType: b.markCompleted === false ? c.proofType : 'demo', demo: { ...b, by: c.demo?.by || user.id } }, user, c);
           Object.assign(c, next);
           (o.history ??= []).push({ at: new Date().toISOString(), by: user.id, what: `"${c.title}": demonstrated by the SE on ${c.demo.date}${before !== c.status ? ' — Completed successfully' : ''}` });
+          track(c, 'demo', `Demonstrated by the SE on ${c.demo.date}${c.demo.attendees ? ` to ${c.demo.attendees}` : ''}${c.demo.environment ? ` (${c.demo.environment})` : ''}${before !== c.status ? ' — completed' : ''}`, user.id);
         });
         return done();
       }
@@ -2268,6 +2277,11 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   }
 
   /** Everything the results page shows, for one opportunity. */
+  /** A criterion's timeline with each person's name (Kendra for what the tenant did). */
+  function timelineWithNames(c, opp) {
+    return criterionTimeline(c, opp).map((e) => ({ at: e.at, kind: e.kind, what: e.what, by: e.by ? users.get(e.by)?.name ?? 'Former member' : e.byName || 'Kendra' }));
+  }
+
   function resultsData(raw) {
     const opp = placed(raw);
     const snap = opp.tenant ? monitor.snapshot(opp.id) : null;
