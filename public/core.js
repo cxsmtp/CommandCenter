@@ -199,7 +199,7 @@ export async function download(path, body, fallbackName = 'download') {
   const slow = setTimeout(() => toast('Preparing the file…'), 600);
   let res;
   try {
-    res = await fetch(`/api${path}`, { method: body ? 'POST' : 'GET', headers: { 'X-Requested-With': 'Kendra', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    res = await fetch(`/api${path}`, { method: body ? 'POST' : 'GET', cache: 'no-store', headers: { 'X-Requested-With': 'Kendra', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
   } finally {
     clearTimeout(slow);
   }

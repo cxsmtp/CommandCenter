@@ -808,8 +808,11 @@ test('the POV WIP deck: toolchain, plan, meetings, the APMA report read from its
     return Promise.all(names.map(async (n) => [...(await z.file(n).async('string')).matchAll(/<a:t>([^<]*)<\/a:t>/g)].map((m) => m[1]).join(' ')));
   };
   const get = async () => {
-    const r = await fetch(`${base}/api/opportunities/${opp.id}/wip`, { headers: { Cookie: jar.get('se1') } });
+    const r = await fetch(`${base}/api/opportunities/${opp.id}/wip?tz=Asia%2FKolkata`, { headers: { Cookie: jar.get('se1') } });
     assert.equal(r.status, 200, r.status === 200 ? '' : await r.clone().text());
+    // Made new on each download, never cached, named with the date and time it was made (in the downloader's zone).
+    assert.equal(r.headers.get('cache-control'), 'no-store');
+    assert.match(r.headers.get('content-disposition'), /POV WIP \d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}\.pptx"$/);
     return Buffer.from(await r.arrayBuffer());
   };
   const plain = await get();

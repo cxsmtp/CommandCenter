@@ -672,7 +672,16 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store', ...headers });
     res.end(data);
   };
-  const file = (res, name, type, content) => send(res, 200, content, { 'Content-Type': type, 'Content-Disposition': `attachment; filename="${name.replace(/[^\w.\- ]+/g, '_')}"` });
+  const file = (res, name, type, content, extra = {}) => send(res, 200, content, { 'Content-Type': type, 'Content-Disposition': `attachment; filename="${name.replace(/[^\w.\- ]+/g, '_')}"`, ...extra });
+  /** "2026-12-11 14-32-05": a date and time for a file name, in the downloader's time zone (with "UTC" when unknown). */
+  const stampOf = (when, tz) => {
+    let zone = 'UTC';
+    try {
+      if (tz && String(tz).length < 60) zone = new Intl.DateTimeFormat('en-GB', { timeZone: String(tz) }).resolvedOptions().timeZone;
+    } catch {}
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(when).map((x) => [x.type, x.value]));
+    return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}-${parts.minute}-${parts.second}${zone === 'UTC' ? ' UTC' : ''}`;
+  };
   /** A file sent as the request body (a Salesforce report), up to `max` bytes. */
   const readRaw = (req, max) =>
     new Promise((resolve, reject) => {
@@ -2121,7 +2130,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         const opp = viewOpp(user, id);
         const { tpl, file: design } = deckFor(opp, url.searchParams.get('template'));
         const buf = await wipDeck(placed(opp), { story: resultsData(opp), owner: users.get(opp.ownerId), catalog, screenshots: shotsOf(opp), template: design, layout: tpl?.layout, texts: tpl?.texts ?? {}, variants: tpl?.variants });
-        return file(res, `${opp.customer} - POV WIP.pptx`, 'application/vnd.openxmlformats-officedocument.presentationml.presentation', buf);
+        // Made new on every click; the name says when, in the downloader's time zone, so copies never get mixed up.
+        return file(res, `${opp.customer} - POV WIP ${stampOf(new Date(), url.searchParams.get('tz'))}.pptx`, 'application/vnd.openxmlformats-officedocument.presentationml.presentation', buf, { 'Cache-Control': 'no-store' });
       }
       // The APMA assessment: the PDF read into the POV (optional; it fills the APMA slide), kept encrypted.
       if (sub === 'apma' && m === 'POST') {

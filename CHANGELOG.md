@@ -2,6 +2,15 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.114 · 2026-12-11
+
+**WIP deck: made new on every download, named with its date and time**
+
+The WIP deck was already built afresh on each click; now nothing can serve an
+older copy (no-store on the answer and on the download), and its name says
+when it was made, in the downloader's own time zone:
+"Acme - POV WIP 2026-12-11 16-41-52.pptx" (UTC when the browser names none).
+
 ## 1.0.113 · 2026-12-11
 
 **Bamboo, Travis, CodeBuild, Windsurf, ServiceNow and SSO can be proven**
