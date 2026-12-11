@@ -2,6 +2,15 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.124 · 2026-12-11
+
+**The website keeps its own look: the Checkmarx design is the deck cover's only**
+
+Undoes the website side of 1.0.122 and 1.0.123: Orbit is the default look again, the sign-in
+page is as it was, and the Checkmarx look is no longer offered in Settings. A look saved as
+Checkmarx in the meantime reads as the default; nothing saved is changed. The cover slide
+keeps the Checkmarx logo, and slides keep the added text.
+
 ## 1.0.123 · 2026-12-11
 
 **Cover: the Checkmarx logo as given; text added to any slide from the designer**

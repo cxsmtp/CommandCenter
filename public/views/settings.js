@@ -7,7 +7,6 @@ import { renderCatalog } from './catalog.js';
 import { renderPresentations } from './presentations.js';
 
 const LOOKS = {
-  checkmarx: ['Checkmarx — the POV deck’s front page (always dark)', ['#170b2b', '#f25928', '#7a45ff']],
   orbit: ['Orbit — launch control', ['#03050b', '#5ce1ff', '#8b7cff']],
   maison: ['Maison — the leather atelier', ['#f2ebdf', '#2a1c13', '#b08d57']],
   calibre: ['Calibre — fine watchmaking', ['#f3f1ec', '#0f1a31', '#a98f5f']],

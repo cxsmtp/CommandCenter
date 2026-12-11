@@ -74,7 +74,7 @@ const MAX_BODY = 512 * 1024;
 const DAY = 86_400_000;
 const KINDS = new Set(['stakeholders', 'sessions', 'notes', 'tasks', 'criteria']);
 const POLLED_STAGES = new Set(['pov']);
-const DEFAULT_SETTINGS = { orgName: 'Kendra', refreshMinutes: 10, defaultTheme: 'checkmarx', defaultMode: 'light', lookForAll: false, weeklyDrafts: true, reportStyle: 'classic' };
+const DEFAULT_SETTINGS = { orgName: 'Kendra', refreshMinutes: 10, defaultTheme: 'orbit', defaultMode: 'light', lookForAll: false, weeklyDrafts: true, reportStyle: 'classic' };
 
 export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT, 'data'), collectFn, verifyKey = defaultVerify, secureCookies = process.env.CC_SECURE_COOKIES === 'true', updaterOptions = null, backupOptions = null, startBackground = true, tls = false } = {}) {
   // HTTPS served here (src/tls.js): the given certificate, else a self-signed one; cookies are then always Secure.
@@ -127,6 +127,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     const { smtp, network, lastWeeklyDrafts, salesforce, sharepoint: _sp, ...rest } = { ...DEFAULT_SETTINGS, ...db.read('settings', {}) };
     // The product's old names, saved as the organisation's name before it was renamed Kendra, read as Kendra.
     if (['Meridian', 'CommandCenter', 'Command Center'].includes(rest.orgName)) rest.orgName = 'Kendra';
+    // The Checkmarx look was the website's for a day (1.0.122): it belongs to the deck's cover only, so it reads as Orbit.
+    if (rest.defaultTheme === 'checkmarx') rest.defaultTheme = 'orbit';
     return { ...rest, security: { sessionHours: 12, maxAttempts: 10, ...(rest.security ?? {}) }, brand: brand() };
   };
   const fullSettings = () => db.read('settings', {});

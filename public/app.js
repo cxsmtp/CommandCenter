@@ -60,7 +60,8 @@ export function applyLook(prefs = {}) {
   const s = state.session?.settings ?? {};
   // The Admin may set one look for everyone (Settings → Organisation); otherwise each person's own, else the default.
   const own = s.lookForAll ? {} : prefs;
-  const theme = own.theme || s.defaultTheme || 'checkmarx';
+  // (The Checkmarx look of 1.0.122 is the deck cover's only: chosen then, it reads as the default.)
+  const theme = (own.theme !== 'checkmarx' && own.theme) || s.defaultTheme || 'orbit';
   const mode = own.mode || s.defaultMode || 'light';
   document.documentElement.dataset.look = theme;
   document.documentElement.toggleAttribute('data-lux', LUXE.has(theme));
@@ -413,7 +414,7 @@ setInterval(() => document.visibilityState === 'visible' && !$('#dialog').open &
 // ——— Sign-in ———
 // ——— Before signing in: "Forgot your password?", a new password from the emailed link, joining with a work address ———
 function authCard(inner) {
-  root.innerHTML = `<div class="login cx-cover"><div class="panel stack" style="gap:12px">${inner}</div></div>`;
+  root.innerHTML = `<div class="login"><div class="panel stack" style="gap:12px">${inner}</div></div>`;
 }
 const hashParams = () => new URLSearchParams(location.hash.split('?')[1] ?? '');
 function selfService() {
@@ -493,9 +494,9 @@ function showLogin(message = '') {
     return;
   }
 
-  root.innerHTML = `<div class="login cx-cover"><form class="panel" id="loginForm">
+  root.innerHTML = `<div class="login"><form class="panel" id="loginForm">
     <div class="brand" style="padding:0">${markHtml()}<h1 style="font-size:20px">${esc(state.session?.settings?.orgName || 'Kendra')}</h1></div>
-    <p class="cx-line">Every POV, the technical value it proves and the revenue it moves — in one line of sight.</p>
+    <p class="muted" style="margin:0">Every POV, the technical value it proves and the revenue it moves — in one line of sight.</p>
     <label class="field">Email<input name="email" type="email" autocomplete="username" required autofocus></label>
     <label class="field">Password<input name="password" type="password" autocomplete="current-password" required></label>
     <p class="form-error" id="loginError" role="alert">${esc(message)}</p>
