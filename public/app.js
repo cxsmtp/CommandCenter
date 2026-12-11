@@ -1,4 +1,4 @@
-import { $, esc, api, state, can, local, toast, attempt, openDialog, closeDialog, sheetsSettled, purgeDrafts } from './core.js';
+import { $, esc, api, state, can, local, toast, ago, attempt, openDialog, closeDialog, sheetsSettled, purgeDrafts } from './core.js';
 import { renderDashboard } from './views/dashboard.js';
 import { renderOpportunity } from './views/opportunity.js';
 import { renderSettings } from './views/settings.js';
@@ -133,6 +133,7 @@ function shell() {
         <div class="crumbs" id="crumbs"></div>
         <span class="refresh-note" id="refreshNote" aria-live="polite"></span>
         <button class="btn ghost" data-action="refresh-all" title="Read every POV tenant you can see, now">Refresh</button>
+        <button class="btn ghost bell" data-action="notices" aria-label="Notifications" aria-haspopup="dialog" title="Notifications"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0"/></svg><span class="badge-n" id="bellN" ${state.session.unread ? '' : 'hidden'}>${state.session.unread > 99 ? '99+' : state.session.unread || ''}</span></button>
       </header>
       <main id="main"></main>
     </div>
@@ -223,6 +224,14 @@ function connectStream() {
     render();
   };
   document.addEventListener('visibilitychange', draw);
+  es.addEventListener('notice', (e) => {
+    try {
+      const d = JSON.parse(e.data);
+      setUnread(d.unread);
+      if (document.visibilityState === 'visible') toast(d.text);
+      if ($('#noticePanel')) openNotices(true);
+    } catch {}
+  });
   es.addEventListener('update', () => {
     dirty = true;
     if (pending) return;
@@ -292,7 +301,63 @@ function newVersion(s) {
 }
 // Every two minutes, and whenever the tab comes back into view.
 setInterval(() => state.session?.user && api('/session').then(newVersion).catch(() => {}), 120_000);
-document.addEventListener('visibilitychange', () => !document.hidden && state.session?.user && api('/session').then(newVersion).catch(() => {}));
+document.addEventListener('visibilitychange', () => !document.hidden && state.session?.user && api('/session').then((s) => (setUnread(s?.unread ?? 0), newVersion(s))).catch(() => {}));
+
+// ——— Notifications: the bell's count and its list ———
+function setUnread(n) {
+  if (state.session) state.session.unread = n;
+  const b = $('#bellN');
+  if (!b) return;
+  b.hidden = !n;
+  b.textContent = n > 99 ? '99+' : String(n || '');
+}
+function closeNotices() {
+  $('#noticePanel')?.remove();
+  document.removeEventListener('click', outsideNotices, true);
+}
+function outsideNotices(e) {
+  if (!e.target.closest('#noticePanel, [data-action="notices"]')) closeNotices();
+}
+async function openNotices(redraw = false) {
+  let panel = $('#noticePanel');
+  if (!panel) {
+    if (redraw) return;
+    panel = Object.assign(document.createElement('div'), { id: 'noticePanel', className: 'notice-panel', role: 'dialog' });
+    panel.setAttribute('aria-label', 'Notifications');
+    panel.innerHTML = '<div class="np-head"><b>Notifications</b></div><p class="small muted" style="padding:12px">Reading…</p>';
+    document.body.append(panel);
+    setTimeout(() => document.addEventListener('click', outsideNotices, true));
+  }
+  let d;
+  try {
+    d = await api('/notices');
+  } catch {
+    panel.innerHTML = '<div class="np-head"><b>Notifications</b></div><p class="small muted" style="padding:12px">They could not be read just now. Close and open the bell to try again.</p>';
+    return;
+  }
+  const icon = { proven: '✓', quiet: '◔', end: '⏱', key: '⚿' };
+  panel.innerHTML = `<div class="np-head"><b>Notifications</b>${d.unread ? '<button class="btn sm" data-np-all>Mark all read</button>' : ''}</div>
+    ${d.items.length ? `<ul class="np-list">${d.items.slice(0, 60).map((n) => `<li class="${n.read ? '' : 'unread'} np-${esc(n.kind)}" data-np="${esc(n.id)}" ${n.oppId ? `data-np-go="#/opp/${esc(n.oppId)}"` : ''} tabindex="0"><span class="np-i" aria-hidden="true">${icon[n.kind] ?? '•'}</span><span class="np-t">${esc(n.text)}<small class="muted">${esc(ago(n.at))}</small></span></li>`).join('')}</ul>` : '<p class="small muted" style="padding:12px 14px">Nothing yet. Kendra tells you here when a criterion is proven in the tenant, a POV goes quiet, its end date is near, or an API key is about to expire.</p>'}
+    <div class="np-foot small muted">Email them to you too: <a href="#/settings/profile">Settings → Profile</a></div>`;
+  panel.querySelector('[data-np-all]')?.addEventListener('click', async () => {
+    const r = await api('/notices/read', { method: 'POST', body: {} }).catch(() => null);
+    if (r) setUnread(r.unread), openNotices(true);
+  });
+  const go = async (li) => {
+    if (li.classList.contains('unread')) {
+      const r = await api('/notices/read', { method: 'POST', body: { ids: [li.dataset.np] } }).catch(() => null);
+      if (r) setUnread(r.unread);
+    }
+    closeNotices();
+    if (li.dataset.npGo) location.hash = li.dataset.npGo;
+  };
+  for (const li of panel.querySelectorAll('[data-np]')) {
+    li.addEventListener('click', () => go(li));
+    li.addEventListener('keydown', (e) => e.key === 'Enter' && go(li));
+  }
+}
+addEventListener('hashchange', closeNotices);
+document.addEventListener('keydown', (e) => e.key === 'Escape' && $('#noticePanel') && closeNotices());
 
 // ——— Clicks shared by every view ———
 document.addEventListener('click', async (e) => {
@@ -318,6 +383,7 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if (action === 'refresh-all') return refreshAllTenants();
+  if (action === 'notices') return $('#noticePanel') ? closeNotices() : openNotices();
   const go = e.target.closest('[data-go]');
   if (go && !e.target.closest('a, button, input, select, textarea, label')) {
     location.hash = go.dataset.go;

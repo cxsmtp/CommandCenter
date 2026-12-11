@@ -799,3 +799,17 @@ details.pd-sec > summary { cursor: pointer; list-style: none; }
 .tl-when { color: var(--muted); white-space: nowrap; }
 .tl-by { font-size: 12px; white-space: nowrap; }
 @media (max-width: 560px) { .tl-list li { grid-template-columns: 1fr; gap: 2px; } }
+
+/* The bell and its list. */
+.topbar .bell { position: relative; padding: 6px 10px; }
+.topbar .bell .badge-n { position: absolute; top: -2px; right: -2px; min-width: 18px; height: 18px; padding: 0 5px; font-size: 11px; line-height: 18px; border-radius: 9px; }
+.notice-panel { position: fixed; top: 56px; right: 16px; width: min(400px, calc(100vw - 32px)); max-height: min(70vh, 560px); overflow: auto; z-index: 60; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
+.np-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel); }
+.np-list { list-style: none; margin: 0; padding: 4px; }
+.np-list li { display: flex; gap: 10px; padding: 9px 10px; border-radius: 8px; cursor: pointer; font-size: 13px; }
+.np-list li:hover, .np-list li:focus-visible { background: var(--panel-2); outline: none; }
+.np-list li.unread { font-weight: 600; }
+.np-list li.unread .np-i { color: var(--accent); }
+.np-i { width: 18px; text-align: center; color: var(--muted); }
+.np-t { display: flex; flex-direction: column; gap: 2px; } .np-t small { font-weight: 400; }
+.np-foot { padding: 10px 14px; border-top: 1px solid var(--line); }

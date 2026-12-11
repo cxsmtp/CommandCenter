@@ -31,6 +31,7 @@ import { Monitor } from './monitor.js';
 import { Mailer, TEMPLATES, draft, cleanMessage, toEml } from './mail.js';
 import { successReport } from './report.js';
 import { evidencePack } from './evidence-pack.js';
+import { Notices, dueNotices } from './notices.js';
 import { eventsOf, scanLog, exportSbom, peopleActivity, SCAN_WINDOW_DAYS, slimScan } from './collector.js';
 import { finalDeck } from './deck.js';
 import { wipDeck, checkTemplate, analyzeTemplate } from './wip.js';
@@ -365,6 +366,46 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   };
   monitor.on('update', notify);
 
+  // ——— Notifications: the bell in Kendra, and email for those who asked for it ———
+  const mailQueue = new Map();
+  let mailTimer = null;
+  const flushNoticeMail = async () => {
+    mailTimer = null;
+    const batch = [...mailQueue];
+    mailQueue.clear();
+    for (const [userId, lines] of batch) {
+      const u = users.get(userId);
+      if (!u?.email || u.active === false || !mailer.configured || u.email.endsWith('@meridian.local')) continue;
+      try {
+        await mailer.send({ to: u.email, subject: `${settings().orgName}: ${lines.length === 1 ? lines[0] : `${lines.length} things about your POVs`}`, body: `${lines.map((l) => `• ${l}`).join('\n')}\n\nThe bell in ${settings().orgName} lists them all. You chose to get these by email (Settings → Profile).\n— ${settings().orgName}` });
+        audit.record({ id: '', name: 'Kendra' }, 'notifications', `Emailed ${u.name} ${lines.length} notification${lines.length === 1 ? '' : 's'}`);
+      } catch (e) {
+        errorLog.write('notifications', `Email to ${u.name} not sent: ${String(e.message).slice(0, 200)}`);
+      }
+    }
+  };
+  const notices = new Notices(db, (userId, n) => {
+    const line = `event: notice\ndata: ${JSON.stringify({ unread: notices.unread(userId), text: n.text, oppId: n.oppId })}\n\n`;
+    for (const c of clients) if (c.userId === userId) c.res.write(line);
+    if (users.get(userId)?.prefs?.notifyEmail) {
+      mailQueue.set(userId, [...(mailQueue.get(userId) ?? []), n.text]);
+      mailTimer ??= setTimeout(() => flushNoticeMail().catch(() => {}), 5000);
+    }
+  });
+  /** The SE of a POV, when they can still be told (an active member) and the POV is not muted. */
+  const noticeTarget = (opp) => {
+    const u = opp && !isMuted(opp) ? users.get(opp.ownerId) : null;
+    return u && u.active !== false ? u.id : null;
+  };
+  /** Each hour: what each running POV should tell its SE now (quiet, end date, API key). Each said once. */
+  function noticeSweep(now = Date.now()) {
+    for (const opp of opps.raw().filter((o) => o.stage === 'pov')) {
+      const to = noticeTarget(opp);
+      if (!to) continue;
+      for (const n of dueNotices(opp, opp.tenant ? monitor.live(opp.id) : null, now)) notices.add(to, { oppId: opp.id, ...n }, new Date(now));
+    }
+  }
+
   const checkKey = async (connection) => {
     try {
       return await verifyKey(connection);
@@ -492,7 +533,12 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     if (!opp?.tenant || ['won', 'lost'].includes(opp.stage)) return;
     const ev = evidenceOf(opp);
     const found = (opp.criteria ?? []).filter((c) => ev[c.id]?.level === 'detected' && c.statusSource !== 'manual' && ['not_started', 'in_progress'].includes(c.status)).map((c) => ({ criterionId: c.id, evidence: ev[c.id].evidence, proof: ev[c.id].proof ?? null }));
-    if (found.length && opps.autoComplete(opp.id, found).length) notify({ id: opp.id });
+    const proven = found.length ? opps.autoComplete(opp.id, found) : [];
+    if (proven.length) {
+      notify({ id: opp.id });
+      const to = noticeTarget(opp);
+      for (const title of proven) if (to) notices.add(to, { oppId: opp.id, kind: 'proven', text: `${opp.customer}: “${title}” proven in the tenant`, key: `proven|${opp.id}|${title}` });
+    }
     // Completed by the tenant before proofs were kept: the proof now, where the new checks find it.
     const backfill = (opp.criteria ?? []).filter((c) => c.status === 'met' && c.statusSource === 'tenant' && !c.autoProof && ev[c.id]?.level === 'detected').map((c) => ({ criterionId: c.id, proof: ev[c.id].proof }));
     if (backfill.length && opps.attachProofs(opp.id, backfill)) notify({ id: opp.id });
@@ -830,7 +876,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     const user = users.fromToken(cookie(req, 'cc_session'), { slide: req.headers['x-peek'] !== '1' });
     if (route === 'GET /session') {
       const linked = linkReady() ? { ftr: linkSettings().ftrUrl } : null;
-      return send(res, 200, user ? { user, permissions: users.permissionsOf(user, fullSettings()), settings: settings(), version: VERSION, expiresAt: users.expiresAt(cookie(req, 'cc_session')), sessionHours: settings().security.sessionHours, linked, stage: updater.stage } : { user: null, settings: { orgName: settings().orgName, defaultTheme: settings().defaultTheme, defaultMode: settings().defaultMode, lookForAll: settings().lookForAll, brand: brand() }, version: VERSION, linked });
+      return send(res, 200, user ? { user, permissions: users.permissionsOf(user, fullSettings()), settings: settings(), version: VERSION, expiresAt: users.expiresAt(cookie(req, 'cc_session')), sessionHours: settings().security.sessionHours, linked, stage: updater.stage, unread: notices.unread(user.id) } : { user: null, settings: { orgName: settings().orgName, defaultTheme: settings().defaultTheme, defaultMode: settings().defaultMode, lookForAll: settings().lookForAll, brand: brand() }, version: VERSION, linked });
     }
     if (!user) return send(res, 401, { error: 'Sign in first.' });
     // State-changing calls only from this page (with SameSite=Strict, no cross-site requests).
@@ -928,6 +974,12 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       return send(res, 200, { ok: true });
     }
 
+    if (route === 'GET /notices') return send(res, 200, notices.list(user.id));
+    if (route === 'POST /notices/read') {
+      const b = await readBody(req);
+      const n = notices.markRead(user.id, Array.isArray(b.ids) ? b.ids.map(String).slice(0, 200) : null);
+      return send(res, 200, { changed: n, unread: notices.unread(user.id) });
+    }
     if (route === 'GET /stream') {
       // A handful of tabs per person; a browser stuck reconnecting cannot use up the server.
       if ([...clients].filter((c) => c.userId === user.id).length >= 6) return send(res, 429, { error: 'Too many open Kendra tabs: close a few.' }, { 'Retry-After': '30' });
@@ -2465,8 +2517,19 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     try {
       weeklyDrafts();
     } catch {}
+    try {
+      noticeSweep();
+    } catch (e) {
+      errorLog.write('notifications', String(e.message).slice(0, 200));
+    }
   }, 3600e3);
   hourly.unref();
+  // The first look a few minutes after start (the tenants read by then), then each hour.
+  if (startBackground) setTimeout(() => {
+    try {
+      noticeSweep();
+    } catch {}
+  }, 4 * 60_000).unref();
 
   function serveStatic(req, res, url) {
     let target = path.normalize(path.join(PUBLIC, decodeURIComponent(url.pathname)));
@@ -2953,7 +3016,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     monitor.stop();
     clearInterval(hourly);
   });
-  return { server, errorLog, runDrill, db, users, opps, catalog, monitor, mailer, firstAdmin, weeklyDrafts, updater, audit, trail, backups: backupStore, watchdog };
+  return { server, errorLog, runDrill, db, users, opps, catalog, monitor, mailer, firstAdmin, weeklyDrafts, noticeSweep, notices, updater, audit, trail, backups: backupStore, watchdog };
 }
 
 /**

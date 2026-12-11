@@ -298,6 +298,27 @@ test('completed by hand: who it was shown to is kept, and the report and results
   await call('se1', `/api/opportunities/${ids.alpha}/criteria/${c.id}`, { method: 'DELETE' });
 });
 
+test('notifications: the hourly look tells the SE once, the bell lists them, read clears the count', async () => {
+  const opp = app.opps.get(ids.alpha);
+  const se = app.users.get(opp.ownerId);
+  const who = [...jar.keys()].find((k) => k === 'se1') ?? 'se1';
+  const end = new Date(Date.now() + 3 * 86400e3).toISOString().slice(0, 10);
+  app.opps.mutate(se, ids.alpha, null, (o) => { o.endDate = end; o.stage = 'pov'; });
+  app.noticeSweep();
+  app.noticeSweep();
+  const s = await call(who, '/api/session');
+  assert.ok(s.body.unread >= 1, 'the session carries the count');
+  const list = await call(who, '/api/notices');
+  const ends = list.body.items.filter((n) => n.kind === 'end' && n.oppId === ids.alpha);
+  assert.equal(ends.length, 1, 'said once, however often the hour comes');
+  assert.match(ends[0].text, /3 days left/);
+  const r = await call(who, '/api/notices/read', { method: 'POST', body: { ids: [ends[0].id] } });
+  assert.equal(r.status, 200);
+  assert.equal((await call(who, '/api/notices')).body.items.find((n) => n.id === ends[0].id).read, true);
+  await call(who, '/api/notices/read', { method: 'POST', body: {} });
+  assert.equal((await call(who, '/api/session')).body.unread, 0);
+});
+
 test('the results page: the platform slide with only the selected engines, and each engine’s record', async () => {
   const r = await call('tl', `/api/opportunities/${ids.alpha}/results`, { raw: true });
   assert.equal(r.status, 200);

@@ -2,6 +2,16 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.119 · 2026-12-11
+
+**Notifications: the bell, and email for those who want it**
+
+The SE of a POV is told when a criterion is proven in the tenant, the POV has had
+no scans for three days, its end date is a week or a day away or has passed, or its
+API key is about to expire. Each is said once per moment, never for a muted POV.
+A bell at the top counts them live and lists them (each opens its POV); Settings ->
+Profile adds email (off unless chosen).
+
 ## 1.0.118 · 2026-12-11
 
 **The customer evidence pack**

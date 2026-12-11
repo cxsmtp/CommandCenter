@@ -539,6 +539,8 @@ function cleanPrefs(p) {
   if (['side', 'top'].includes(p.nav)) out.nav = p.nav;
   if (['insights', 'dashboard'].includes(p.home)) out.home = p.home;
   if (p.home === 'auto') out.home = undefined;
+  // Notifications by email too (the bell in Kendra always has them).
+  if (typeof p.notifyEmail === 'boolean') out.notifyEmail = p.notifyEmail;
   return out;
 }
 

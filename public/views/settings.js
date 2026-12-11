@@ -321,7 +321,8 @@ function profile(body, data, applyLook) {
       <div class="row center"><span class="small muted">Mode</span><div class="seg">${['auto', 'light', 'dark'].map((m) => `<button data-mode="${m}" aria-pressed="${mode === m}">${m[0].toUpperCase() + m.slice(1)}</button>`).join('')}</div></div>
       </div>
       <div class="pref-rows"><span class="small muted">Kendra opens on</span><div class="seg">${[['', 'By role'], ['insights', 'Insights'], ['dashboard', 'Portfolio']].map(([v, l]) => `<button data-phome="${v}" aria-pressed="${(p.home ?? '') === v}">${l}</button>`).join('')}</div>
-        <span class="small muted">Portfolio opens as</span><div class="seg">${[['', 'By role'], ['cards', 'Cards'], ['table', 'Line items']].map(([v, l]) => `<button data-pview="${v}" aria-pressed="${(p.view ?? '') === v}">${l}</button>`).join('')}</div></div>
+        <span class="small muted">Portfolio opens as</span><div class="seg">${[['', 'By role'], ['cards', 'Cards'], ['table', 'Line items']].map(([v, l]) => `<button data-pview="${v}" aria-pressed="${(p.view ?? '') === v}">${l}</button>`).join('')}</div>
+        <span class="small muted">Notifications</span><div class="seg">${[[false, 'In Kendra'], [true, 'In Kendra and by email']].map(([v, l]) => `<button data-pnotify="${v}" aria-pressed="${Boolean(p.notifyEmail) === v}" title="${v ? 'Each notification by email too, to ' + esc(u.email) : 'The bell at the top lists them'}">${l}</button>`).join('')}</div></div>
     </div></section>
     <section class="panel" id="sfMe"></section></div>
     <section class="panel"><div class="head"><h3>Profile</h3></div><form id="profForm" class="body stack" style="gap:10px">
@@ -348,6 +349,7 @@ function profile(body, data, applyLook) {
   for (const b of $$('[data-look]', body)) b.addEventListener('click', () => savePrefs({ theme: b.dataset.look }));
   for (const b of $$('[data-mode]', body)) b.addEventListener('click', () => savePrefs({ mode: b.dataset.mode }));
   for (const b of $$('[data-pview]', body)) b.addEventListener('click', () => savePrefs({ view: b.dataset.pview || 'auto' }));
+  for (const b of $$('[data-pnotify]', body)) b.addEventListener('click', () => savePrefs({ notifyEmail: b.dataset.pnotify === 'true' }));
   for (const b of $$('[data-phome]', body)) b.addEventListener('click', () => savePrefs({ home: b.dataset.phome || 'auto' }));
   $('#profForm').addEventListener('submit', async (e) => {
     e.preventDefault();
