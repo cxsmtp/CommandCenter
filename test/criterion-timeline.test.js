@@ -28,3 +28,13 @@ test('a criterion with its own log: history before it, the log after, no proof t
   const t = criterionTimeline(c, opp);
   assert.deepEqual(t.map((e) => e.kind), ['added', 'proven']);
 });
+
+test('the evidence pack: emails become names, each proof says what it is', async () => {
+  const { noEmails, proofKind } = await import('../src/evidence-pack.js');
+  assert.equal(noEmails('scanned by jane.doe@acme.com today'), 'scanned by Jane Doe today');
+  assert.equal(proofKind({ status: 'met', statusSource: 'tenant', autoProof: { sentence: 'SAST scan finished' } }).kind, 'tenant');
+  assert.equal(proofKind({ status: 'met', statusSource: 'tenant', autoProof: { sentence: 'Bamboo: scan 1 finished; linked by Ana and read from Checkmarx One.' } }).kind, 'linked');
+  assert.equal(proofKind({ status: 'met', statusSource: 'manual' }).kind, 'confirmed');
+  assert.equal(proofKind({ status: 'met', proofType: 'demo' }).kind, 'demo');
+  assert.equal(proofKind({ status: 'in_progress' }), null);
+});

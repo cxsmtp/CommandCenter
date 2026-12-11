@@ -17,7 +17,7 @@ async function call(who, p, { method = 'GET', body, raw = false } = {}) {
   const r = await fetch(`${base}${p}`, { method, headers: { ...H, Cookie: jar.get(who) ?? '' }, body: body ? JSON.stringify(body) : undefined });
   const set = r.headers.get('set-cookie');
   if (set) jar.set(who, set.split(';')[0]);
-  return { status: r.status, body: raw ? await r.text() : await r.json() };
+  return { status: r.status, headers: r.headers, body: raw ? await r.text() : await r.json() };
 }
 const until = async (fn, ms = 5000) => {
   const end = Date.now() + ms;
@@ -275,6 +275,15 @@ test('completed by hand: who it was shown to is kept, and the report and results
   const results = await call('se1', `/api/opportunities/${ids.alpha}/results`, { raw: true });
   assert.match(results.body, /Shown to/);
   assert.match(results.body, /Priya Shah/);
+  const pack = await call('se1', `/api/opportunities/${ids.alpha}/evidence-pack`, { raw: true });
+  assert.equal(pack.status, 200);
+  assert.match(pack.body, /POV evidence pack/);
+  assert.match(pack.body, /Confirmed by the SE/);
+  assert.match(pack.body, /<b>Shown to<\/b> Priya Shah and Tom Lee/);
+  assert.match(pack.body, /Walked through it on the call/);
+  assert.ok(!/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(pack.body), 'no email address in a page for the customer');
+  const packDl = await call('se1', `/api/opportunities/${ids.alpha}/evidence-pack?download=1&tz=UTC`, { raw: true });
+  assert.match(packDl.headers.get('content-disposition'), /POV evidence pack \d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}/);
   const tl = await call('se1', `/api/opportunities/${ids.alpha}/criteria/${c.id}/timeline`);
   assert.equal(tl.status, 200);
   const kinds = tl.body.timeline.map((e) => e.kind);

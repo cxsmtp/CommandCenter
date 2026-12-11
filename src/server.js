@@ -30,6 +30,7 @@ import { Opportunities, STAGES, CRITERION_STATUS, SESSION_TYPES, publicOpp, keep
 import { Monitor } from './monitor.js';
 import { Mailer, TEMPLATES, draft, cleanMessage, toEml } from './mail.js';
 import { successReport } from './report.js';
+import { evidencePack } from './evidence-pack.js';
 import { eventsOf, scanLog, exportSbom, peopleActivity, SCAN_WINDOW_DAYS, slimScan } from './collector.js';
 import { finalDeck } from './deck.js';
 import { wipDeck, checkTemplate, analyzeTemplate } from './wip.js';
@@ -2189,6 +2190,17 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         audit.record(user, 'sharepoint', `${opp.customer}: published ${r.files.length} document${r.files.length === 1 ? '' : 's'} to SharePoint (${r.folder})`, { oppId: id });
         notify({ id });
         return send(res, 200, r);
+      }
+      // The customer evidence pack: each criterion, how it was proven, who saw it, its timeline; screenshots at the end.
+      if (sub === 'evidence-pack' && m === 'GET') {
+        const opp = viewOpp(user, id);
+        const stamp = stampOf(new Date(), url.searchParams.get('tz'));
+        const html = evidencePack(opp, { owner: users.get(opp.ownerId), timeline: (c) => timelineWithNames(c, opp), screenshots: shotsOf(opp), org: settings().orgName, stamp, categories: catalog.categories() });
+        if (url.searchParams.get('download')) {
+          audit.record(user, 'opportunity', `Downloaded the evidence pack (${opp.customer})`, { oppId: id });
+          return file(res, `${opp.customer} - POV evidence pack ${stamp}.html`, 'text/html; charset=utf-8', html, { 'Cache-Control': 'no-store' });
+        }
+        return send(res, 200, html, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:", 'Cache-Control': 'no-store' });
       }
       if (sub === 'report' && m === 'GET') {
         const opp = viewOpp(user, id);

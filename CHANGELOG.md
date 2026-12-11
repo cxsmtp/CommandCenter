@@ -2,6 +2,16 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.118 · 2026-12-11
+
+**The customer evidence pack**
+
+One page for the customer (Results tab): each criterion, how it was proven (read from
+Checkmarx One with the scans behind it, a scan from the build, demonstrated, or
+confirmed by the SE, each said as what it is), who it was shown to, and its timeline;
+the POV's screenshots at the end. No email address appears in it. Downloads are stamped
+and recorded in the audit log.
+
 ## 1.0.117 · 2026-12-11
 
 **Each criterion keeps its timeline**

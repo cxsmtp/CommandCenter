@@ -838,6 +838,8 @@ function report(d) {
       `<span class="small muted">${final ? `Final copy kept ${esc(day(final.at))}: ${link(`/api/opportunities/${id}/results?final=1`, 'open', 'link')} · <button type="button" class="link" data-act="dl-final">download</button>${edit ? ' · <button type="button" class="link" data-act="freeze">keep a new one</button>' : ''}` : `A final copy is kept when the POV is marked successful${edit ? ` · <button type="button" class="link" data-act="freeze">keep one now</button>` : ''}`}</span>`),
     doc('Success-criteria report', 'At the end', 'The answer first, then every criterion with its status and evidence.',
       `${link(`/api/opportunities/${id}/report`, 'Open')}<button class="btn sm" data-act="dl-report">HTML</button>${o.sharepointUrl ? link(esc(o.sharepointUrl), 'SharePoint ↗') : ''}`),
+    doc('Evidence pack', 'For the customer', 'Each criterion: how it was proven, the scans behind it, who it was shown to and its timeline; screenshots at the end.',
+      `${link(`/api/opportunities/${id}/evidence-pack`, 'Open')}<button class="btn sm" data-act="dl-pack">HTML</button>`),
     doc('RW report', 'Anytime', 'The POV guide on one page: goals, success criteria, scope and plan.',
       `${link(`/api/opportunities/${id}/rw`, 'Open')}<button class="btn sm" data-act="dl-rw">HTML</button>`),
   ];
@@ -1177,6 +1179,7 @@ const WIRES = {
   },
   report(main) {
     on(main, '[data-act="dl-report"]', () => attempt(() => download(`/opportunities/${oid()}/report?download=1`)));
+    on(main, '[data-act="dl-pack"]', () => attempt(() => download(`/opportunities/${oid()}/evidence-pack?download=1`), 'Evidence pack downloaded'));
     on(main, '[data-act="dl-rw"]', () => attempt(() => download(`/opportunities/${oid()}/rw?download=1`)));
     // Screenshots: added (several at once, each named after its file), renamed, moved, removed.
     const shotIn = main.querySelector('#shotFile');
