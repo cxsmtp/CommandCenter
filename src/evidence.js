@@ -32,9 +32,10 @@ export const WHERE = {
 
 // The scan origins Checkmarx One writes (sourceOrigin, userAgent), per capability (from the map's 7,308 scans).
 const ORIGINS = {
-  webhook: /push\s*webhook|pr\s*webhook|web\s*hook|pull[\s_-]*request/i,
+  webhook: /push\s*webhook|pr\s*webhook|web\s*hook|pull[\s_-]*request|^cxoneflow/i,
   'scheduled-scans': /^scheduler$|schedul/i,
-  cli: /^cli$|^astcli|ast[\s_-]*cli|cx[\s_-]*cli/i,
+  // The CLI itself; a plugin running it underneath ("jenkins /astcli", "vs code /astcli") counts as the plugin.
+  cli: /^cli$|^cli-|^astcli|^ast[\s_-]cli|^cx[\s_-]*cli|^command line/i,
   api: /python-requests|^node|bruno-runtime|cxone-multitool|postman|^api$|^rest/i,
   portal: /^webapp$|web\s*portal|^web$|^ui$/i,
   mcp: /security-mcp|\bmcp\b/i,
@@ -64,7 +65,7 @@ const ENGINES = { sast: ['sast', 'SAST'], iac: ['kics', 'IaC Security (KICS)'], 
 // What the API cannot show, said plainly (from the map).
 const UNSEEN = {
   'llm-scanner': 'Checkmarx One has no LLM Scanner of its own to read: AI models found in the code are risk-evaluated on the scan’s AI Supply Chain view.',
-  'dast-ai': 'Checkmarx One shows no record of DAST for AI through its API.',
+  'dast-ai': 'No DAST environment of type MCP (an AI application or MCP server) has finished a scan yet: scan one, or the SE confirms the AI endpoint test.',
   servicenow: 'ServiceNow is not a feedback app type in Checkmarx One: its tickets cannot be seen.',
   windsurf: 'Windsurf is not among the Developer Assist clients Checkmarx One lists, and starts no scans of its own.',
   bamboo: 'No scan has come from Bamboo yet; a Bamboo plugin scan would show here.',
@@ -154,7 +155,7 @@ export function proofOf(capId, { proof = null, snapshot = null, projects = [], s
       const w = a.dast?.finished?.web ?? null;
       const api = a.dast?.finished?.api ?? null;
       const any = w ?? api;
-      if (any) return withWhere(result(since && any.last && Date.parse(any.last) < Date.parse(since) ? 'partial' : 'proven', { at: later(w?.last, api?.last), sentence: `DAST finished with results on ${plural((w?.count ?? 0) + (api?.count ?? 0), 'environment')}; latest on ${fmt(later(w?.last, api?.last))}${any.risk ? ` (risk ${any.risk})` : ''}.`, refs: any.scanId ? [{ kind: 'dast', id: any.scanId, at: any.last }] : [], source: 'GET /api/dast/scans/environments', missing: since && any.last && Date.parse(any.last) < Date.parse(since) ? 'Seen before the POV started: scan an environment during the POV.' : '' }));
+      if (any) return withWhere(result(since && any.last && Date.parse(any.last) < Date.parse(since) ? 'partial' : 'proven', { at: later(w?.last, api?.last), sentence: `DAST finished a scan on ${plural((w?.count ?? 0) + (api?.count ?? 0), 'environment')}; latest on ${fmt(later(w?.last, api?.last))}${any.risk ? ` (risk ${any.risk})` : ''}.`, refs: any.scanId ? [{ kind: 'dast', id: any.scanId, at: any.last }] : [], source: 'GET /api/dast/scans/environments', missing: since && any.last && Date.parse(any.last) < Date.parse(since) ? 'Seen before the POV started: scan an environment during the POV.' : '' }));
       if (a.dast?.scanned) return withWhere(result('partial', { at: a.dast.lastScanAt, sentence: `DAST scanned ${plural(a.dast.scanned, 'environment')}; latest on ${fmt(a.dast.lastScanAt)}.`, missing: 'A DAST scan that finishes with results.', source: 'GET /api/dast/scans/environments' }));
       return withWhere(result('none', { missing: 'A DAST environment scanned to the end.' }));
     }
@@ -188,8 +189,19 @@ export function proofOf(capId, { proof = null, snapshot = null, projects = [], s
     }
     case 'risk-orchestration': {
       const corr = Object.entries(ev.byAction ?? {}).find(([k]) => /correlation/i.test(k))?.[1];
-      if (a.risks?.total > 0 || corr?.count) return withWhere(result('proven', { sentence: [a.risks?.total ? `Risk Orchestration lists ${plural(a.risks.total, 'risk')} brought together from the engines' results` : '', corr?.count ? `DAST correlation ran ${plural(corr.count, 'time')} in the last 90 days` : ''].filter(Boolean).join('; ') + '.', source: 'GET /api/risks; GET /api/credits/consumption/by-action' }));
+      const r = a.risks;
+      const projectName = (id) => (projects ?? []).find((p) => p.id === id)?.name ?? '';
+      const top = r?.top;
+      const on = top ? ` on ${projectName(top.projectId) || 'a project'}` : '';
+      if (r?.multiEngine > 0 || corr?.count) return withWhere(result('proven', { sentence: [r?.multiEngine ? `Risk Orchestration brings together ${plural(top.risks, 'risk')} from ${top.engines.length} engines (${top.engines.join(', ')})${on}` : '', corr?.count ? `DAST correlation ran ${plural(corr.count, 'time')} in the last 90 days` : ''].filter(Boolean).join('; ') + '.', source: 'GET /api/risks/aggregate?groupBy=engine', refs: top ? [{ kind: 'project', id: top.projectId, project: projectName(top.projectId) }] : [] }));
+      if (r?.total > 0) return withWhere(result('partial', { sentence: `Risk Orchestration lists ${plural(r.total, 'risk')}${on}, from one engine.`, missing: 'Results from two engines on one project (they are brought together in Risk Orchestration).', source: 'GET /api/risks/aggregate?groupBy=engine' }));
       return withWhere(result('none', { missing: 'Results from two engines on one project (they are correlated in Risk Orchestration).' }));
+    }
+    case 'dast-ai': {
+      // DAST for AI applications and MCP servers: an environment of type MCP scanned to the end.
+      const m = a.dast?.finished?.mcp ?? null;
+      if (m) return withWhere(result(since && m.last && Date.parse(m.last) < Date.parse(since) ? 'partial' : 'proven', { at: m.last, sentence: `DAST for AI (MCP servers) finished on ${plural(m.count, 'environment')}; latest on ${fmt(m.last)}${m.risk ? ` (risk ${m.risk})` : ''}.`, refs: m.scanId ? [{ kind: 'dast', id: m.scanId, at: m.last }] : [], source: 'GET /api/dast/scans/environments (type DASTMCP)', missing: since && m.last && Date.parse(m.last) < Date.parse(since) ? 'Seen before the POV started: scan an AI environment during the POV.' : '' }));
+      return withWhere(result('unseen', { missing: UNSEEN['dast-ai'] }));
     }
     case 'arm': {
       if (a.armScores?.scored > 0) return withWhere(result('proven', { sentence: `Application Risk Management scores ${plural(a.armScores.scored, 'application')}${a.armScores.top != null ? ` (highest ${Number(a.armScores.top).toFixed(1)})` : ''}${a.applications?.withRules ? `; ${plural(a.applications.withRules, 'application')} use rules` : ''}.`, source: 'GET /api/risk-management/summary' }));

@@ -300,16 +300,16 @@ async function credits(client, projectNames) {
  *                 GET /api/queries/presets: presets made by the customer (built-in ones have small ids, theirs large)
  * No names are kept: only counts, scores and dates.
  */
-export async function aspm(client, connection = null) {
+export async function aspm(client, connection = null, { projects = [] } = {}) {
   // Each part on its own: a page this tenant lacks, or one that fails, leaves the others standing.
   const soft = (fn) => fn().catch(() => null);
   const iam = connection?.iamUrl && connection?.tenant ? `${connection.iamUrl}/auth/admin/realms/${encodeURIComponent(connection.tenant)}` : null;
   const [apps, arm, risks, cloud, dast, pol, incidents, fbApps, fbProfiles, idps, dirs, groups, states, presets, schedules, contributors, aiInv] = await Promise.all([
     soft(() => client.request('/api/applications', { query: { limit: 100, offset: 0 }, retries: 1 })),
     soft(() => client.request('/api/risk-management/summary', { retries: 1 })),
-    soft(() => client.request('/api/risks', { query: { limit: 200, offset: 0 }, retries: 1 })),
+    risksOf(client, projects),
     soft(() => client.request('/api/cnas/accounts', { query: { limit: 100, offset: 0 }, retries: 1 })),
-    soft(() => client.request('/api/dast/scans/environments', { query: { from: 1, to: 100 }, retries: 1 })),
+    soft(() => dastEnvironments(client)),
     soft(() => client.request('/api/policy_management_service_uri/policies/v3', { query: { limit: 100, page: 1 }, retries: 1 })),
     soft(() => client.request('/api/policy_management_service_uri/incidents/total', { retries: 1 })),
     soft(() => client.request('/api/feedback-app/v2/apps', { query: { limit: 100, page: 1 }, retries: 1 })),
@@ -343,7 +343,8 @@ export async function aspm(client, connection = null) {
   const feedback = feedbackOf(fbApps, fbProfiles);
   const violations = n0(typeof incidents === 'object' && incidents ? incidents.total ?? incidents.count ?? incidents.totalCount : incidents);
   const envs = Array.isArray(dast?.environments) ? dast.environments : null;
-  const dastScans = envs?.map((e) => Date.parse(e?.lastScanTime)).filter(Number.isFinite).sort((a, b) => b - a) ?? [];
+  // An environment never scanned carries the date 1970-01-01: not a scan.
+  const dastScans = envs?.map((e) => Date.parse(e?.lastScanTime)).filter((t) => Number.isFinite(t) && t > Date.UTC(2015, 0, 1)).sort((a, b) => b - a) ?? [];
   const list = Array.isArray(apps?.applications) ? apps.applications : Array.isArray(apps) ? apps : null;
   const scored = Array.isArray(arm?.summary) ? arm.summary.filter((a) => Number.isFinite(Number(a?.riskScore))) : null;
   const accounts = Array.isArray(cloud?.data) ? cloud.data : null;
@@ -352,7 +353,7 @@ export async function aspm(client, connection = null) {
     applications: list ? { total: n0(apps?.totalCount) ?? list.length, withRules: list.filter((a) => a?.rules?.length).length, projects: new Set(list.flatMap((a) => a?.projectIds ?? [])).size } : null,
     armScores: scored ? { scored: scored.length, top: scored.length ? Math.max(...scored.map((a) => Number(a.riskScore))) : null, highOrAbove: scored.filter((a) => /critical|high/i.test(a?.riskSeverity ?? '')).length } : null,
     // Risks found through the Checkmarx MCP (origin "security-mcp") show the MCP in use even when no scan started.
-    risks: risks?.metaData ? { total: n0(risks.metaData.totalResults) ?? 0, viaMcp: (risks.risks ?? []).filter((r) => /mcp/i.test(r?.origin ?? '')).length } : null,
+    risks,
     feedback,
     access: sso || Array.isArray(dirs) || groupList
       ? {
@@ -498,15 +499,66 @@ export async function evidenceSources(client, { scans = [] } = {}) {
 }
 
 /** DAST environments with a finished scan that has results, by kind (web DAST, API, MCP): how many and the latest. */
+/**
+ * Risk Orchestration, as its page reads it: GET /api/risks/aggregate?projectId&groupBy=engine for the projects scanned
+ * last (it answers per project only), and GET /api/risks?projectId (at most 100) on the first, for risks found through
+ * the Checkmarx MCP. Counts by engine only. Null when the tenant answers none of them.
+ */
+async function risksOf(client, projects) {
+  const ids = [...new Set((projects ?? []).filter(Boolean))].slice(0, 8);
+  if (!ids.length) return null;
+  const rows = await Promise.all(ids.map((id) => client.request('/api/risks/aggregate', { query: { projectId: id, groupBy: 'engine' }, retries: 1 }).then((r) => ({ id, r }), () => null)));
+  let total = 0;
+  let answered = 0;
+  const engines = {};
+  let top = null;
+  let multiEngine = 0;
+  for (const row of rows) {
+    const counters = Array.isArray(row?.r?.risksCounters) ? row.r.risksCounters : null;
+    if (!counters) continue;
+    answered += 1;
+    const byEngine = {};
+    for (const c of counters) {
+      const e = text(c?.engine, 40);
+      const n = n0(c?.count) ?? 0;
+      if (!e || !n) continue;
+      byEngine[e] = (byEngine[e] ?? 0) + n;
+      engines[e] = (engines[e] ?? 0) + n;
+    }
+    const sum = Object.values(byEngine).reduce((a, b) => a + b, 0);
+    total += sum;
+    if (Object.keys(byEngine).length >= 2) multiEngine += 1;
+    if (!top || Object.keys(byEngine).length > top.engines.length || (Object.keys(byEngine).length === top.engines.length && sum > top.risks)) top = { projectId: row.id, risks: sum, engines: Object.keys(byEngine) };
+  }
+  if (!answered) return null;
+  const list = await client.request('/api/risks', { query: { projectId: ids[0], limit: 100, offset: 0 }, retries: 1 }).catch(() => null);
+  return { total, projects: answered, multiEngine, engines, top, viaMcp: (list?.risks ?? []).filter((r) => /mcp/i.test(r?.origin ?? '')).length };
+}
+
+/** Every DAST environment (the list answers 100 at a time; a tenant may have hundreds). */
+async function dastEnvironments(client) {
+  const first = await client.request('/api/dast/scans/environments', { query: { from: 1, to: 100 }, retries: 1 });
+  const envs = Array.isArray(first?.environments) ? [...first.environments] : [];
+  const total = Math.min(n0(first?.totalItems) ?? envs.length, 1000);
+  for (let from = 101; from <= total && envs.length < total; from += 100) {
+    const page = await client.request('/api/dast/scans/environments', { query: { from, to: from + 99 }, retries: 1 }).catch(() => null);
+    const rows = Array.isArray(page?.environments) ? page.environments : [];
+    envs.push(...rows);
+    if (rows.length < 100) break;
+  }
+  return { ...first, environments: envs };
+}
+
 function dastFinished(envs) {
   const out = {};
   for (const e of envs) {
-    if (!(e?.hasResults === true || e?.hasResults === 'true') || !/^finished/i.test(String(e?.lastStatus ?? ''))) continue;
+    // "Finished@Scan finished successfully", "Finished@… with warnings", "Partial@…": the scan ran to the end.
+    if (!/^(finished|partial)/i.test(String(e?.lastStatus ?? ''))) continue;
     const kind = /mcp/i.test(e?.scanType ?? '') ? 'mcp' : /api/i.test(e?.scanType ?? '') ? 'api' : 'web';
     const at = Date.parse(e?.lastScanTime);
     const cur = out[kind];
     const row = { count: (cur?.count ?? 0) + 1, last: cur?.last ?? null, scanId: cur?.scanId ?? '', risk: cur?.risk ?? '' };
-    if (Number.isFinite(at) && (!row.last || at > Date.parse(row.last))) Object.assign(row, { last: new Date(at).toISOString(), scanId: text(e?.lastScanID ?? e?.lastScanId, 80), risk: text(e?.riskLevel, 20) });
+    if (Number.isFinite(at) && (!row.last || at > Date.parse(row.last))) Object.assign(row, { last: new Date(at).toISOString(), scanId: text(e?.lastScanID ?? e?.lastScanId, 80), risk: text(e?.riskRating, 30).replace(/\s*risk$/i, '').replace(/^no$/i, '') });
     out[kind] = row;
   }
   return out;
@@ -762,7 +814,7 @@ export async function collect(connection, { client = new CxClient(connection), n
   const analyticsScope = { projectIds: muted.size ? projects.list.map((p) => p.id).filter((pid) => !muted.has(pid)) : [], range: scope?.range ?? '30d' };
   const [creditInfo, ai, people, aspmInfo, analyticsInfo, evidenceInfo] = keep
     ? [previous.credits ?? null, previous.ai ?? null, previous.people ?? null, previous.aspm ?? null, previous.analytics ?? null, previous.evidence ?? null]
-    : await Promise.all([part('credits', () => credits(client, names), null), part('ai', () => tenantAi(client), null), part('people', () => iamPeople(client, connection, now), null), part('aspm', () => aspm(client, connection), null), part('analytics', () => analytics(client, analyticsScope), null), part('evidence', () => evidenceSources(client, { scans }), null)]);
+    : await Promise.all([part('credits', () => credits(client, names), null), part('ai', () => tenantAi(client), null), part('people', () => iamPeople(client, connection, now), null), part('aspm', () => aspm(client, connection, { projects: [...scans].sort((a, b) => timeOf(b.updatedAt ?? b.createdAt) - timeOf(a.updatedAt ?? a.createdAt)).map((x) => x.projectId) }), null), part('analytics', () => analytics(client, analyticsScope), null), part('evidence', () => evidenceSources(client, { scans }), null)]);
   const findings = projects.list.length ? await part('findings', () => latestFindings(client, projects.list.map((p) => p.id)), null) : { critical: 0, high: 0, medium: 0, low: 0, info: 0, total: 0, byProject: {} };
   // Malicious packages: asked of the latest scans with the slow parts, kept in between.
   if (aspmInfo && findings?.byProject) {

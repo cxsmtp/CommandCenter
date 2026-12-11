@@ -993,6 +993,8 @@ test('ASPM and DAST read the way the portal reads them: counts kept, names and l
   const answers = {
     '/api/applications': { totalCount: 3, applications: [{ name: 'Payments', criticality: 5, rules: [{ type: 'project.name.in', value: 'pay' }], projectIds: ['p1', 'p2'] }, { name: 'Web', projectIds: ['p2'] }] },
     '/api/risk-management/summary': { summary: [{ name: 'Payments', riskScore: 8.9, riskSeverity: 'high' }, { name: 'Web', riskScore: 4.1, riskSeverity: 'medium' }] },
+    // Risk Orchestration answers per project only: counts by engine, and the risks list (at most 100) for the MCP's.
+    '/api/risks/aggregate': { risksCounters: [{ severity: 'High', engine: 'SAST', count: 200 }, { severity: 'Low', engine: 'IAC', count: 29 }] },
     '/api/risks': { metaData: { totalResults: 229 }, risks: [{ assetName: 'secret.py', origin: 'security-mcp' }, { origin: 'github' }] },
     '/api/contributors/insights': { total: 311, max: 1000, 'VS Code': { projectCount: 0, contributorCount: 90 }, 'Visual Studio_1.0.0/ASTCLI_2.3.63': { contributorCount: 1 }, 'Visual Studio': { contributorCount: 1 }, Cursor: { contributorCount: 19 }, 'Claude-cli': { contributorCount: 19 }, Kiro: { contributorCount: 0 } },
     '/api/ai-sc/global-inventory/results': { totalCount: 7, results: [{ name: 'claude-sonnet' }] },
@@ -1007,14 +1009,15 @@ test('ASPM and DAST read the way the portal reads them: counts kept, names and l
     '/api/access-management/groups': [{ id: 'g1', name: 'AppSec' }, { id: 'g2', name: 'Dev' }],
     '/api/custom-states': [{ id: 595, name: 'Accepted risk', type: 'INFO' }],
     '/api/queries/presets': [{ id: 1, name: 'ASA Premium' }, { id: 54, name: 'OWASP Top 10' }, { id: 1802187495, name: 'Acme preset' }],
-    '/api/dast/scans/environments': { totalItems: 4, environments: [{ domain: 'shop.example', lastScanTime: '2026-11-21T09:00:00Z', settings: { authSettings: { userName: 'u', password: 'hunter2' } } }, { domain: 'b.example' }] },
+    // The list says hasReport, not hasResults; a never-scanned environment carries 1970; finished by its status.
+    '/api/dast/scans/environments': { totalItems: 4, environments: [{ domain: 'shop.example', lastScanTime: '2026-11-21T09:00:00Z', settings: { authSettings: { userName: 'u', password: 'hunter2' } } }, { domain: 'b.example', lastScanTime: '1970-01-01T00:00:00Z' }, { domain: 'mcp.example', scanType: 'DASTMCP', lastStatus: 'Finished@Scan finished with warnings, see scan log', lastScanTime: '2026-11-03T09:00:00Z', lastScanID: 'd1', riskRating: 'Medium risk', hasReport: true }] },
   };
   const client = { request: async (p) => (p in answers ? answers[p] : Promise.reject(Object.assign(new Error('404'), { status: 404 }))) };
-  const a = await aspm(client, { iamUrl: 'https://iam.example', tenant: 'acme' });
+  const a = await aspm(client, { iamUrl: 'https://iam.example', tenant: 'acme' }, { projects: ['p1'] });
   assert.deepEqual(a.applications, { total: 3, withRules: 1, projects: 2 });
   assert.equal(a.armScores.scored, 2);
   assert.equal(a.armScores.top, 8.9);
-  assert.deepEqual(a.risks, { total: 229, viaMcp: 1 });
+  assert.deepEqual(a.risks, { total: 229, projects: 1, multiEngine: 1, engines: { SAST: 200, IAC: 29 }, top: { projectId: 'p1', risks: 229, engines: ['SAST', 'IAC'] }, viaMcp: 1 });
   assert.deepEqual(a.schedules, { total: 2, active: 1 });
   assert.deepEqual(a.aiInventory, { assets: 7 });
   assert.deepEqual(a.contributors, { total: 311, tools: { 'VS Code': 90, 'Visual Studio': 2, Cursor: 19, 'Claude-cli': 19 } });
@@ -1023,8 +1026,8 @@ test('ASPM and DAST read the way the portal reads them: counts kept, names and l
   assert.deepEqual(a.access, { sso: 1, ssoKinds: ['SAML'], ldap: 1, groups: 2 });
   assert.deepEqual(a.triage, { customStates: 1, customPresets: 1 });
   assert.deepEqual(a.policies, { made: 2, applied: 1, breakBuild: 1, violations: 12, lastViolated: null });
-  assert.deepEqual(a.dast, { environments: 4, scanned: 1, lastScanAt: '2026-11-21T09:00:00.000Z', finished: {} });
-  assert.ok(!/hunter2|Payments|shop\.example|secret\.py|prod|Acme Jira|AppSec|okta|corp|Accepted risk|Acme preset|Nightly|claude-sonnet/.test(JSON.stringify(a)), 'no names, no passwords');
+  assert.deepEqual(a.dast, { environments: 4, scanned: 2, lastScanAt: '2026-11-21T09:00:00.000Z', finished: { mcp: { count: 1, last: '2026-11-03T09:00:00.000Z', scanId: 'd1', risk: 'Medium' } } });
+  assert.ok(!/hunter2|Payments|shop\.example|mcp\.example|secret\.py|prod|Acme Jira|AppSec|okta|corp|Accepted risk|Acme preset|Nightly|claude-sonnet/.test(JSON.stringify(a)), 'no names, no passwords');
   // A tenant without ASPM answers nothing: every part is null, the read goes on.
   const none = await aspm({ request: async () => Promise.reject(new Error('403')) });
   assert.ok(Object.values(none).every((v) => v === null));
@@ -1069,7 +1072,7 @@ test('ASPM and DAST read the way the portal reads them: counts kept, names and l
   assert.deepEqual(evaluate(cap('presets'), facts).evidence, ['1 SAST preset of their own']);
   assert.deepEqual(evaluate(cap('rbac'), facts).evidence, ['2 groups set up for access']);
   assert.match(evaluate(cap('cloud-insights'), facts).evidence[0], /2 cloud accounts connected/);
-  assert.match(evaluate(cap('dast'), facts).evidence.join(' '), /DAST scanned 1 environment/);
+  assert.match(evaluate(cap('dast'), facts).evidence.join(' '), /DAST scanned 2 environments/);
   assert.deepEqual(evaluate(cap('policy'), facts).evidence, ['1 policy applied to projects, 1 breaking the build', 'Policies raised 12 violations']);
   assert.equal(evaluate(cap('policy'), tenantFacts({ scans: [], projects: { list: [] }, aspm: { ...a, policies: { made: 1, applied: 0, breakBuild: 0, violations: 0 } } })).level, 'none', 'a policy on nothing proves nothing');
 });

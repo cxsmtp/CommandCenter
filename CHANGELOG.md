@@ -2,6 +2,29 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.112 · 2026-12-11
+
+**Evidence checked against a live tenant; engines in a goal can be left out**
+
+Read against a large internal tenant, four checks were wrong:
+- DAST: an environment counted as finished only with a field the list does
+  not have (hasResults; it says hasReport), so no DAST scan ever proved the
+  criterion. Finished now means the scan's own status (Finished, Partial).
+  Every environment is read, not the first 100, and one never scanned (dated
+  1970) no longer counts as scanned.
+- DAST for AI: environments of type MCP that finished a scan prove it; it said
+  "no record" before.
+- Risk Orchestration: GET /api/risks answers per project only (and at most 100
+  rows), so the read always failed. It is now read per project for the
+  projects scanned last (risks by engine): proven when one project's risks
+  come from two engines or more, with the project and the engines named.
+- CLI: scans from the Jenkins, Azure DevOps, TeamCity and VS Code plugins,
+  which run the CLI underneath, no longer count as CLI scans. CLI variants
+  (cli-containers, command line) and CxOneFlow (as a webhook) are recognised.
+
+Wizard, Engines & agents: an engine marked "in a goal" is a button now. A
+click leaves it out, with its goal criteria; "None" leaves those out too.
+
 ## 1.0.111 · 2026-12-11
 
 **Evidence holds on large tenants; download the evidence check**

@@ -165,7 +165,7 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
           <div class="wz-chips">${list
             .map((c) => {
               if (have.has(c.id)) return `<span class="wz-chip added" title="Already a success criterion">${esc(c.name)}<small>added</small></span>`;
-              if (inGoals().has(c.id)) return `<span class="wz-chip added must" title="Proven by a business goal’s criteria">${esc(c.name)}<small>in a goal</small></span>`;
+              if (inGoals().has(c.id)) return `<button type="button" class="wz-chip must in-goal" data-goalcap="${esc(c.id)}" aria-pressed="true" title="In a business goal’s criteria. Click to leave it out of this POV">${esc(c.name)}<small>in a goal</small></button>`;
               const p = prio(c.id);
               return `<button type="button" class="wz-chip ${p}" data-cap="${esc(c.id)}" aria-pressed="${p !== 'off'}" title="${esc(c.cxName && c.cxName !== c.name ? `${c.cxName} — ` : '')}Click: must have → nice to have → not in this POV">${esc(c.name)}${c.isNew ? '<i class="wz-new">new</i>' : ''}${p !== 'off' ? `<small>${LABEL[p]}</small>` : ''}</button>`;
             })
@@ -268,7 +268,7 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
         .join('')}
         <button type="button" class="wz-tpl empty ${w.picked.size ? '' : 'on'}" data-tpl=""><span class="wz-tick" aria-hidden="true">${w.picked.size ? '' : '✓'}</span><b>Start empty</b><span class="small muted">Pick every criterion yourself.</span></button>
       </div>`,
-    engines: () => `<p class="muted wz-lead">What the customer wants to see working. Click once for <b class="ok-t">must have</b>, again for <b class="warn-t">nice to have</b>, again to leave it out.</p>${chips(engineCats)}`,
+    engines: () => `<p class="muted wz-lead">What the customer wants to see working. Click once for <b class="ok-t">must have</b>, again for <b class="warn-t">nice to have</b>, again to leave it out. One marked <i>in a goal</i> comes with a business goal: a click leaves it out too.</p>${chips(engineCats)}`,
     integrations: () => `<p class="muted wz-lead">Where Checkmarx One meets their tools: code hosts, pipelines, IDEs and AI coding agents, tickets and access.</p>${chips(integrationCats)}`,
     review: () => {
       if (edit) return editReview();
@@ -606,6 +606,16 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
         w.manual.set(b.dataset.cap, NEXT[prio(b.dataset.cap)]);
         redraw();
       });
+    // An engine a business goal brings in: leave it out (its goal criteria are taken out too); a click again adds it back.
+    const leaveOutOfGoals = (id) => {
+      for (const k of w.goals) for (const e of goalEntries(k)) if (e.capabilityId === id) w.skipGoal.add(`${k}|${e.title}`);
+      w.manual.set(id, 'off');
+    };
+    for (const b of f.querySelectorAll('[data-goalcap]'))
+      b.addEventListener('click', () => {
+        leaveOutOfGoals(b.dataset.goalcap);
+        redraw();
+      });
     for (const b of f.querySelectorAll('[data-all]'))
       b.addEventListener('click', () => {
         for (const c of cat.catalog.filter((x) => x.category === b.dataset.all && !have.has(x.id))) if (prio(c.id) === 'off') w.manual.set(c.id, 'must');
@@ -613,7 +623,10 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
       });
     for (const b of f.querySelectorAll('[data-none]'))
       b.addEventListener('click', () => {
-        for (const c of cat.catalog.filter((x) => x.category === b.dataset.none)) w.manual.set(c.id, 'off');
+        for (const c of cat.catalog.filter((x) => x.category === b.dataset.none)) {
+          if (inGoals().has(c.id)) leaveOutOfGoals(c.id);
+          w.manual.set(c.id, 'off');
+        }
         redraw();
       });
     for (const b of f.querySelectorAll('[data-tpl]'))
