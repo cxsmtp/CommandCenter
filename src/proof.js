@@ -13,9 +13,10 @@ const MAX_PROJECT_KEYS = 60;
  * The record's version. A record of an older version is read again from the whole history at the next read (once):
  * version 2 (1.0.107) keeps what each project proved, and an engine only when it finished in the scan; version 3
  * (1.0.111) keeps every project of a large tenant (compactly) and scan origins without their version numbers, so a
- * tenant with thousands of scans and hundreds of tool versions no longer fills the record before Jenkins is reached.
+ * tenant with thousands of scans and hundreds of tool versions no longer fills the record before Jenkins is reached;
+ * version 4 (1.0.113) keeps a scan tag that names a CI or IDE tool (a pipeline running the CLI: --tags bamboo).
  */
-export const PROOF_VERSION = 3;
+export const PROOF_VERSION = 4;
 
 /**
  * A scan origin as kept: lower case, without version numbers or the part in brackets ("Jenkins-Plugin/2.0.13 (Linux)"
@@ -80,7 +81,7 @@ export function mergeProof(proof, scans, { tenant = '', at = new Date().toISOStr
   };
   for (const s of scans ?? []) {
     if (!s?.id || !done(s)) continue;
-    const origins = [...new Set([s.origin, s.originRaw, s.userAgent].map(originKey).filter(Boolean))];
+    const origins = [...new Set([s.origin, s.originRaw, s.userAgent, s.toolTag].map(originKey).filter(Boolean))];
     // An engine counts when it finished in the scan (its own status Completed); older reads only knew the list.
     const finished = s.done && Object.keys(s.done).length ? Object.keys(s.done) : s.engines ?? [];
     for (const e of finished) note(p.engines, e, s);

@@ -459,6 +459,35 @@ function evidencePanel(c, ev, cap) {
   return `<section class="ev-panel ${tone[ev?.level] ?? ''}"><div class="ev-head ${head[0]}-t">${head[1]}</div>${rows ? `<dl class="ev-rows">${rows}</dl>` : !o.tenant ? '' : `<p class="small muted" style="margin:6px 0 0">${lookFor(cap)}</p>`}</section>`;
 }
 
+// Pipelines and IDEs whose scans may not name them (a build running the CLI): a scan from the build can be linked.
+const LINKABLE = new Set(['jenkins', 'github-actions', 'gitlab-ci', 'azure-pipelines', 'bitbucket-pipelines', 'teamcity', 'bamboo', 'circleci', 'travis', 'codebuild', 'vscode', 'jetbrains', 'visual-studio', 'eclipse', 'cursor', 'copilot', 'claude-code', 'windsurf', 'kiro']);
+
+/** Link a scan from the build (or the IDE) to a criterion: the server reads it from the tenant and checks it. */
+function linkScan(c) {
+  openDialog(
+    `<form class="dbody stack" id="linkScanForm"><h2>Link a scan to “${esc(c.title)}”</h2>
+      <p class="small muted">From a build or an IDE whose scans do not name it (a pipeline running the CLI). Kendra reads the scan from the tenant: it must have finished during the POV and not come from another tool.</p>
+      <label class="field">Scan ID or its link in Checkmarx One<input name="scan" required autocomplete="off" placeholder="e.g. 6f543872-… or https://…/projects/…/scans?id=…"></label>
+      <label class="field">Build link <span class="muted">(optional)</span><input name="build" type="url" autocomplete="off" placeholder="https://… the build or pipeline run that started it"></label>
+      <p class="small muted">Next time, run the CLI with <code>--agent "${esc(c.title.split(' (')[0])}"</code> or <code>--tags</code> naming the tool: Kendra then sees it by itself.</p>
+      <div class="dialog-actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Check and link</button></div></form>`,
+    {
+      onOpen(dl) {
+        dl.querySelector('[data-close]').addEventListener('click', () => closeDialog());
+        dl.querySelector('form').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const f = new FormData(e.target);
+          const ok = await attempt(() => api(`/opportunities/${oid()}/criteria/${encodeURIComponent(c.id)}/link-scan`, { method: 'POST', body: { scan: f.get('scan'), build: f.get('build') } }), 'Scan checked and linked: completed');
+          if (ok) {
+            closeDialog();
+            rerender();
+          }
+        });
+      },
+    },
+  );
+}
+
 /** What Kendra looks for in the tenant to mark a capability done, in words. */
 function lookFor(cap) {
   const d = cap?.detect ?? {};
@@ -517,7 +546,7 @@ function openCriterion(c) {
       ${cap?.proof ? `<details class="small"><summary>How to show it</summary><p>${esc(cap.proof)}</p>${cap.tech ? `<p class="muted">How Kendra checks: ${esc(cap.tech)}</p>` : ''}</details>` : ''}
       <div>${demoLine(c) || (current.canEdit ? `<button class="btn sm" data-demo="${esc(c.id)}">Record a demo</button> <span class="small muted">If you showed it yourself instead of in their tenant</span>` : '')}</div>
       <label class="field">Notes<textarea id="critNotes" rows="3" ${ro()} placeholder="What the customer saw, what they said">${esc(c.notes ?? '')}</textarea></label>
-      ${current.canEdit ? `<div class="dialog-actions"><button type="button" class="btn ghost danger" data-del>Remove</button><span class="spacer"></span>${c.status !== 'met' && c.status !== 'na' && ev?.level !== 'detected' ? '<button type="button" class="btn" data-confirm title="Shown to the customer, but the tenant cannot prove it (or not yet): say how it was shown">Confirm it was shown…</button>' : ''}<button type="button" class="btn ghost" data-adv>More settings</button></div>` : ''}
+      ${current.canEdit ? `<div class="dialog-actions"><button type="button" class="btn ghost danger" data-del>Remove</button><span class="spacer"></span>${c.status !== 'met' && c.status !== 'na' && ev?.level !== 'detected' && LINKABLE.has(capId) && current.opportunity.tenant ? '<button type="button" class="btn" data-link-scan title="A scan from the build or the IDE: Kendra reads it from the tenant and checks it">Link a scan…</button>' : ''}${c.status !== 'met' && c.status !== 'na' && ev?.level !== 'detected' ? '<button type="button" class="btn" data-confirm title="Shown to the customer, but the tenant cannot prove it (or not yet): say how it was shown">Confirm it was shown…</button>' : ''}<button type="button" class="btn ghost" data-adv>More settings</button></div>` : ''}
     </div>`,
     {
       onOpen(dl) {
@@ -540,6 +569,7 @@ function openCriterion(c) {
           if (!note.trim()) return toast('Say how it was shown: it goes in the reports.', { bad: true });
           await item('criteria', { ...c, status: 'met', confirmNote: note.trim() }, 'Confirmed');
         });
+        dl.querySelector('[data-link-scan]')?.addEventListener('click', () => (closeDialog(), setTimeout(() => linkScan(c), 60)));
         dl.querySelector('[data-del]')?.addEventListener('click', () => (closeDialog(), setTimeout(() => removeItem('criteria', c.id, 'this success criterion'), 60)));
         dl.querySelector('[data-adv]')?.addEventListener('click', () => (closeDialog(), setTimeout(() => editCriterion(c), 60)));
         on(dl, '[data-watch]', (b) => {

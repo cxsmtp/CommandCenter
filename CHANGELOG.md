@@ -2,6 +2,29 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.113 · 2026-12-11
+
+**Bamboo, Travis, CodeBuild, Windsurf, ServiceNow and SSO can be proven**
+
+What could only be "not recorded" before now has a record Kendra reads, and
+says how to make it:
+- Pipelines that run the CLI (Bamboo, Travis CI, AWS CodeBuild, CircleCI…):
+  a scan tag naming the tool (--tags bamboo) proves it, as --agent "Bamboo"
+  does through the scan's origin. Each criterion says which to add.
+- Link a scan: from the criterion, paste the scan ID from the build (and the
+  build link). Kendra reads it from the tenant and checks it finished during
+  the POV and came from the CLI, the API or that tool, not another one; the
+  criterion is then completed with that scan as its proof.
+- Integration accounts: an IAM client or service account named after a tool,
+  with when it last connected, and audit events naming it (a key made for it).
+- ServiceNow: its Vulnerability Response integration reads Checkmarx One with
+  its own OAuth client; that client connecting during the POV proves it.
+- Windsurf: listed as a Developer Assist client (also as Codeium).
+- Single sign-on: sign-ins through the identity provider (the IAM's login
+  events) prove it is used, not only set up.
+
+Each tenant is read again from its whole history once, for the scan tags.
+
 ## 1.0.112 · 2026-12-11
 
 **Evidence checked against a live tenant; engines in a goal can be left out**

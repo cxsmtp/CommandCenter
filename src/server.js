@@ -26,16 +26,16 @@ import { tenantEvidence } from './tenant-evidence.js';
 import { Library } from './library.js';
 import { Users, ROLES, PERMISSIONS, DEFAULT_MATRIX, THEMES } from './users.js';
 import { Catalog, CATEGORIES, tenantFacts, evaluate, provingScans } from './catalog.js';
-import { Opportunities, STAGES, CRITERION_STATUS, SESSION_TYPES, publicOpp, progressOf, wordsOf, isMuted, povTeam, customerText } from './opportunities.js';
+import { Opportunities, STAGES, CRITERION_STATUS, SESSION_TYPES, publicOpp, keepProof, progressOf, wordsOf, isMuted, povTeam, customerText } from './opportunities.js';
 import { Monitor } from './monitor.js';
 import { Mailer, TEMPLATES, draft, cleanMessage, toEml } from './mail.js';
 import { successReport } from './report.js';
-import { eventsOf, scanLog, exportSbom, peopleActivity, SCAN_WINDOW_DAYS } from './collector.js';
+import { eventsOf, scanLog, exportSbom, peopleActivity, SCAN_WINDOW_DAYS, slimScan } from './collector.js';
 import { finalDeck } from './deck.js';
 import { wipDeck, checkTemplate, analyzeTemplate } from './wip.js';
 import { SharePoint } from './sharepoint.js';
 import { DeckTemplates, SLIDES, DEFAULT_LAYOUT, SLIDE_VARIANTS, DEFAULT_VARIANTS, cleanLayout, cleanVariants, cleanTitles } from './deck-templates.js';
-import { proofOf } from './evidence.js';
+import { proofOf, scanFits } from './evidence.js';
 import { scopedProof, PROOF_VERSION } from './proof.js';
 import { demoOpportunity, demoScreenshot } from './deck-demo.js';
 import { canPreview, previewDeck, fingerprint, prunePreviews, previewProblem } from './deck-preview.js';
@@ -1883,6 +1883,51 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         if (Array.isArray(b.templateIds)) templates.used(b.templateIds.slice(0, 20).map((x) => text(x, 60)));
         const skip = new Set((Array.isArray(b.skipGoalEntries) ? b.skipGoalEntries : []).slice(0, 200).map((x) => text(x, 400)));
         for (const g of (Array.isArray(b.goalIds) ? b.goalIds : []).slice(0, 12)) for (const e of bank.forGoal(text(g, 60))) if (!skip.has(`${e.goal}|${e.title}`)) opps.upsertItem(user, id, 'criteria', { ...e, fromGoal: true, statement: e.title }, s);
+        return done();
+      }
+      // A scan linked by the SE (a Bamboo or Travis build that runs the CLI): read from the tenant and checked, then kept
+      // as the criterion's proof. The scan must be this tenant's, finished, from the POV, and not another tool's.
+      if (sub === 'criteria' && parts[3] && parts[4] === 'link-scan' && m === 'POST') {
+        const b = await readBody(req);
+        const opp = viewOpp(user, id);
+        if (!opps.canEdit(user, opps.get(id), s)) throw fail(403, 'You can view this POV but not change its criteria.');
+        if (!opp.tenant) throw fail(409, 'Connect the tenant first: the scan is read from it.');
+        const c = (opp.criteria ?? []).find((x) => x.id === parts[3]);
+        if (!c) throw fail(404, 'No such criterion.');
+        const capId = c.capabilityId || c.capRef || '';
+        const scanId = (String(b.scan ?? '').match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i) ?? [])[0];
+        if (!scanId) throw fail(400, 'Paste the scan ID, or the scan’s link from Checkmarx One (it holds the ID).');
+        const build = text(b.build, 500);
+        let buildHost = '';
+        if (build) {
+          try {
+            buildHost = /^https:$/i.test(new URL(build).protocol) ? new URL(build).host : '';
+          } catch {}
+          if (!buildHost) throw fail(400, 'The build link should be a full https:// address.');
+        }
+        let raw;
+        try {
+          raw = await new CxClient(opps.connection(opp.id)).request(`/api/scans/${scanId}`, { retries: 1 });
+        } catch (error) {
+          throw fail(error.status === 404 ? 404 : 502, error.status === 404 ? 'This tenant has no scan with that ID.' : `Could not read the scan: ${scrubText(error.message)}`);
+        }
+        const scan = slimScan(raw ?? {});
+        if (!/completed|partial/i.test(scan.status)) throw fail(400, `That scan has not finished (${scan.status}).`);
+        const at = scan.updatedAt ?? scan.createdAt;
+        const from = opp.startDate ? Date.parse(opp.startDate) - 30 * DAY : null;
+        if (from && Date.parse(at) < from) throw fail(400, `That scan is from ${at.slice(0, 10)}, before the POV: link one from a build run during the POV.`);
+        const fit = scanFits(capId, scan);
+        if (!fit.ok) throw fail(400, fit.reason);
+        const tool = c.title;
+        const now = new Date().toISOString();
+        const sentence = `${tool}: scan ${scanId.slice(0, 8)} of ${scan.projectName || 'a project'} finished on ${at.slice(0, 10)}${fit.named ? `, started from ${fit.from}` : `, started by ${fit.from} in the build`}${buildHost ? ` (${buildHost})` : ''}; linked by ${user.name || 'the SE'} and read from Checkmarx One.`;
+        opps.mutate(user, id, s, (o) => {
+          const x = (o.criteria ?? []).find((y) => y.id === c.id);
+          if (!x) throw fail(404, 'No such criterion.');
+          Object.assign(x, { status: 'met', statusSource: 'tenant', proofType: 'tenant', confirmedBy: user.id, confirmedAt: now, autoEvidence: [sentence], autoProof: keepProof({ at, sentence, source: `GET /api/scans/${scanId}${build ? ` · build ${build}` : ''}`, refs: [{ kind: 'scan', id: scanId, projectId: scan.projectId, project: scan.projectName, at, origin: scan.origin || scan.originRaw }] }, now) });
+          (o.history ??= []).push({ at: now, by: user.id, what: text(`"${x.title}": completed by a linked scan — ${sentence}`, 400) });
+        });
+        audit.record(user, 'opportunity', `Linked scan ${scanId.slice(0, 8)} to "${tool}" (${opp.customer})`);
         return done();
       }
       // A demo session recorded against a criterion (completed by the SE's demonstration, not in the tenant)

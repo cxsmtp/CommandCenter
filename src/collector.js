@@ -26,6 +26,35 @@ const timeOf = (iso) => {
   return Number.isFinite(t) ? t : 0;
 };
 const chunks = (items, size) => Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
+/**
+ * Integrations a tenant can only show by name: a scan tag (the CLI's --tags, a plugin's own), an IAM client or service
+ * account (ServiceNow's Vulnerability Response pulls findings with one; a CI server may scan with one). Only which of
+ * these a name mentions is kept, never the name itself.
+ */
+export const INTEGRATIONS = {
+  servicenow: /service[\s_-]*now/i,
+  bamboo: /bamboo/i,
+  travis: /travis/i,
+  codebuild: /code[\s_-]*build/i,
+  circleci: /circle[\s_-]*ci/i,
+  jenkins: /jenkins/i,
+  teamcity: /team[\s_-]*city/i,
+  'gitlab-ci': /gitlab/i,
+  'bitbucket-pipelines': /bitbucket/i,
+  'azure-pipelines': /azure[\s_-]*(devops|pipelines)|\bado\b/i,
+  'github-actions': /github[\s_-]*action/i,
+  windsurf: /windsurf|codeium/i,
+};
+/** The integration a scan's tags name ("ci:bamboo", "pipeline=travis"), as "tag <integration>"; '' when none. */
+export function toolTag(tags) {
+  const pairs = Array.isArray(tags) ? tags.map((t) => [t, '']) : Object.entries(tags && typeof tags === 'object' ? tags : {});
+  for (const [k, v] of pairs.slice(0, 30)) {
+    const words = `${k} ${typeof v === 'string' ? v : ''}`;
+    const hit = Object.entries(INTEGRATIONS).find(([, re]) => re.test(words));
+    if (hit) return `tag ${hit[0]}`;
+  }
+  return '';
+}
 const SAFE_KEY = (k) => !['__proto__', 'constructor', 'prototype'].includes(k);
 
 export function engineNames(list) {
@@ -125,6 +154,8 @@ export function slimScan(s) {
     originRaw: text(s.sourceOrigin, 80),
     userAgent: text(s.userAgent, 200),
     sourceType: text(s.sourceType, 40),
+    // A tag naming a CI or IDE tool: a pipeline that runs the CLI can say where it ran (--tags bamboo).
+    toolTag: toolTag(s.tags),
     engines: engineNames(s.engines),
     // Each engine that finished, with its time (seconds), and whether SAST ran incrementally.
     done: enginesDone(s),
@@ -304,7 +335,7 @@ export async function aspm(client, connection = null, { projects = [] } = {}) {
   // Each part on its own: a page this tenant lacks, or one that fails, leaves the others standing.
   const soft = (fn) => fn().catch(() => null);
   const iam = connection?.iamUrl && connection?.tenant ? `${connection.iamUrl}/auth/admin/realms/${encodeURIComponent(connection.tenant)}` : null;
-  const [apps, arm, risks, cloud, dast, pol, incidents, fbApps, fbProfiles, idps, dirs, groups, states, presets, schedules, contributors, aiInv] = await Promise.all([
+  const [apps, arm, risks, cloud, dast, pol, incidents, fbApps, fbProfiles, idps, dirs, groups, states, presets, schedules, contributors, aiInv, integrationClients] = await Promise.all([
     soft(() => client.request('/api/applications', { query: { limit: 100, offset: 0 }, retries: 1 })),
     soft(() => client.request('/api/risk-management/summary', { retries: 1 })),
     risksOf(client, projects),
@@ -322,6 +353,7 @@ export async function aspm(client, connection = null, { projects = [] } = {}) {
     soft(() => client.request('/api/projects/schedules', { query: { offset: 0, limit: 100 }, retries: 1 })),
     soft(() => client.request('/api/contributors/insights', { retries: 1 })),
     soft(() => client.request('/api/ai-sc/global-inventory/results', { query: { limit: 100, offset: 0 }, retries: 1 })),
+    iam ? soft(() => clientsOf(client, iam)) : null,
   ]);
   // AI Inventory: the AI models, agents and MCP servers found in the code (counted whatever the list's wrapper).
   const aiList = arrayIn(aiInv, ['results', 'items', 'data', 'assets', 'inventory']);
@@ -355,6 +387,8 @@ export async function aspm(client, connection = null, { projects = [] } = {}) {
     // Risks found through the Checkmarx MCP (origin "security-mcp") show the MCP in use even when no scan started.
     risks,
     feedback,
+    // IAM clients and service accounts named after an integration: { servicenow: { clients, lastSeen } }.
+    integrations: integrationClients,
     access: sso || Array.isArray(dirs) || groupList
       ? {
           sso: sso ? sso.length : null,
@@ -426,6 +460,7 @@ export async function evidenceSources(client, { scans = [] } = {}) {
     const reports = {};
     let mcp = null;
     let oldest = null;
+    const mentions = {};
     for (const e of events) {
       const type = text(e?.eventType ?? e?.type ?? e?.actionType, 60);
       const at = e?.eventDate ?? e?.date ?? e?.createdAt ?? e?.timestamp ?? null;
@@ -440,8 +475,11 @@ export async function evidenceSources(client, { scans = [] } = {}) {
         reports[name] = { count: (reports[name]?.count ?? 0) + 1, last: later(reports[name]?.last ?? null) };
       }
       if (/^mcp:/i.test(String(e?.message ?? data.message ?? ''))) mcp = { count: (mcp?.count ?? 0) + 1, last: later(mcp?.last ?? null) };
+      // An event naming an integration (an API key or client made for ServiceNow, a Bamboo service account…).
+      const said = `${e?.message ?? ''} ${JSON.stringify(data).slice(0, 2000)}`;
+      for (const [key, re] of Object.entries(INTEGRATIONS)) if (re.test(said)) mentions[key] = { count: (mentions[key]?.count ?? 0) + 1, last: later(mentions[key]?.last ?? null) };
     }
-    auditOut = { events: events.length, from: oldest, byType, reports, mcp };
+    auditOut = { events: events.length, from: oldest, byType, reports, mcp, mentions };
   }
   const groups = arrayIn(inventory, ['groupsCounter', 'groups', 'data', 'items']);
   const aiAssets = groups ? Object.fromEntries(groups.filter((g) => g?.assetTypeName || g?.name).map((g) => [text(g.assetTypeName ?? g.name, 40), n0(g.count) ?? 0])) : null;
@@ -533,6 +571,30 @@ async function risksOf(client, projects) {
   if (!answered) return null;
   const list = await client.request('/api/risks', { query: { projectId: ids[0], limit: 100, offset: 0 }, retries: 1 }).catch(() => null);
   return { total, projects: answered, multiEngine, engines, top, viaMcp: (list?.risks ?? []).filter((r) => /mcp/i.test(r?.origin ?? '')).length };
+}
+
+/**
+ * The IAM clients (OAuth clients, service accounts) named after an integration, and when each last connected (its
+ * sessions' lastAccess): ServiceNow's Vulnerability Response, a CI server's own account. Needs a key that may view
+ * the realm's clients; null otherwise.
+ */
+async function clientsOf(client, iam) {
+  const list = await client.request(`${iam}/clients`, { query: { first: 0, max: 500 }, retries: 1 });
+  if (!Array.isArray(list)) return null;
+  const out = {};
+  const named = [];
+  for (const c of list) {
+    const words = `${c?.clientId ?? ''} ${c?.name ?? ''} ${c?.description ?? ''}`;
+    for (const [key, re] of Object.entries(INTEGRATIONS)) if (re.test(words)) named.push({ key, id: c.id });
+  }
+  for (const { key, id } of named.slice(0, 12)) {
+    const sessions = await Promise.all(['user-sessions', 'offline-sessions'].map((k) => client.request(`${iam}/clients/${encodeURIComponent(id)}/${k}`, { query: { first: 0, max: 50 }, retries: 1 }).catch(() => [])));
+    const last = sessions.flat().map((x) => Number(x?.lastAccess)).filter(Number.isFinite).sort((a, b) => b - a)[0];
+    const cur = (out[key] ??= { clients: 0, lastSeen: null });
+    cur.clients += 1;
+    if (last && (!cur.lastSeen || last > Date.parse(cur.lastSeen))) cur.lastSeen = new Date(last).toISOString();
+  }
+  return out;
 }
 
 /** Every DAST environment (the list answers 100 at a time; a tenant may have hundreds). */
@@ -705,11 +767,19 @@ async function iamPeople(client, connection, now) {
   const from = new Date(now - SCAN_WINDOW_DAYS * DAY).toISOString().slice(0, 10);
   const events = await quietly(() => client.request(`${base}/events`, { query: { type: 'LOGIN', dateFrom: from, max: 2000 }, retries: 1 }));
   const logins = new Map();
+  // Sign-ins through single sign-on: the event names the identity provider used (counts and the latest only).
+  let sso = Array.isArray(events) ? { logins: 0, users: 0, last: null } : null;
+  const ssoUsers = new Set();
   if (Array.isArray(events)) {
     for (const e of events) {
       const id = text(e?.userId, 80);
       if (!id) continue;
       const at = Number(e.time);
+      if (e?.details?.identity_provider) {
+        sso.logins += 1;
+        ssoUsers.add(id);
+        if (Number.isFinite(at) && (!sso.last || at > Date.parse(sso.last))) sso.last = new Date(at).toISOString();
+      }
       const cur = logins.get(id) ?? { count: 0, last: 0 };
       cur.count += 1;
       if (Number.isFinite(at) && at > cur.last) cur.last = at;
@@ -721,7 +791,8 @@ async function iamPeople(client, connection, now) {
     u.logins7d = Array.isArray(events) ? l?.count ?? 0 : null;
     u.lastLoginAt = l?.last ? new Date(l.last).toISOString() : null;
   }
-  return { users, denied: false, eventsKnown: Array.isArray(events) };
+  if (sso) sso.users = ssoUsers.size;
+  return { users, denied: false, eventsKnown: Array.isArray(events), sso };
 }
 
 /**

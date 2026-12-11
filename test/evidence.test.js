@@ -65,9 +65,10 @@ test('beyond the scans: Developer Assist, AI triage and remediation, AI inventor
   assert.match(of('claude-code').sentence, /6 developers use Checkmarx Developer Assist from Claude Code/);
   assert.equal(of('kiro').state, 'proven');
   assert.equal(of('copilot').state, 'partial', 'listed as a client, nobody counted now');
-  assert.equal(of('windsurf').state, 'unseen', 'not a Developer Assist client, no scans');
+  assert.equal(of('windsurf').state, 'none', 'not a Developer Assist client, no scans: says how to make it show');
+  assert.match(of('windsurf').missing, /Open VSX/);
   assert.match(of('risk-orchestration').sentence, /DAST correlation ran 5 times/);
   assert.equal(of('llm-scanner').state, 'partial', 'AI models found; their LLM risk review is confirmed by the SE');
   assert.match(of('skills-scanner').sentence, /does not risk-score skills/);
-  assert.equal(of('servicenow').state, 'unseen');
+  assert.equal(of('servicenow').state, 'none', 'no ServiceNow client yet: says how to make it show');
 });

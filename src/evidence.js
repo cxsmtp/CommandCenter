@@ -56,7 +56,7 @@ const ORIGINS = {
   cursor: /cursor/i,
   copilot: /copilot/i,
   'claude-code': /claude/i,
-  windsurf: /windsurf/i,
+  windsurf: /windsurf|codeium/i,
   kiro: /kiro/i,
 };
 const TOOL_NAMES = { webhook: 'push or pull-request webhooks', 'scheduled-scans': 'a schedule', cli: 'the Checkmarx One CLI', api: 'the REST API (scripts)', portal: 'the web portal', mcp: 'the Checkmarx MCP', jenkins: 'Jenkins', 'github-actions': 'GitHub Actions', 'gitlab-ci': 'GitLab CI', 'azure-pipelines': 'Azure DevOps Pipelines', 'bitbucket-pipelines': 'Bitbucket Pipelines', teamcity: 'TeamCity', bamboo: 'Bamboo', circleci: 'CircleCI', travis: 'Travis CI', codebuild: 'AWS CodeBuild', vscode: 'VS Code', jetbrains: 'JetBrains', 'visual-studio': 'Visual Studio', eclipse: 'Eclipse', cursor: 'Cursor', copilot: 'GitHub Copilot', 'claude-code': 'Claude Code', windsurf: 'Windsurf', kiro: 'Kiro' };
@@ -66,12 +66,20 @@ const ENGINES = { sast: ['sast', 'SAST'], iac: ['kics', 'IaC Security (KICS)'], 
 const UNSEEN = {
   'llm-scanner': 'Checkmarx One has no LLM Scanner of its own to read: AI models found in the code are risk-evaluated on the scan’s AI Supply Chain view.',
   'dast-ai': 'No DAST environment of type MCP (an AI application or MCP server) has finished a scan yet: scan one, or the SE confirms the AI endpoint test.',
-  servicenow: 'ServiceNow is not a feedback app type in Checkmarx One: its tickets cannot be seen.',
-  windsurf: 'Windsurf is not among the Developer Assist clients Checkmarx One lists, and starts no scans of its own.',
-  bamboo: 'No scan has come from Bamboo yet; a Bamboo plugin scan would show here.',
-  travis: 'No scan has come from Travis CI yet.',
-  codebuild: 'No scan has come from AWS CodeBuild yet.',
 };
+
+// How to make a tool show in the tenant, when nothing shows it yet: each of these leaves a record Kendra reads.
+const HOWTO = {
+  bamboo: 'A scan from a Bamboo build: the Checkmarx One Bamboo plugin, or the CLI in a Bamboo task with --agent "Bamboo" (or --tags bamboo), names Bamboo on the scan. Or link the build’s scan to this criterion.',
+  travis: 'A scan from a Travis CI build: run the CLI in .travis.yml with --agent "Travis CI" (or --tags travis) so the scan names Travis. Or link the build’s scan to this criterion.',
+  codebuild: 'A scan from AWS CodeBuild: run the CLI in buildspec.yml with --agent "AWS CodeBuild" (or --tags codebuild) so the scan names CodeBuild. Or link the build’s scan to this criterion.',
+  circleci: 'A scan from a CircleCI pipeline: the Checkmarx One orb, or the CLI with --agent "CircleCI" (or --tags circleci). Or link the pipeline’s scan to this criterion.',
+  'gitlab-ci': 'A scan from a GitLab CI pipeline: the Checkmarx One template, or the CLI with --agent "GitLab" (or --tags gitlab-ci). Or link the pipeline’s scan to this criterion.',
+  'bitbucket-pipelines': 'A scan from Bitbucket Pipelines: the Checkmarx One pipe, or the CLI with --agent "Bitbucket Pipelines". Or link the pipeline’s scan to this criterion.',
+  windsurf: 'A developer using Checkmarx Developer Assist in Windsurf (the Checkmarx extension from Open VSX, signed in to this tenant): Windsurf is then listed as a client. A scan started from Windsurf with the CLI (--agent "Windsurf") or a linked scan also proves it.',
+  servicenow: 'ServiceNow’s Checkmarx One integration (Vulnerability Response) connecting with its own OAuth client: name the client “ServiceNow” so Kendra can see it connect. The tickets themselves stay in ServiceNow: confirm one was made.',
+};
+const INTEGRATION_NAMES = { servicenow: 'ServiceNow', bamboo: 'Bamboo', travis: 'Travis CI', codebuild: 'AWS CodeBuild', circleci: 'CircleCI', windsurf: 'Windsurf', jenkins: 'Jenkins', teamcity: 'TeamCity', 'gitlab-ci': 'GitLab CI', 'bitbucket-pipelines': 'Bitbucket Pipelines', 'azure-pipelines': 'Azure DevOps Pipelines', 'github-actions': 'GitHub Actions' };
 
 const result = (state, { at = null, first = null, sentence = '', refs = [], source = '', missing = '' } = {}) => ({ state, at, first, sentence, refs, source, missing });
 
@@ -103,6 +111,17 @@ export function proofOf(capId, { proof = null, snapshot = null, projects = [], s
     return { ...lastRec, count };
   };
   const withWhere = (r) => ({ ...r, where });
+  // An IAM client or service account named after the tool (it connected), or an audit event naming it (a key made).
+  const integration = (key) => {
+    const c = a.integrations?.[key];
+    const m = audit?.mentions?.[key];
+    if (!c && !m) return null;
+    const name = INTEGRATION_NAMES[key] ?? key;
+    const at = later(c?.lastSeen, m?.last);
+    const inPov = at && (!since || Date.parse(at) >= Date.parse(since));
+    const bits = [c ? `${plural(c.clients, 'IAM client')} named after ${name}${c.lastSeen ? `, last connected on ${fmt(c.lastSeen)}` : ''}` : '', m ? `${plural(m.count, 'audit event')} naming ${name} (latest ${fmt(m.last)})` : ''].filter(Boolean);
+    return { at, inPov, connected: Boolean(c?.lastSeen), sentence: `${bits.join('; ').replace(/^./, (x) => x.toUpperCase())}.`, source: [c ? 'GET /auth/admin/realms/{tenant}/clients (sessions)' : '', m ? 'GET /api/audit-events' : ''].filter(Boolean).join('; ') };
+  };
 
   // ——— Scanning engines: finished in a scan ———
   if (ENGINES[capId]) {
@@ -277,11 +296,17 @@ export function proofOf(capId, { proof = null, snapshot = null, projects = [], s
       const name = { jira: 'Jira', 'azure-boards': 'Azure Boards', 'email-feedback': 'Email', chat: 'Slack / Teams', servicenow: 'ServiceNow' }[capId];
       if (projects2) return withWhere(result('partial', { sentence: `${name} feedback ${apps === 1 ? 'app' : 'apps'} set up (${num(apps)}) and attached to ${plural(projects2, 'project')}.`, missing: 'Tickets or messages it sent are not visible through the API: confirm one was created.', source: 'GET /api/feedback-app/v2/apps; /v3/profiles' }));
       if (apps) return withWhere(result('partial', { sentence: `${name} feedback ${apps === 1 ? 'app' : 'apps'} set up (${num(apps)}).`, missing: 'Attach it to a project (a feedback profile), and confirm a ticket was created.', source: 'GET /api/feedback-app/v2/apps' }));
-      if (UNSEEN[capId]) return withWhere(result('unseen', { missing: UNSEEN[capId] }));
+      // ServiceNow pulls findings with its own OAuth client: that client connecting during the POV is the integration working.
+      const linked = capId === 'servicenow' ? integration('servicenow') : null;
+      if (linked?.connected && linked.inPov) return withWhere(result('proven', { at: linked.at, sentence: `ServiceNow’s integration reads Checkmarx One: ${linked.sentence.replace(/^./, (x) => x.toLowerCase())}`, source: linked.source }));
+      if (linked) return withWhere(result('partial', { at: linked.at, sentence: linked.sentence, missing: linked.inPov ? 'ServiceNow reading findings during the POV (its client connecting); then confirm a ticket was made.' : 'Seen before the POV: ServiceNow reading findings during the POV.', source: linked.source }));
+      if (HOWTO[capId]) return withWhere(result('none', { missing: HOWTO[capId] }));
       return withWhere(result('none', { missing: `A ${name} feedback app set up and attached to a project.` }));
     }
     case 'sso': {
       const x = a.access;
+      const signIns = snapshot?.people?.sso;
+      if (x?.sso > 0 && signIns?.logins > 0) return withWhere(result('proven', { at: signIns.last, sentence: `Single sign-on (${(x.ssoKinds ?? []).join(', ') || 'identity provider'}) used: ${plural(signIns.logins, 'sign-in')} by ${plural(signIns.users, 'person', 'people')} in the last 7 days; latest on ${fmt(signIns.last)}.`, source: 'GET /auth/admin/realms/{tenant}/events (LOGIN, identity_provider)' }));
       if (x?.sso > 0) return withWhere(result('partial', { sentence: `Single sign-on configured and enabled (${(x.ssoKinds ?? []).join(', ') || 'identity provider'}).`, missing: 'Sign-ins through it are not recorded against the provider: confirm someone signed in with it.', source: 'GET /auth/admin/realms/{tenant}/identity-provider/instances' }));
       if (x?.ldap > 0) return withWhere(result('proven', { sentence: `Users come from ${plural(x.ldap, 'LDAP directory', 'LDAP directories')}.`, source: 'IAM components' }));
       return withWhere(result('none', { missing: 'An identity provider (SAML or OIDC) set up and enabled.' }));
@@ -320,7 +345,7 @@ export function proofOf(capId, { proof = null, snapshot = null, projects = [], s
       break;
   }
   // ——— IDEs and AI coding agents: developers using Developer Assist from them (counts, no dates) ———
-  const CLIENTS = { vscode: /^vs\s*code/i, 'visual-studio': /^visual\s*studio(?!\s*code)/i, eclipse: /^eclipse/i, jetbrains: /jetbrains|intellij/i, cursor: /^cursor/i, 'claude-code': /^claude/i, kiro: /^kiro/i, copilot: /^copilot/i, windsurf: /^windsurf/i };
+  const CLIENTS = { vscode: /^vs\s*code/i, 'visual-studio': /^visual\s*studio(?!\s*code)/i, eclipse: /^eclipse/i, jetbrains: /jetbrains|intellij/i, cursor: /^cursor/i, 'claude-code': /^claude/i, kiro: /^kiro/i, copilot: /^copilot/i, windsurf: /^windsurf|^codeium/i };
   if (CLIENTS[capId] && ev.assistClients) {
     const hits = Object.entries(ev.assistClients).filter(([k]) => CLIENTS[capId].test(k));
     const n = hits.reduce((t, [, v]) => t + v, 0);
@@ -334,9 +359,26 @@ export function proofOf(capId, { proof = null, snapshot = null, projects = [], s
     if (rec) return withWhere(seenIn(rec, `${plural(rec.count, 'scan')} started from ${TOOL_NAMES[capId]}; latest on ${fmt(rec.last)} (${rec.lastScan?.project ?? 'a project'}, scan ${shortId(rec.lastScan?.id)}).`));
     const tool = Object.entries(a.contributors?.tools ?? {}).find(([k]) => ORIGINS[capId].test(k));
     if (tool) return withWhere(result('proven', { sentence: `${plural(tool[1], 'developer')} use${tool[1] === 1 ? 's' : ''} Checkmarx from ${tool[0]}.`, source: 'GET /api/contributors/insights' }));
+    // Set up but no scan yet: a service account or client for the tool, or a key made for it.
+    const set = integration(capId);
+    if (set) return withWhere(result('partial', { at: set.at, sentence: set.sentence, missing: HOWTO[capId] ?? `A scan started from ${TOOL_NAMES[capId]}.`, source: set.source }));
     if (UNSEEN[capId]) return withWhere(result('unseen', { missing: UNSEEN[capId] }));
-    return withWhere(result('none', { missing: `A scan started from ${TOOL_NAMES[capId]}.`, source: 'GET /api/scans (sourceOrigin, userAgent)' }));
+    return withWhere(result('none', { missing: HOWTO[capId] ?? `A scan started from ${TOOL_NAMES[capId]}.`, source: 'GET /api/scans (sourceOrigin, userAgent, tags)' }));
   }
   if (UNSEEN[capId]) return withWhere(result('unseen', { missing: UNSEEN[capId] }));
   return null;
+}
+
+/**
+ * Whether a scan the SE links to a criterion can prove it (a pipeline or an IDE whose scans do not name it): the scan
+ * names the tool (tags, origin, user agent), or comes from the CLI or the API, which a pipeline runs. A scan another
+ * tool started, or one from the portal, a webhook or a schedule, cannot. { ok, named, from, reason }.
+ */
+export function scanFits(capId, scan) {
+  if (!ORIGINS[capId] || ['webhook', 'scheduled-scans', 'portal', 'cli', 'api', 'mcp'].includes(capId)) return { ok: false, reason: 'A linked scan proves a pipeline or an IDE only: this criterion is read from the tenant by itself.' };
+  const keys = [scan?.origin, scan?.originRaw, scan?.userAgent, scan?.toolTag].map((v) => String(v ?? '').toLowerCase().replace(/\(.*$/, '').replace(/[/\s_-]*v?\d+(?:\.\d+)*[\w.+-]*/g, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean);
+  if (keys.some((k) => ORIGINS[capId].test(k))) return { ok: true, named: true, from: TOOL_NAMES[capId] };
+  const other = Object.keys(ORIGINS).find((id) => id !== capId && !['cli', 'api', 'mcp'].includes(id) && keys.some((k) => ORIGINS[id].test(k)));
+  if (other) return { ok: false, reason: `That scan was started from ${TOOL_NAMES[other]}, not ${TOOL_NAMES[capId]}.` };
+  return { ok: true, named: false, from: keys.some((k) => ORIGINS.api.test(k)) ? 'the REST API' : 'the Checkmarx One CLI' };
 }
