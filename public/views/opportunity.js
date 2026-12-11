@@ -356,10 +356,28 @@ async function askResult() {
 // ——— Success criteria ———
 const CRIT_ICON = { met: ['✓', 'ok'], in_progress: ['◐', 'warn'], not_started: ['○', 'muted'], missed: ['✕', 'bad'], na: ['–', 'muted'] };
 let critFilter = 'todo';
+/**
+ * How a criterion was decided, or will be: by the tenant, by the SE (with or without the tenant's evidence), or what
+ * it waits for. Shown on every criterion, so what Kendra decided and what a person decided are never mixed up.
+ */
+function decidedBy(c, ev) {
+  if (c.status === 'na') return ['muted', 'Not applicable'];
+  if (c.status === 'met' && c.statusSource === 'tenant') return ['ok', 'Decided by the tenant'];
+  if (c.status === 'met' && c.proofType === 'demo') return ['ok', 'SE demo'];
+  if (c.status === 'met' && /^Checked against /.test(c.confirmNote ?? '')) return ['ok', 'SE confirmed, tenant evidence'];
+  if (c.status === 'met') return ['ok', 'SE confirmed'];
+  if (c.status === 'missed') return ['muted', 'Set by the SE'];
+  if (ev?.hold) return ['warn', 'Waiting for you'];
+  if (ev?.level === 'detected') return ['ok', 'Tenant: at the next read'];
+  if (ev?.level === 'unseen') return ['muted', 'API can’t see it: SE'];
+  if (ev?.level === 'partial') return ['warn', 'Tenant: partly'];
+  return ['muted', current.opportunity?.tenant ? 'Not seen yet' : 'No tenant'];
+}
 /** One short line on where a criterion stands: what proves it, or what is missing. */
 function critNote(c, ev) {
   // How it stands, and its priority: proven by the tenant, demonstrated, confirmed by the SE; or what the tenant shows.
   const prio = c.priority === 'must' ? 'Must have' : 'Nice to have';
+  if (c.status !== 'met' && c.status !== 'na' && ev?.hold) return ['warn-t', `${prio} · evidence found: ${ev.hold.reason === 'condition' ? `check “${ev.hold.words}”` : 'check it is this POV’s'}, then confirm`];
   if (c.status === 'met' && c.statusSource === 'tenant') return ['ok-t', `Proven in the tenant${c.autoProof?.seenAt ? ` · ${ago(c.autoProof.seenAt)}` : ''}`];
   if (c.status === 'met' && c.proofType === 'demo') return ['ok-t', 'Demonstrated by the SE'];
   if (c.status === 'met') return ['ok-t', `Confirmed by the SE${c.confirmedAt ? ` · ${ago(c.confirmedAt)}` : ''}`];
@@ -386,7 +404,7 @@ function criteria(d) {
   }
   if (!all.length) return `<div class="hero-empty"><h2>No success criteria yet</h2><p>Pick a template or the capabilities the customer wants to see. Kendra then marks each one done by itself when the tenant proves it.</p>${current.canEdit ? '<button class="btn primary" data-act="add-caps">Add success criteria</button>' : ''}</div>`;
   return `<div class="crit-top">
-      <div class="crit-sum">${ring(p, { size: 52 })}<div><b>${p.met} of ${p.total} done</b>${p.must ? `<div class="small muted">Must-haves ${p.mustMet} of ${p.must}</div>` : ''}${proofMix(all)}</div></div>
+      <div class="crit-sum">${ring(p, { size: 52 })}<div><b>${p.met} of ${p.total} done</b>${p.must ? `<div class="small muted">Must-haves ${p.mustMet} of ${p.must}</div>` : ''}${proofMix(all)}${(() => { const n = all.filter((c) => !isDone(c) && c.status !== 'missed' && d.evidence[c.id]?.hold).length; return n ? `<div class="small warn-t">${n} with evidence waiting for you to check and confirm</div>` : ''; })()}</div></div>
       <span class="spacer"></span>
       ${current.canEdit && dupCount(all) ? `<button class="btn" data-act="merge-dups" title="The same engine twice (picked on its own and through a business goal), or the same words twice">Merge ${dupCount(all)} duplicate${dupCount(all) === 1 ? '' : 's'}</button>` : ''}
       ${current.canEdit ? '<button class="btn" data-act="wording" title="Say what is tested in the words of what Checkmarx One will show">Match to evidence…</button><button class="btn primary" data-act="add-caps">Add</button><button class="btn" data-act="add-custom">Your own</button>' : ''}
@@ -396,10 +414,12 @@ function criteria(d) {
       const ev = d.evidence[c.id];
       const [icon, tone] = CRIT_ICON[c.status] ?? CRIT_ICON.not_started;
       const [nt, note] = critNote(c, ev);
-      const quick = current.canEdit && c.status !== 'met' && ev?.level === 'detected' ? `<button class="btn sm" data-met="${esc(c.id)}">Mark done</button>` : '';
+      const quick = current.canEdit && c.status !== 'met' && ev?.level === 'detected' ? (ev.hold ? `<button class="btn sm primary" data-confirm-held="${esc(c.id)}">Check & confirm</button>` : `<button class="btn sm" data-met="${esc(c.id)}">Mark done</button>`) : '';
+      const [dt, dl] = decidedBy(c, ev);
       return `<div class="crit-row" data-open-crit="${esc(c.id)}" tabindex="0" role="button" aria-label="${esc(c.title)}">
         <span class="crit-icon ${tone}" aria-hidden="true">${icon}</span>
         <span class="crit-t"><b>${esc(c.title)}</b><small class="${nt}">${esc(note)}</small></span>
+        <span class="decided ${dt}" title="How it was decided">${esc(dl)}</span>
         ${quick}<span class="crit-go" aria-hidden="true">›</span>
       </div>`;
     }).join('')}</div></div>`).join('')}</div>` : `<p class="empty-line">${critFilter === 'todo' ? '✓ Every criterion is done.' : 'Nothing here yet.'}</p>`}`;
@@ -418,6 +438,7 @@ function critProofLine(c, ev, cap) {
   if (c.status === 'met' && c.confirmNote) return `<p class="small ok-t" style="margin:0">✓ Confirmed by the SE: ${esc(c.confirmNote)}</p>`;
   if (c.status === 'met' || c.status === 'na') return '';
   const p = ev?.proof;
+  if (ev?.hold) return `<p class="small warn-t" style="margin:0">Evidence found: ${ev.evidence.map(esc).join(' · ')} <b>Not marked done by itself.</b> ${esc(ev.hold.why)}${where(p)}</p>`;
   if (ev?.level === 'detected') return `<p class="small ok-t" style="margin:0">Seen in the tenant: ${ev.evidence.map(esc).join(' · ')} It is marked done at the next read.${where(p)}</p>`;
   if (ev?.level === 'partial') return `<p class="small warn-t" style="margin:0">Partly shown: ${esc(p?.sentence ?? '')} <b>Still missing:</b> ${esc(p?.missing ?? '')}${where(p)}</p>`;
   if (ev?.level === 'unseen') return `<p class="small muted" style="margin:0">${esc(p?.missing ?? '')} Checkmarx One does not record this: set it yourself once shown.</p>`;
@@ -439,6 +460,7 @@ function evidencePanel(c, ev, cap) {
   if (c.status === 'met' && c.statusSource === 'tenant') head = ['ok', `✓ Proven in the customer’s Checkmarx One${kept?.seenAt ? ` · seen ${day(kept.seenAt)}` : c.confirmedAt ? ` · ${day(c.confirmedAt)}` : ''}`];
   else if (c.status === 'met' && c.proofType === 'demo') head = ['ok', '✓ Demonstrated by the SE'];
   else if (c.status === 'met') head = ['ok', `✓ Confirmed by ${esc(person(c.confirmedBy) || 'the SE')}${c.confirmedAt ? ` · ${day(c.confirmedAt)}` : ''}${c.confirmNote ? `: ${esc(c.confirmNote)}` : ''} <span class="muted">(not read from the tenant)</span>`];
+  else if (ev?.hold) head = ['warn', `Evidence found: waiting for you to check and confirm. ${esc(ev.hold.why)}`];
   else if (ev?.level === 'detected') head = ['ok', 'Seen in the tenant: marked done at the next read'];
   else if (ev?.level === 'partial') head = ['warn', 'Partly shown in the tenant'];
   else if (ev?.level === 'unseen') head = ['muted', 'Checkmarx One does not record this: confirm it by hand once shown'];
@@ -1086,6 +1108,15 @@ const WIRES = {
     });
     on(main, '[data-act="wording"]', () => matchWording());
     on(main, '[data-cf]', (b) => ((critFilter = b.dataset.cf), rerender()));
+    on(main, '[data-confirm-held]', async (b, e) => {
+      e.stopPropagation();
+      const c = d.opportunity.criteria.find((x) => x.id === b.dataset.confirmHeld);
+      const ev = d.evidence[c.id];
+      const seen = ev?.evidence?.[0] ?? '';
+      if (!(await ask(`The tenant shows: ${seen}`, { title: c.title, detail: ev?.hold?.why ?? '', ok: ev?.hold?.reason === 'condition' ? 'It holds: mark done' : 'It is this POV’s: mark done' }))) return;
+      const note = `Checked against ${ev?.hold?.reason === 'condition' ? `“${ev.hold.words}”` : 'this POV’s scope'} by the SE. Tenant: ${seen}`.slice(0, 300);
+      item('criteria', { ...c, status: 'met', confirmNote: note }, `"${c.title}" confirmed`);
+    });
     on(main, '[data-met]', (b, e) => {
       e.stopPropagation();
       const c = d.opportunity.criteria.find((x) => x.id === b.dataset.met);

@@ -2,6 +2,21 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.125 · 2026-12-11
+
+**Success criteria: evidence that is not enough on its own waits for the SE; how each was decided**
+
+- A criterion with a condition (a number, a share, a time, "every", "under", "at least")
+  is no longer marked done by the tenant alone: Checkmarx One shows the capability was used,
+  not that the condition holds. The evidence is shown, the owner is told once, and Check &
+  confirm marks it done with what was checked and what the tenant showed.
+- A tenant that also holds work from outside the POV (an earlier opportunity on it, or
+  projects made before the POV's setup began) with no repositories in scope: nothing is
+  marked done by itself until the plan names the repositories in scope, or the SE confirms.
+- Every criterion says how it was decided: by the tenant, SE confirmed (with or without the
+  tenant's evidence), SE demo, waiting for you, the API cannot see it, not seen yet.
+- Criteria already completed stay as they are.
+
 ## 1.0.124 · 2026-12-11
 
 **The website keeps its own look: the Checkmarx design is the deck cover's only**

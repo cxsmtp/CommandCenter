@@ -39,7 +39,7 @@ export function evidenceSentence(cap) {
   return `Proven when Checkmarx One shows ${bits.join(', or ')} during the POV.`;
 }
 
-const PROVEN = /\s*(Proven when Checkmarx One shows .*? during the POV\.|Checkmarx One’s API cannot show this: it is shown by the SE and confirmed, with who it was shown to\.)\s*$/;
+export const PROVEN = /\s*(Proven when Checkmarx One shows .*? during the POV\.|Checkmarx One’s API cannot show this: it is shown by the SE and confirmed, with who it was shown to\.)\s*$/;
 
 /**
  * "What is tested", in the words of the evidence: the criterion's own words kept (the capability's way to show it

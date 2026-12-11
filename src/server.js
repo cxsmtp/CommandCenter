@@ -37,6 +37,7 @@ import { eventsOf, scanLog, exportSbom, peopleActivity, SCAN_WINDOW_DAYS, slimSc
 import { finalDeck } from './deck.js';
 import { wipDeck, checkTemplate, analyzeTemplate } from './wip.js';
 import { SharePoint } from './sharepoint.js';
+import { measurable } from './measurable.js';
 import { DeckTemplates, SLIDES, DEFAULT_LAYOUT, SLIDE_VARIANTS, DEFAULT_VARIANTS, cleanLayout, cleanVariants, cleanTitles, cleanAdds } from './deck-templates.js';
 import { proofOf, scanFits } from './evidence.js';
 import { scopedProof, PROOF_VERSION } from './proof.js';
@@ -445,8 +446,35 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const level = p.state === 'proven' ? 'detected' : p.state === 'partial' ? 'partial' : p.state === 'unseen' ? 'unseen' : old.level === 'mentioned' ? 'mentioned' : 'none';
       out[c.id] = { level, evidence: p.sentence ? [p.sentence] : level === 'mentioned' ? old.evidence : [], proof: p };
     }
+    // Evidence that is not enough on its own: found, but the SE confirms. A criterion with a condition (a number, a
+    // share, "every"): Checkmarx One shows the capability was used, not that the condition holds. A tenant that also
+    // holds work from outside this POV, with no repositories in scope: the scans may not be this POV's.
+    const shared = opp.tenant ? sharedTenant(opp, latest, scope) : '';
+    for (const c of opp.criteria ?? []) {
+      const e = out[c.id];
+      if (e?.level !== 'detected') continue;
+      const cond = measurable(c);
+      if (cond) e.hold = { reason: 'condition', words: cond, why: `It asks for “${cond}”: Checkmarx One shows the capability was used, not that the condition holds. Check it, then confirm.` };
+      else if (shared) e.hold = { reason: 'shared', why: `${shared} Name the repositories in scope (Plan → Repositories in scope) so Kendra counts only this POV’s scans, or check and confirm.` };
+    }
     return out;
   };
+  /**
+   * Whether the POV's tenant also holds work from outside the POV, while the plan names no repositories in scope: an
+   * earlier POV on the same tenant, or projects made before the POV's setup began (30 days before its start). Says why.
+   */
+  function sharedTenant(opp, snap, scope) {
+    if (scope?.named) return '';
+    const t = opp.tenant;
+    const before = opps.raw().find((o) => o.id !== opp.id && o.tenant?.tenant === t.tenant && o.tenant?.iamUrl === t.iamUrl);
+    if (before) return 'An earlier opportunity used this tenant.';
+    const start = Date.parse(opp.startDate ?? '');
+    if (!Number.isFinite(start)) return '';
+    const setup = start - 30 * 86_400_000;
+    const muted = new Set(opp.mute?.projects ?? []);
+    const old = (snap?.projects?.list ?? []).filter((p) => !muted.has(p.id) && p.createdAt && Date.parse(p.createdAt) < setup).length;
+    return old ? `The tenant has ${old} project${old === 1 ? '' : 's'} made before this POV began.` : '';
+  }
 
   /**
    * The evidence check: what Kendra read from the tenant and how each criterion was judged, for finding why something
@@ -535,13 +563,17 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     const opp = opps.get(e.id);
     if (!opp?.tenant || ['won', 'lost'].includes(opp.stage)) return;
     const ev = evidenceOf(opp);
-    const found = (opp.criteria ?? []).filter((c) => ev[c.id]?.level === 'detected' && c.statusSource !== 'manual' && ['not_started', 'in_progress'].includes(c.status)).map((c) => ({ criterionId: c.id, evidence: ev[c.id].evidence, proof: ev[c.id].proof ?? null }));
+    const found = (opp.criteria ?? []).filter((c) => ev[c.id]?.level === 'detected' && !ev[c.id].hold && c.statusSource !== 'manual' && ['not_started', 'in_progress'].includes(c.status)).map((c) => ({ criterionId: c.id, evidence: ev[c.id].evidence, proof: ev[c.id].proof ?? null }));
     const proven = found.length ? opps.autoComplete(opp.id, found) : [];
     if (proven.length) {
       notify({ id: opp.id });
       const to = noticeTarget(opp);
       for (const title of proven) if (to) notices.add(to, { oppId: opp.id, kind: 'proven', text: `${opp.customer}: “${title}” proven in the tenant`, key: `proven|${opp.id}|${title}` });
     }
+    // Found in the tenant but not enough on its own: the owner is told once, to check and confirm.
+    const held = (opp.criteria ?? []).filter((c) => ev[c.id]?.hold && ['not_started', 'in_progress'].includes(c.status));
+    const owner = held.length ? noticeTarget(opp) : null;
+    for (const c of held) if (owner) notices.add(owner, { oppId: opp.id, kind: 'confirm', text: `${opp.customer}: evidence found for “${c.title}”: check ${ev[c.id].hold.reason === 'condition' ? `“${ev[c.id].hold.words}”` : 'it is this POV’s'} and confirm`, key: `hold|${opp.id}|${c.id}` });
     // Completed by the tenant before proofs were kept: the proof now, where the new checks find it.
     const backfill = (opp.criteria ?? []).filter((c) => c.status === 'met' && c.statusSource === 'tenant' && !c.autoProof && ev[c.id]?.level === 'detected').map((c) => ({ criterionId: c.id, proof: ev[c.id].proof }));
     if (backfill.length && opps.attachProofs(opp.id, backfill)) notify({ id: opp.id });

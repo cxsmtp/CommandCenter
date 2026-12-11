@@ -84,7 +84,7 @@ test('a reporting tree: VP → leader → team lead → associates', async () =>
 
 test('an associate adds an opportunity with success criteria and a tenant; keys never leave the server', async () => {
   const key = apiKeyFor(mock.origin, 'alpha');
-  const r = await call('se1', '/api/opportunities', { method: 'POST', body: { customer: 'Alpha Bank', salesforceUrl: 'https://x.my.salesforce.com/006ABC', capabilities: ['sast', 'fusion', 'jenkins', 'jira'], apiKey: key, endDate: '2030-01-01' } });
+  const r = await call('se1', '/api/opportunities', { method: 'POST', body: { customer: 'Alpha Bank', salesforceUrl: 'https://x.my.salesforce.com/006ABC', capabilities: ['sast', 'fusion', 'jenkins', 'jira'], apiKey: key, startDate: new Date(Date.now() - 20 * 86400e3).toISOString().slice(0, 10), endDate: '2030-01-01' } });
   assert.equal(r.status, 201);
   ids.alpha = r.body.opportunity.id;
   assert.equal(r.body.opportunity.stage, 'pov');
@@ -562,6 +562,48 @@ test('HTTPS by itself: a self-signed certificate for the names asked, Secure coo
     tlsApp.server.close();
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('evidence that is not enough on its own waits for the SE: a condition, or a tenant with work from outside the POV', async () => {
+  // A criterion with a condition: the tenant shows SAST was used, not that it covered 20 repositories.
+  const made = await call('se1', `/api/opportunities/${ids.alpha}/criteria`, { method: 'POST', body: { title: 'SAST on 20 repositories', engines: 'sast' } });
+  assert.equal(made.status, 200, JSON.stringify(made.body));
+  const cid = made.body.opportunity.criteria.find((x) => x.title === 'SAST on 20 repositories').id;
+  await call('se1', `/api/opportunities/${ids.alpha}/refresh`, { method: 'POST' });
+  const held = await until(async () => {
+    const d = await call('se1', `/api/opportunities/${ids.alpha}`);
+    return d.body.evidence[cid]?.hold ? d.body : null;
+  });
+  assert.equal(held.evidence[cid].level, 'detected');
+  assert.equal(held.evidence[cid].hold.reason, 'condition');
+  assert.equal(held.evidence[cid].hold.words, '20 repositories');
+  await new Promise((res) => setTimeout(res, 600));
+  const still = (await call('se1', `/api/opportunities/${ids.alpha}`)).body.opportunity.criteria.find((x) => x.id === cid);
+  assert.notEqual(still.status, 'met', 'not marked done by itself');
+  const n = await call('se1', '/api/notices');
+  assert.ok(n.body.items.some((x) => x.kind === 'confirm' && /20 repositories/.test(x.text)), 'the owner is told to check it');
+  await call('se1', `/api/opportunities/${ids.alpha}/criteria/${cid}`, { method: 'DELETE' });
+
+  // A tenant whose projects predate the POV, with no repositories in scope: nothing is marked done by itself.
+  const g = await call('se1', '/api/opportunities', { method: 'POST', body: { customer: 'Gamma Shared', capabilities: ['sast'], apiKey: apiKeyFor(mock.origin, 'beta'), endDate: '2030-01-01' } });
+  assert.equal(g.status, 201, JSON.stringify(g.body));
+  const gid = g.body.opportunity.id;
+  const sastId = g.body.opportunity.criteria[0].id;
+  await call('se1', `/api/opportunities/${gid}/refresh`, { method: 'POST' });
+  const shared = await until(async () => (await call('se1', `/api/opportunities/${gid}`)).body.evidence[sastId]?.hold ?? null);
+  assert.equal(shared.reason, 'shared');
+  assert.match(shared.why, /made before this POV began/);
+  // Naming the repositories in scope: the POV's own scans prove it, and it is done by itself.
+  const proj = 'web-portal';
+  const p = await call('se1', `/api/opportunities/${gid}`, { method: 'PATCH', body: { plan: { repositories: proj } } });
+  assert.equal(p.status, 200, JSON.stringify(p.body));
+  await call('se1', `/api/opportunities/${gid}/refresh`, { method: 'POST' });
+  const done = await until(async () => {
+    const c = (await call('se1', `/api/opportunities/${gid}`)).body.opportunity.criteria.find((x) => x.id === sastId);
+    return c.status === 'met' ? c : null;
+  });
+  assert.equal(done.statusSource, 'tenant');
+  await call('se1', `/api/opportunities/${gid}`, { method: 'DELETE' });
 });
 
 test('criteria the tenant proves are completed by themselves; a status set by hand is never changed', async () => {
