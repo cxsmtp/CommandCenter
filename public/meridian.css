@@ -813,3 +813,10 @@ details.pd-sec > summary { cursor: pointer; list-style: none; }
 .np-i { width: 18px; text-align: center; color: var(--muted); }
 .np-t { display: flex; flex-direction: column; gap: 2px; } .np-t small { font-weight: 400; }
 .np-foot { padding: 10px 14px; border-top: 1px solid var(--line); }
+
+/* Criteria matched to their evidence. */
+.word-list { display: grid; gap: 8px; max-height: 52vh; overflow: auto; }
+.word-row { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.word-row input { margin-top: 3px; }
+.word-was { margin-top: 4px; text-decoration: none; }
+.word-new { margin-top: 2px; color: var(--ink); }

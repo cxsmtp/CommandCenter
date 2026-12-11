@@ -389,7 +389,7 @@ function criteria(d) {
       <div class="crit-sum">${ring(p, { size: 52 })}<div><b>${p.met} of ${p.total} done</b>${p.must ? `<div class="small muted">Must-haves ${p.mustMet} of ${p.must}</div>` : ''}${proofMix(all)}</div></div>
       <span class="spacer"></span>
       ${current.canEdit && dupCount(all) ? `<button class="btn" data-act="merge-dups" title="The same engine twice (picked on its own and through a business goal), or the same words twice">Merge ${dupCount(all)} duplicate${dupCount(all) === 1 ? '' : 's'}</button>` : ''}
-      ${current.canEdit ? '<button class="btn primary" data-act="add-caps">Add</button><button class="btn" data-act="add-custom">Your own</button>' : ''}
+      ${current.canEdit ? '<button class="btn" data-act="wording" title="Say what is tested in the words of what Checkmarx One will show">Match to evidence…</button><button class="btn primary" data-act="add-caps">Add</button><button class="btn" data-act="add-custom">Your own</button>' : ''}
     </div>
     <div class="seg crit-filter" role="group" aria-label="Show">${[['todo', `To do · ${todo.length}`], ['done', `Done · ${all.length - todo.length}`], ['all', 'All']].map(([k, l]) => `<button data-cf="${k}" aria-pressed="${critFilter === k}">${l}</button>`).join('')}</div>
     ${shown.length ? `<div class="crit-cols">${[...groups].map(([label, list]) => `<div class="crit-group"><div class="group-title"><h2>${esc(label)}</h2></div><div class="crit-list">${list.map((c) => {
@@ -570,6 +570,48 @@ function confirmShown(c) {
           if (!note) return toast('Say how it was shown: it goes in the reports.', { bad: true });
           closeDialog();
           await item('criteria', { ...c, status: 'met', confirmNote: note, shownTo: picked }, picked.length ? `Completed: shown to ${picked.length === 1 ? picked[0] : `${picked.length} people`}` : 'Completed');
+        });
+      },
+    },
+  );
+}
+
+/**
+ * Criteria in the words of their evidence: each "what is tested" next to what Checkmarx One will show. Nothing
+ * changes until the person ticks it and applies.
+ */
+async function matchWording() {
+  const r = await attempt(() => api(`/opportunities/${oid()}/wording`));
+  if (!r) return;
+  const list = r.suggestions;
+  if (!list.length) return toast('Every criterion tied to a capability already says what its evidence shows.');
+  openDialog(
+    `<form class="dbody stack" id="wordForm"><h2>Match criteria to their evidence</h2>
+      <p class="small muted" style="margin:0">What is tested, said as what Checkmarx One will show (and Kendra reads), or as confirmed by the SE where its API cannot show it. It goes in the RW report and the success criteria report. Tick the ones to change; the others stay as they are.</p>
+      <div class="row center small"><label class="check"><input type="checkbox" data-word-all checked> All ${list.length}</label></div>
+      <div class="word-list">${list
+        .map(
+          (x) => `<label class="word-row"><input type="checkbox" name="w" value="${esc(x.id)}" checked>
+            <div><b>${esc(x.title)}</b>${x.provable ? '' : ' <span class="tag">confirmed by the SE</span>'}
+              <div class="word-was small muted">${x.current ? `Now: ${esc(x.current)}` : 'Now: nothing said about what is tested'}</div>
+              <div class="word-new small">Becomes: ${esc(x.suggested)}</div></div></label>`,
+        )
+        .join('')}</div>
+      <div class="dialog-actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Apply to the ticked ones</button></div></form>`,
+    {
+      onOpen(dl) {
+        const boxes = [...dl.querySelectorAll('input[name="w"]')];
+        dl.querySelector('[data-word-all]').addEventListener('change', (e) => boxes.forEach((b) => (b.checked = e.target.checked)));
+        dl.querySelector('form').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const ids = boxes.filter((b) => b.checked).map((b) => b.value);
+          if (!ids.length) return toast('Tick at least one, or Cancel.', { bad: true });
+          closeDialog();
+          const res = await attempt(() => api(`/opportunities/${oid()}/wording`, { method: 'POST', body: { ids } }));
+          if (res) {
+            toast(`${res.changed} criteri${res.changed === 1 ? 'on' : 'a'} now say${res.changed === 1 ? 's' : ''} what the evidence shows`);
+            rerender();
+          }
         });
       },
     },
@@ -1042,6 +1084,7 @@ const WIRES = {
         rerender();
       }
     });
+    on(main, '[data-act="wording"]', () => matchWording());
     on(main, '[data-cf]', (b) => ((critFilter = b.dataset.cf), rerender()));
     on(main, '[data-met]', (b, e) => {
       e.stopPropagation();

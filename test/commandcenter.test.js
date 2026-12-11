@@ -319,6 +319,26 @@ test('notifications: the hourly look tells the SE once, the bell lists them, rea
   assert.equal((await call(who, '/api/session')).body.unread, 0);
 });
 
+test('match to evidence: offered, and only the ticked criteria change', async () => {
+  const before = (await call('se1', `/api/opportunities/${ids.alpha}`)).body.opportunity.criteria;
+  const sug = await call('se1', `/api/opportunities/${ids.alpha}/wording`);
+  assert.equal(sug.status, 200);
+  if (sug.body.suggestions.length < 1) return;
+  const pick = sug.body.suggestions[0];
+  const r = await call('se1', `/api/opportunities/${ids.alpha}/wording`, { method: 'POST', body: { ids: [pick.id] } });
+  assert.equal(r.body.changed, 1);
+  const after = (await call('se1', `/api/opportunities/${ids.alpha}`)).body.opportunity.criteria;
+  for (const c of after) {
+    const was = before.find((x) => x.id === c.id);
+    if (c.id === pick.id) assert.equal(c.test, pick.suggested);
+    else if (was) assert.equal(c.test, was.test, 'the others stay as they were');
+  }
+  const again = await call('se1', `/api/opportunities/${ids.alpha}/wording`);
+  assert.ok(!again.body.suggestions.some((x) => x.id === pick.id), 'once matched, not offered again');
+  const tl = await call('se1', `/api/opportunities/${ids.alpha}/criteria/${pick.id}/timeline`);
+  assert.ok(tl.body.timeline.some((e) => /matched to the evidence/.test(e.what)));
+});
+
 test('the results page: the platform slide with only the selected engines, and each engine’s record', async () => {
   const r = await call('tl', `/api/opportunities/${ids.alpha}/results`, { raw: true });
   assert.equal(r.status, 200);

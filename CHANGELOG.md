@@ -2,6 +2,16 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.120 · 2026-12-11
+
+**Criteria matched to their evidence**
+
+Criteria -> Match to evidence: each criterion tied to a capability gets its 'what is
+tested' line ending in what Checkmarx One will show to prove it (or that the SE
+confirms it, where the API cannot show it), keeping its own words. Shown side by side;
+only the ticked ones change, each recorded in its timeline, the POV history and the
+audit log.
+
 ## 1.0.119 · 2026-12-11
 
 **Notifications: the bell, and email for those who want it**

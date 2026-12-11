@@ -32,6 +32,7 @@ import { Mailer, TEMPLATES, draft, cleanMessage, toEml } from './mail.js';
 import { successReport } from './report.js';
 import { evidencePack } from './evidence-pack.js';
 import { Notices, dueNotices } from './notices.js';
+import { wordingSuggestions } from './wording.js';
 import { eventsOf, scanLog, exportSbom, peopleActivity, SCAN_WINDOW_DAYS, slimScan } from './collector.js';
 import { finalDeck } from './deck.js';
 import { wipDeck, checkTemplate, analyzeTemplate } from './wip.js';
@@ -1994,6 +1995,29 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         return done();
       }
       // A demo session recorded against a criterion (completed by the SE's demonstration, not in the tenant)
+      // Criteria in the words of their evidence: offered, and applied only to those the person ticks.
+      if (sub === 'wording' && m === 'GET') return send(res, 200, { suggestions: wordingSuggestions(viewOpp(user, id), catalog) });
+      if (sub === 'wording' && m === 'POST') {
+        const b = await readBody(req);
+        const want = new Set((Array.isArray(b.ids) ? b.ids : []).map(String).slice(0, 300));
+        const opp = viewOpp(user, id);
+        const pick = wordingSuggestions(opp, catalog).filter((x) => want.has(x.id));
+        if (!pick.length) return send(res, 200, { changed: 0 });
+        opps.mutate(user, id, s, (o) => {
+          if (!opps.canEdit(user, o, s)) throw fail(403, 'You can view this POV but not change its criteria.');
+          const now = new Date().toISOString();
+          for (const x of pick) {
+            const c = (o.criteria ?? []).find((y) => y.id === x.id);
+            if (!c) continue;
+            c.test = x.suggested;
+            track(c, 'changed', 'What is tested: matched to the evidence', user.id, now);
+          }
+          (o.history ??= []).push({ at: now, by: user.id, what: text(`Matched ${pick.length} criteri${pick.length === 1 ? 'on' : 'a'} to the evidence: ${pick.map((x) => x.title).join(', ')}`, 400) });
+        });
+        audit.record(user, 'opportunity', `Matched ${pick.length} criteri${pick.length === 1 ? 'on' : 'a'} to the evidence (${opp.customer})`, { oppId: id });
+        notify({ id });
+        return send(res, 200, { changed: pick.length });
+      }
       // A criterion's timeline: when it was planned, started, proven, shown and to whom, by whom.
       if (sub === 'criteria' && parts[3] && parts[4] === 'timeline' && m === 'GET') {
         const opp = viewOpp(user, id);
