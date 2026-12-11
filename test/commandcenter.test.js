@@ -928,6 +928,13 @@ test('the POV WIP deck: toolchain, plan, meetings, the APMA report read from its
   assert.ok(teamText.includes('Proof of Value Results') && teamText.includes('Next Steps'), 'the team-style results deck');
   const classic = await fetch(`${base}/api/opportunities/${opp.id}/deck?style=classic`, { headers: { Cookie: jar.get('se1') } });
   assert.ok(!(await slideTexts(Buffer.from(await classic.arrayBuffer()))).join(' ').includes('Proof of Value Results'), 'Classic when asked');
+  // Text a template adds to a slide reaches slides that come from the template's own XML too (its closing slide).
+  const teamTpl = (await call('admin', '/api/deck-templates')).body.templates.find((x) => x.name === 'Team template');
+  const withAdds = await fetch(`${base}/api/deck-templates/${teamTpl.id}/demo`, { method: 'POST', headers: { 'X-Requested-With': 'Kendra', 'Content-Type': 'application/json', Cookie: jar.get('admin') }, body: JSON.stringify({ deck: 'wip', adds: { closing: 'Thank you, from the POV team', overview: 'Added under the letter' } }) });
+  assert.equal(withAdds.status, 200);
+  const addTexts = await slideTexts(Buffer.from(await withAdds.arrayBuffer()));
+  assert.ok(addTexts.some((x) => x.includes('Thank you, from the POV team')), 'on the template’s closing slide');
+  assert.ok(addTexts.some((x) => x.includes('Added under the letter')), 'on a Kendra-drawn slide');
   assert.equal((await call('admin', '/api/wip-template', { method: 'DELETE' })).status, 200);
   await call('se1', `/api/opportunities/${opp.id}`, { method: 'DELETE' });
 });

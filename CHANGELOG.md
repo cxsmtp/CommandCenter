@@ -2,6 +2,18 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.123 · 2026-12-11
+
+**Cover: the Checkmarx logo as given; text added to any slide from the designer**
+
+- The cover slide (and the sign-in page) carry the Checkmarx X logo exactly as supplied:
+  transparent, the slide's own 16:9 shape, laid across the cover under the text.
+- Settings → Presentations: "+ Add text" under every slide. The text goes in a box nothing
+  else uses (the cover: under the subtitle, 300 characters on 4 lines; other slides: the band
+  along the bottom, 240 on 2 lines) at a size that always fits. Slides that come from the
+  team's PowerPoint get it written into their own XML. Saved with the template, shown in
+  the previews.
+
 ## 1.0.122 · 2026-12-11
 
 **The Checkmarx look, from the POV deck's front page**

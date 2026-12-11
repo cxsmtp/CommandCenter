@@ -820,3 +820,10 @@ details.pd-sec > summary { cursor: pointer; list-style: none; }
 .word-row input { margin-top: 3px; }
 .word-was { margin-top: 4px; text-decoration: none; }
 .word-new { margin-top: 2px; color: var(--ink); }
+
+/* Presentation designer: text added to a slide */
+.pd-add { display: grid; gap: 6px; margin: 6px 0; }
+.pd-add textarea { width: 100%; resize: vertical; font: inherit; font-size: 13px; }
+.pd-add-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.pd-add-text { margin: 0; white-space: pre-line; color: var(--muted); overflow-wrap: anywhere; }
+.pd-add .btn { justify-self: start; }

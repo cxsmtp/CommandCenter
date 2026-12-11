@@ -55,7 +55,7 @@
 /* ——— The sign-in page: the deck's front page ———
    Its content and place stay; it is drawn as the cover: the aubergine page, the title bold and white, the line under
    it in orange, a violet rule, and the Checkmarx wordmark at the bottom left. */
-.login.cx-cover { position: relative; background: #170b2b; color: #fff; color-scheme: dark;
+.login.cx-cover { position: relative; background: #170b2b url('/cover-logo.png') right center / cover no-repeat; color: #fff; color-scheme: dark;
   --bg: #170b2b; --panel: #1f1235; --panel-2: #271843; --ink: #fff; --muted: #b9b0cc; --line: #3d2860; --accent: #9b78ff; --accent-ink: #fff;
   font-family: 'Aptos', 'Segoe UI', 'Inter', system-ui, -apple-system, Roboto, sans-serif; }
 .login.cx-cover .panel { background: #1f1235; border: 1px solid #3d2860; border-radius: 10px; box-shadow: none; color: #fff; }

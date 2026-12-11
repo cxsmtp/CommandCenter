@@ -58,14 +58,17 @@ async function designer(el, list, reload) {
   // A built-in template is arranged like any other; Save then keeps the arrangement as the person's own copy.
   const arrange = list.canManage && !t.classic;
   // What is on screen, saved with Save.
-  const draft = { name: t.name, description: t.description ?? '', scope: t.scope, layout: JSON.parse(JSON.stringify(t.layout)), variants: { ...t.variants }, titles: { ...(t.texts?.titles ?? {}) }, support: (t.texts?.support ?? []).join('\n'), success: (t.texts?.success ?? []).join('\n'), quote: t.texts?.quote ?? '' };
+  const draft = { name: t.name, description: t.description ?? '', scope: t.scope, layout: JSON.parse(JSON.stringify(t.layout)), variants: { ...t.variants }, titles: { ...(t.texts?.titles ?? {}) }, adds: { ...(t.texts?.adds ?? {}) }, support: (t.texts?.support ?? []).join('\n'), success: (t.texts?.success ?? []).join('\n'), quote: t.texts?.quote ?? '' };
   let dirty = false;
   const found = d.found?.slides ?? {};
   const two = (k) => Boolean(d.variants[k] && found[k]);
   const label = (k) => (k === 'appendix' ? 'Appendix divider' : d.slides[k] ?? k);
   let previews = { now: null, template: null, kendra: null };
 
-  const body = () => ({ deck: ui.deck, layout: draft.layout, variants: draft.variants, titles: draft.titles });
+  const body = () => ({ deck: ui.deck, layout: draft.layout, variants: draft.variants, titles: draft.titles, adds: draft.adds });
+  // Text added to a slide: the cover takes 300 characters on 4 lines, every other slide 240 on 2 (in its bottom band).
+  const addLimit = (k) => (k === 'cover' ? [300, 4] : [240, 2]);
+  let addOpen = '';
   const loadPreviews = async () => {
     if (!d.canPreview) return;
     const get = async (extra) => {
@@ -85,6 +88,12 @@ async function designer(el, list, reload) {
   };
   const imgsOf = (p, k) => (p?.available ? p.slides.filter((x) => x.key === k).map((x) => x.img) : []);
 
+  const addBlock = (k) => {
+    const [max, lines] = addLimit(k);
+    const v = draft.adds[k] ?? '';
+    if (addOpen === k) return `<div class="pd-add"><textarea data-add="${esc(k)}" rows="${lines}" maxlength="${max}" aria-label="Text added to ${esc(label(k))}" placeholder="${k === 'cover' ? 'Shown under the subtitle' : 'Shown along the bottom of the slide'}">${esc(v)}</textarea><div class="pd-add-foot small muted"><span data-addn>${v.length} / ${max} · up to ${lines} lines · always fits</span><button type="button" class="btn sm primary" data-add-done>Done</button></div></div>`;
+    return `<div class="pd-add">${v ? `<p class="pd-add-text small">${esc(v)}</p>` : ''}<button type="button" class="btn sm" data-add-open>${v ? 'Edit added text' : '+ Add text'}</button></div>`;
+  };
   const card = (k, where) => {
     const imgs = imgsOf(previews.now, k);
     const variant = draft.variants[k] ?? 'kendra';
@@ -115,6 +124,7 @@ async function designer(el, list, reload) {
       <div class="pd-meta"><b>${esc(label(k))}</b>
         ${edit && kendraDrawn && !['cover', 'closing', 'closingEnd', 'appendix'].includes(k) ? `<input class="pd-title" data-title="${esc(k)}" value="${esc(draft.titles[k] ?? '')}" placeholder="Title: as Kendra writes it" aria-label="Title of ${esc(label(k))}">` : ''}
         ${choose}
+        ${arrange && where !== 'off' ? addBlock(k) : ''}
         ${arrange ? `<div class="pd-moves">${where === 'off' ? '<button type="button" class="btn sm" data-put="main">Add to the deck</button><button type="button" class="btn sm ghost" data-put="appendix">To the appendix</button>' : where === 'divider' ? '' : `<button type="button" class="btn sm ghost" data-put="${where === 'main' ? 'appendix' : 'main'}">${where === 'main' ? 'To the appendix' : 'To the deck'}</button><button type="button" class="btn sm ghost danger" data-put="off" aria-label="Take out">✕</button>`}</div>` : ''}
       </div></div>`;
   };
@@ -184,6 +194,26 @@ async function designer(el, list, reload) {
         }),
       );
       c.querySelectorAll('[data-variant]').forEach((b) => b.addEventListener('click', () => ((draft.variants[k] = b.dataset.variant), markDirty(), drawStrip(), loadPreviews())));
+      c.querySelector('[data-add-open]')?.addEventListener('click', () => {
+        addOpen = k;
+        drawStrip();
+        el.querySelector(`.pd-card[data-key="${CSS.escape(k)}"] [data-add]`)?.focus();
+      });
+      const box = c.querySelector('[data-add]');
+      if (box) {
+        const [max, lines] = addLimit(k);
+        box.addEventListener('input', () => {
+          // Never more lines than the slide's box holds.
+          const parts = box.value.split('\n');
+          if (parts.length > lines) box.value = parts.slice(0, lines).join('\n');
+          const v = box.value.trim();
+          if (v) draft.adds[k] = v;
+          else delete draft.adds[k];
+          c.querySelector('[data-addn]').textContent = `${box.value.length} / ${max} · up to ${lines} lines · always fits`;
+          markDirty();
+        });
+        c.querySelector('[data-add-done]').addEventListener('click', () => ((addOpen = ''), drawStrip(), loadPreviews()));
+      }
       c.querySelector('[data-title]')?.addEventListener('change', (e) => {
         const v = e.target.value.trim();
         if (v) draft.titles[k] = v;
@@ -269,7 +299,7 @@ async function designer(el, list, reload) {
   el.querySelector('[data-act="refresh"]')?.addEventListener('click', loadPreviews);
   el.querySelector('#pdSave')?.addEventListener('click', async () => {
     if (!edit) {
-      const c = await attempt(() => api('/deck-templates', { method: 'POST', body: { name: `${t.name} (my order)`, scope: 'team', description: t.description, layout: draft.layout, variants: draft.variants, texts: { ...t.texts, titles: draft.titles } } }), 'Saved as your own copy');
+      const c = await attempt(() => api('/deck-templates', { method: 'POST', body: { name: `${t.name} (my order)`, scope: 'team', description: t.description, layout: draft.layout, variants: draft.variants, texts: { ...t.texts, titles: draft.titles, adds: draft.adds } } }), 'Saved as your own copy');
       if (c) {
         dirty = false;
         ui.id = c.template.id;
@@ -278,7 +308,7 @@ async function designer(el, list, reload) {
       }
       return;
     }
-    const r = await attempt(() => api(`/deck-templates/${encodeURIComponent(t.id)}`, { method: 'PUT', body: { name: el.querySelector('#pdName').value, description: el.querySelector('#pdDesc').value, scope: el.querySelector('#pdScope').value, layout: draft.layout, variants: draft.variants, texts: { support: el.querySelector('#pdSupport').value, success: el.querySelector('#pdSuccess').value, quote: el.querySelector('#pdQuote').value, titles: draft.titles } } }), 'Saved');
+    const r = await attempt(() => api(`/deck-templates/${encodeURIComponent(t.id)}`, { method: 'PUT', body: { name: el.querySelector('#pdName').value, description: el.querySelector('#pdDesc').value, scope: el.querySelector('#pdScope').value, layout: draft.layout, variants: draft.variants, texts: { support: el.querySelector('#pdSupport').value, success: el.querySelector('#pdSuccess').value, quote: el.querySelector('#pdQuote').value, titles: draft.titles, adds: draft.adds } } }), 'Saved');
     if (r) {
       dirty = false;
       reload();
@@ -289,7 +319,7 @@ async function designer(el, list, reload) {
   el.querySelector('[data-act="team"]')?.addEventListener('click', async () => (await attempt(() => api('/deck-templates/default', { method: 'PUT', body: { templateId: t.id } }), 'Your team’s decks use it now')) && reload());
   el.querySelector('[data-act="org"]')?.addEventListener('click', async () => (await attempt(() => api('/deck-templates/default', { method: 'PUT', body: { templateId: t.id, org: true } }), 'Everyone’s decks use it now')) && reload());
   el.querySelector('[data-act="copy"]')?.addEventListener('click', async () => {
-    const r = await attempt(() => api('/deck-templates', { method: 'POST', body: { name: `${t.name} (copy)`, scope: 'team', description: t.description, layout: draft.layout, variants: draft.variants, texts: { ...t.texts, titles: draft.titles } } }), 'Copied');
+    const r = await attempt(() => api('/deck-templates', { method: 'POST', body: { name: `${t.name} (copy)`, scope: 'team', description: t.description, layout: draft.layout, variants: draft.variants, texts: { ...t.texts, titles: draft.titles, adds: draft.adds } } }), 'Copied');
     if (r) ((ui.id = r.template.id), save(), reload());
   });
   el.querySelector('[data-act="del"]')?.addEventListener('click', async () => {

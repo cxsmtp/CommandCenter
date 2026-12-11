@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { cleanVariants, cleanTitles, DEFAULT_VARIANTS } from '../src/deck-templates.js';
+import { cleanVariants, cleanTitles, cleanAdds, DEFAULT_VARIANTS } from '../src/deck-templates.js';
+import { fitAdded } from '../src/wip.js';
 
 test('designs and titles are cleaned: unknown slides and values fall back to the defaults', () => {
   assert.deepEqual(cleanVariants({ plan: 'template', tests: 'nonsense', bogus: 'kendra' }), { ...DEFAULT_VARIANTS, plan: 'template' });
@@ -55,4 +56,20 @@ test('the built-in templates are Kendra standard and Classic; a template is draw
   // A POV whose team chose a template that is gone takes the organisation's default.
   store.deckDefaults = { org: 'builtin-classic', teams: { se: 'builtin-kendra' } };
   assert.equal(t.resolve({ ownerId: 'se' }).id, 'builtin-classic');
+});
+
+test('text added to a slide is cleaned to its limits and always fits its box', () => {
+  const a = cleanAdds({ cover: 'one\n two \n\nthree\nfour\nfive', plan: 'x'.repeat(500), bogus: 'no', env: '   ', tests: 'a\nb\nc' });
+  assert.equal(a.cover, 'one\ntwo\nthree\nfour', 'the cover keeps 4 lines');
+  assert.equal(a.plan.length, 240);
+  assert.equal(a.tests, 'a\nb', 'other slides keep 2 lines');
+  assert.ok(!('bogus' in a) && !('env' in a));
+  // At the longest, the size still fits: lines × size × 1.2 within the box's height.
+  const band = { w: 10.5, h: 0.4, max: 12 };
+  for (const t of [a.plan, 'w '.repeat(120).trim(), 'short']) {
+    const size = fitAdded(t, band);
+    const perLine = Math.floor((band.w * 72) / (size * 0.6));
+    assert.ok(Math.ceil((t.length + 4) / perLine) * size * 1.2 / 72 <= band.h, `${t.length} characters fit at ${size} pt`);
+  }
+  assert.equal(fitAdded('short', band), 12, 'short text at full size');
 });

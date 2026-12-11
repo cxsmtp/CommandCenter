@@ -37,7 +37,7 @@ import { eventsOf, scanLog, exportSbom, peopleActivity, SCAN_WINDOW_DAYS, slimSc
 import { finalDeck } from './deck.js';
 import { wipDeck, checkTemplate, analyzeTemplate } from './wip.js';
 import { SharePoint } from './sharepoint.js';
-import { DeckTemplates, SLIDES, DEFAULT_LAYOUT, SLIDE_VARIANTS, DEFAULT_VARIANTS, cleanLayout, cleanVariants, cleanTitles } from './deck-templates.js';
+import { DeckTemplates, SLIDES, DEFAULT_LAYOUT, SLIDE_VARIANTS, DEFAULT_VARIANTS, cleanLayout, cleanVariants, cleanTitles, cleanAdds } from './deck-templates.js';
 import { proofOf, scanFits } from './evidence.js';
 import { scopedProof, PROOF_VERSION } from './proof.js';
 import { demoOpportunity, demoScreenshot } from './deck-demo.js';
@@ -1650,7 +1650,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       // What is on screen in the designer (saved or not): its order, designs and titles.
       const layout = cleanLayout(b.layout ?? tpl.layout);
       const variants = b.allVariants === 'template' || b.allVariants === 'kendra' ? Object.fromEntries(Object.keys(SLIDE_VARIANTS).map((k) => [k, b.allVariants])) : cleanVariants(b.variants ?? tpl.variants);
-      const texts = { ...(tpl.texts ?? {}), titles: cleanTitles(b.titles ?? tpl.texts?.titles) };
+      const texts = { ...(tpl.texts ?? {}), titles: cleanTitles(b.titles ?? tpl.texts?.titles), adds: cleanAdds(b.adds ?? tpl.texts?.adds) };
       const designFile = designFileOf(tpl);
       const demo = demoOpportunity({ opps, actor: user, settings: fullSettings() });
       const shots = [demoScreenshot('Analytics and Dashboard'), demoScreenshot('Total scans by integration')];
@@ -1662,7 +1662,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       }
       if (!(await canPreview())) return send(res, 200, { available: false });
       // Drawn once for the same template file, order, designs, titles and Kendra version (the demo's dates aside).
-      const key = fingerprint(VERSION, tpl.id, tpl.design?.at ?? '', deck, layout, variants, texts.titles, new Date().toISOString().slice(0, 10));
+      const key = fingerprint(VERSION, tpl.id, tpl.design?.at ?? '', deck, layout, variants, texts.titles, texts.adds, new Date().toISOString().slice(0, 10));
       const buf = fs.existsSync(path.join(PREVIEWS, key, 'done.json')) ? null : await make();
       const keys = buf?.slideKeys ?? JSON.parse(fs.existsSync(path.join(PREVIEWS, key, 'keys.json')) ? fs.readFileSync(path.join(PREVIEWS, key, 'keys.json'), 'utf8') : '[]');
       const names = await previewDeck(buf, PREVIEWS, key);

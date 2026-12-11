@@ -76,6 +76,23 @@ export function cleanTitles(t) {
   return out;
 }
 
+/**
+ * Text a template adds to a slide, under what Kendra draws (Settings → Presentations, "Add text" under each slide). It
+ * goes in a box of its own that nothing else uses, at a size that always fits: the cover takes up to 300 characters
+ * on 4 lines, every other slide up to 240 on 2 lines, in the band along the bottom.
+ */
+export const ADD_LIMITS = { cover: [300, 4], other: [240, 2] };
+export function cleanAdds(a) {
+  const out = {};
+  for (const [k, val] of Object.entries(a ?? {})) {
+    if (!(SLIDES[k] || k === 'appendix') || typeof val !== 'string') continue;
+    const [max, lines] = ADD_LIMITS[k === 'cover' ? 'cover' : 'other'];
+    const v = val.replace(/\r/g, '').split('\n').map((l) => l.replace(/[\t ]+/g, ' ').trim()).filter(Boolean).slice(0, lines).join('\n').slice(0, max).trim();
+    if (v) out[k] = v;
+  }
+  return out;
+}
+
 // The executive overview letter second; "AppSec for the Age of AI-Generated Risk" in the appendix (1.0.99).
 const MAIN = ['cover', 'overview', 'devsecops', 'components', 'plan', 'env', 'tests', 'closing'];
 export const DEFAULT_LAYOUT = {
@@ -193,7 +210,7 @@ export class DeckTemplates {
       layout: cleanLayout(body.layout ?? prev.layout),
       description: text(body.description ?? prev.description, 300),
       scope: (body.scope ?? prev.scope) === 'everyone' ? 'everyone' : 'team',
-      texts: { support: lines(body.texts?.support ?? prev.texts?.support, 4), success: lines(body.texts?.success ?? prev.texts?.success, 4), quote: text(body.texts?.quote ?? prev.texts?.quote, 200), titles: cleanTitles(body.texts?.titles ?? prev.texts?.titles) },
+      texts: { support: lines(body.texts?.support ?? prev.texts?.support, 4), success: lines(body.texts?.success ?? prev.texts?.success, 4), quote: text(body.texts?.quote ?? prev.texts?.quote, 200), titles: cleanTitles(body.texts?.titles ?? prev.texts?.titles), adds: cleanAdds(body.texts?.adds ?? prev.texts?.adds) },
       variants: cleanVariants(body.variants ?? prev.variants),
     };
   }

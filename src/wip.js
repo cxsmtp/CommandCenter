@@ -10,6 +10,7 @@ import { toolIcon } from './tool-icons.js';
 import { impactTiles } from './impact.js';
 import PptxGenJS from 'pptxgenjs';
 import JSZip from 'jszip';
+import fs from 'node:fs';
 import { SESSION_TYPES } from './opportunities.js';
 import { platformSlide } from './deck.js';
 import { TOOLCHAIN, DEVSECOPS, PLAN_DEFAULTS, AM_ROLES, SE_ROLES } from './toolchain.js';
@@ -18,6 +19,34 @@ import { fillCoverSlide, fillOverviewSlide, fillPlanSlide, fillTestSlide, fillNo
 import { DEFAULT_LAYOUT, DEFAULT_VARIANTS } from './deck-templates.js';
 
 const BG = '170B2B';
+// The Checkmarx cover logo (the X in violet lines), used exactly as given: transparent, the slide's own 16:9 shape, so it
+// lies across the whole cover above the background and under the text.
+let coverLogo = null;
+const coverLogoData = () => {
+  if (coverLogo === null) {
+    try { coverLogo = `image/png;base64,${fs.readFileSync(new URL('./assets/cover-logo.png', import.meta.url)).toString('base64')}`; } catch { coverLogo = ''; }
+  }
+  return coverLogo;
+};
+// Where a template's added text goes (Settings → Presentations, "Add text"): a box nothing else uses. On the cover, the
+// space between the subtitle and the people; on every other slide, the band along the bottom, right of the wordmark.
+const ADD_BOXES = { cover: { x: 0.5, y: 4.1, w: 9, h: 0.95, max: 18 }, other: { x: 2.4, y: 7.02, w: 10.5, h: 0.4, max: 12 } };
+/** The largest size (points) at which the text fits its box: lines counted with wide letters, so it never spills. */
+export function fitAdded(text, box, min = 7) {
+  for (let size = box.max; size >= min; size -= 0.5) {
+    const perLine = Math.max(1, Math.floor((box.w * 72) / (size * 0.6)));
+    const lines = text.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil((l.length + 4) / perLine)), 0);
+    if ((lines * size * 1.2) / 72 <= box.h) return size;
+  }
+  return min;
+}
+const xmlEsc = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+/** The added text as a PowerPoint text box, for a slide that comes from the template's own XML. */
+function addedSp({ text, box, size }, f, id = 8801) {
+  const E = (v) => Math.round(v * 914400 * f);
+  const paras = text.split('\n').map((l) => `<a:p><a:pPr algn="l"/><a:r><a:rPr lang="en-GB" sz="${Math.round(size * f * 100)}" dirty="0"><a:solidFill><a:srgbClr val="${box.color}"/></a:solidFill><a:latin typeface="${xmlEsc(box.font)}"/></a:rPr><a:t>${xmlEsc(l)}</a:t></a:r></a:p>`).join('');
+  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="Kendra added text"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="${E(box.x)}" y="${E(box.y)}"/><a:ext cx="${E(box.w)}" cy="${E(box.h)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="t"><a:noAutofit/></a:bodyPr><a:lstStyle/>${paras}</p:txBody></p:sp>`;
+}
 const PANEL = '1F1235';
 const LINE = '3D2860';
 const ORANGE = 'F25928';
@@ -86,6 +115,7 @@ export async function wipDeck(opp, { story, owner, catalog, template = null, mod
   const use = { cover: Boolean(tinfo?.cover), plan: Boolean(tinfo?.plan), env: Boolean(tinfo?.env), test: Boolean(tinfo?.test) };
   // Which slide each slide of the deck is (its key in the presentation template), for previews.
   let curKey = '';
+  const made = []; // every slide drawn, with its key: the template's added text goes on each
   const slideKeys = [];
   const kinds = [];
   const c = contentOf(opp, story, { owner, catalog });
@@ -96,6 +126,7 @@ export async function wipDeck(opp, { story, owner, catalog, template = null, mod
     const s = pptx.addSlide();
     s.background = { color: BG };
     kinds.push(kind);
+    made.push({ s, i: kinds.length - 1, key: curKey });
     if (!templated) s.addText('Checkmarx', { x: 0.35, y: 7.08, w: 2, h: 0.3, fontFace: FONT, fontSize: 9, bold: true, color: WHITE, margin: 0 });
     return s;
   };
@@ -126,6 +157,8 @@ export async function wipDeck(opp, { story, owner, catalog, template = null, mod
   {
     const coverFill = { customer: C, results, people: [c.am, ...c.ses].filter(Boolean), date: longDay(today()) };
     const s = add(use.cover ? { kind: 'cover', reuse: 'cover', fill: coverFill } : tinfo?.coverT ? { kind: 'cover', reuse: 'coverT', fill: coverFill } : 'cover');
+    const logo = coverLogoData();
+    if (logo) s.addImage({ data: logo, x: 0, y: 0, w: 13.333, h: 7.5 });
     s.addText(C.toUpperCase(), { x: 0.5, y: 2.6, w: 9, h: 0.8, fontFace: FONT, fontSize: 38, bold: true, color: WHITE, margin: 0 });
     s.addText(results ? 'CxOne Platform: Proof of Value Results' : 'CxOne Platform: Proof of Value Guide', { x: 0.5, y: 3.35, w: 9, h: 0.6, fontFace: FONT, fontSize: 26, color: ORANGE, margin: 0 });
     const who = [c.am, ...c.ses].filter(Boolean);
@@ -787,7 +820,8 @@ export async function wipDeck(opp, { story, owner, catalog, template = null, mod
     const s = pptx.addSlide();
     s.background = { color: BG };
     s.addText([{ text: 'Secure what ', options: { color: WHITE } }, { text: 'comes next.', options: { color: ORANGE } }], { x: 0.8, y: 3.0, w: 11, h: 1.4, fontFace: FONT, fontSize: 54, margin: 0 });
-  } else pptx.addSlide(); // replaced by the template's own closing slide
+    made.push({ s, i: kinds.length - 1, key: curKey });
+  } else made.push({ s: pptx.addSlide(), i: kinds.length - 1, key: curKey }); // replaced by the template's own closing slide
   };
 
   const sNotes = () => {
@@ -1091,7 +1125,20 @@ export async function wipDeck(opp, { story, owner, catalog, template = null, mod
   void order;
   for (const [k, make] of keyed) {
     curKey = k;
+    const from = made.length;
     make();
+    // The template's own text for this slide, in its box at a size that fits (on every slide this one makes).
+    const added = texts?.adds?.[k];
+    if (added) {
+      for (const { s, i } of made.slice(from)) {
+        const b = ADD_BOXES[k === 'cover' ? 'cover' : 'other'];
+        const size = fitAdded(added, b);
+        const kind = typeof kinds[i] === 'string' ? { kind: kinds[i] } : kinds[i];
+        // A slide that comes from the template's own XML keeps none of Kendra's shapes: it is written in there.
+        if (template && (kind.reuse ? !kind.overlay : kind.kind === 'closing')) kinds[i] = { ...kind, add: { text: added, size, box: { ...b, color: k === 'cover' ? 'FFFFFF' : 'B9B0CC', font: FONT } } };
+        else s.addText(added.split('\n').map((l, j, a) => ({ text: l, options: { breakLine: j < a.length - 1 } })), { x: b.x, y: b.y, w: b.w, h: b.h, fontFace: FONT, fontSize: size, color: k === 'cover' ? WHITE : MUTED, margin: 0, valign: 'top', fit: 'none' });
+      }
+    }
   }
 
   const out = await pptx.write({ outputType: 'nodebuffer' });
@@ -1236,6 +1283,7 @@ export async function intoTemplate(templateBuf, deckBuf, kinds) {
     if (kind === 'closing' && closingXml) {
       xml = closingXml;
       rels = closingRels;
+      if (k.add) xml = xml.replace('</p:spTree>', `${addedSp(k.add, f)}</p:spTree>`);
     } else if (reuse) {
       // The template's slide as designed, with orange boxes around what this POV uses.
       const layoutXml = (await zip.file(`ppt/slideLayouts/${reuse.layout}`)?.async('string')) ?? '';
@@ -1244,7 +1292,7 @@ export async function intoTemplate(templateBuf, deckBuf, kinds) {
       const source = k.fill ? FILL[k.reuse](reuse.xml, k.fill) : reuse.xml;
       // The template's example highlights (outlined boxes with no text) go: Kendra draws this POV's own.
       const clean = source.replace(/<p:sp>(?:(?!<\/p:sp>)[\s\S])*?<\/p:sp>/g, (sp) => (!/<a:t>/.test(sp) && /prst="roundRect"/.test(sp) && /<a:ln\b/.test(sp) && !/<a:solidFill>(?:(?!<\/a:solidFill>)[\s\S])*<\/a:solidFill>\s*<a:ln/.test(sp) ? '' : sp));
-      xml = clean.replace('</p:spTree>', `${boxes}</p:spTree>`);
+      xml = clean.replace('</p:spTree>', `${boxes}${k.add ? addedSp(k.add, f) : ''}</p:spTree>`);
       rels = reuse.rels.replace(/<Relationship\b[^>]*(notesSlide|comments|commentAuthors|tags)[^>]*\/>/g, '');
       // A screenshot slide: its picture is this POV's screenshot.
       if (k.image) {
