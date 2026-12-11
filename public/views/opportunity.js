@@ -1092,7 +1092,7 @@ const WIRES = {
         });
       })
       .catch(() => {});
-    on(main, '[data-act="wip"]', () => attempt(() => download(`/opportunities/${oid()}/wip?tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`), 'WIP deck downloaded'));
+    on(main, '[data-act="wip"]', () => attempt(() => download(`/opportunities/${oid()}/wip`), 'WIP deck downloaded'));
     on(main, '[data-act="wip-plan"]', () => editPlan());
     on(main, '[data-act="sp-publish"]', () => {
       const last = d.opportunity.sharepointPublished;

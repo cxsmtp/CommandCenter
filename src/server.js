@@ -1745,7 +1745,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const esc2 = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
       const index = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>POV results</title><style>body{font:15px/1.5 Aptos,"Segoe UI",Arial,sans-serif;background:#140920;color:#fff;margin:40px}a{color:#c9b6ff}td,th{padding:8px 14px;border-bottom:1px solid #3a2352;text-align:left}th{color:#b9b0cc;font-size:12px;text-transform:uppercase;letter-spacing:.1em}</style></head><body><h1>POV results</h1><p style="color:#b9b0cc">${list.length} POV${list.length === 1 ? '' : 's'} · made ${new Date().toUTCString()}</p><table><tr><th>Customer</th><th>SE</th><th>Stage</th><th>Criteria</th><th>Result</th></tr>${list.map((r, i) => `<tr><td><a href="${encodeURI(files[i].name)}">${esc2(r.customer)}</a></td><td>${esc2(r.owner)}</td><td>${esc2(STAGES[r.stage])}</td><td>${r.progress.met}/${r.progress.total} (${r.progress.percent}%)</td><td>${r.finalAt ? `Final, ${esc2(new Date(r.finalAt).toUTCString())}` : 'Live'}</td></tr>`).join('')}</table></body></html>`;
       audit.record(user, 'reports', `Downloaded ${list.length} POV results page${list.length === 1 ? '' : 's'}`);
-      return file(res, `POV results ${new Date().toISOString().slice(0, 10)}.zip`, 'application/zip', zip([{ name: 'index.html', data: index }, ...files]));
+      return file(res, `POV results ${stampOf(new Date(), url.searchParams.get('tz'))}.zip`, 'application/zip', zip([{ name: 'index.html', data: index }, ...files]));
     }
     // Read every tenant this person sees, now, whatever the POV's stage: with progress, and a result to show.
     if (route === 'POST /refresh') {
@@ -2090,7 +2090,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         const last = finals(id)[0];
         if (!last) throw fail(404, 'This POV has no final results yet: it gets one when it is marked successful.');
         const html = db.vault.readFile(path.join(resultsDir(id), last.file)).toString('utf8');
-        if (url.searchParams.get('download')) return file(res, `${opp.customer} - POV results (final).html`, 'text/html; charset=utf-8', html);
+        if (url.searchParams.get('download')) return file(res, `${opp.customer} - POV results (final, kept ${stampOf(Number.isFinite(Date.parse(last.at)) ? new Date(last.at) : new Date(), url.searchParams.get('tz'))}).html`, 'text/html; charset=utf-8', html, { 'Cache-Control': 'no-store' });
         const nonce = randomBytes(12).toString('base64');
         return send(res, 200, html.replace('<script>', `<script nonce="${nonce}">`), { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; img-src data:; media-src data:; frame-ancestors 'self'` });
       }
@@ -2104,14 +2104,14 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         const opp = viewOpp(user, id);
         const nonce = randomBytes(12).toString('base64');
         const html = resultsPage(resultsData(opp), { nonce });
-        if (url.searchParams.get('download')) return file(res, `${opp.customer} - POV results.html`, 'text/html; charset=utf-8', resultsPage(resultsData(opp)));
+        if (url.searchParams.get('download')) return file(res, `${opp.customer} - POV results ${stampOf(new Date(), url.searchParams.get('tz'))}.html`, 'text/html; charset=utf-8', resultsPage(resultsData(opp)), { 'Cache-Control': 'no-store' });
         return send(res, 200, html, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; img-src data:; media-src data:; frame-ancestors 'self'` });
       }
       // The RW report: the POV guide as one interactive page (goals and success criteria, toolchain, platform, plan, team).
       if (sub === 'rw' && m === 'GET') {
         const opp = viewOpp(user, id);
         const make = (nonce = '') => rwReport(placed(opp), resultsData(opp), { owner: users.get(opp.ownerId), catalog, texts: deckFor(opp).tpl?.texts ?? {}, nonce });
-        if (url.searchParams.get('download')) return file(res, `${opp.customer} - POV guide (RW report).html`, 'text/html; charset=utf-8', make());
+        if (url.searchParams.get('download')) return file(res, `${opp.customer} - POV guide (RW report) ${stampOf(new Date(), url.searchParams.get('tz'))}.html`, 'text/html; charset=utf-8', make(), { 'Cache-Control': 'no-store' });
         const nonce = randomBytes(12).toString('base64');
         return send(res, 200, make(nonce), { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; img-src data:; frame-ancestors 'self'` });
       }
@@ -2119,11 +2119,11 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       if (sub === 'evidence-check' && m === 'GET') {
         const opp = viewOpp(user, id);
         audit.record(user, 'opportunity', `Downloaded the evidence check of ${opp.customer}`);
-        return file(res, `${opp.customer} - evidence check ${new Date().toISOString().slice(0, 10)}.json`, 'application/json', JSON.stringify(evidenceCheck(opp), null, 2));
+        return file(res, `${opp.customer} - evidence check ${stampOf(new Date(), url.searchParams.get('tz'))}.json`, 'application/json', JSON.stringify(evidenceCheck(opp), null, 2), { 'Cache-Control': 'no-store' });
       }
       if (sub === 'deck' && m === 'GET') {
         const opp = viewOpp(user, id);
-        return file(res, `${opp.customer} - POV results.pptx`, 'application/vnd.openxmlformats-officedocument.presentationml.presentation', await deckOf(opp, url.searchParams.get('style')));
+        return file(res, `${opp.customer} - POV results ${stampOf(new Date(), url.searchParams.get('tz'))}.pptx`, 'application/vnd.openxmlformats-officedocument.presentationml.presentation', await deckOf(opp, url.searchParams.get('style')), { 'Cache-Control': 'no-store' });
       }
       // The POV work-in-progress deck, in the team's template when there is one.
       if (sub === 'wip' && m === 'GET') {
@@ -2184,7 +2184,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       if (sub === 'report' && m === 'GET') {
         const opp = viewOpp(user, id);
         const html = successReport(opp, { owner: users.get(opp.ownerId), live: opp.tenant ? monitor.live(id) : null, evidence: evidenceOf(opp), org: settings().orgName, categories: catalog.categories() });
-        if (url.searchParams.get('download')) return file(res, `${opp.customer} POV success criteria.html`, 'text/html; charset=utf-8', html);
+        if (url.searchParams.get('download')) return file(res, `${opp.customer} - POV success criteria ${stampOf(new Date(), url.searchParams.get('tz'))}.html`, 'text/html; charset=utf-8', html, { 'Cache-Control': 'no-store' });
         return send(res, 200, html, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:" });
       }
       if (sub === 'salesforce' && parts[3] === 'log' && m === 'POST') {

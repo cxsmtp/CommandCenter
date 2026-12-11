@@ -689,8 +689,11 @@ test('the SEAL library: business goals become the bank, the first call fills the
   const goalsLayout = { wip: { main: ['cover', 'goals', 'goalsPlan', 'closing'], appendix: [] }, results: { main: ['cover', 'glance', 'goals', 'goalsPlan', 'closing'], appendix: [] } };
   const gt = (await call('admin', '/api/deck-templates', { method: 'POST', body: { name: 'Goals first', scope: 'everyone', layout: goalsLayout } })).body.template;
   for (const p of [`/api/opportunities/${opp.id}/wip?template=${gt.id}`, `/api/opportunities/${opp.id}/deck?style=${gt.id}`]) {
-    const r = await fetch(`${base}${p}`, { headers: { Cookie: jar.get('se1') } });
+    const r = await fetch(`${base}${p}&tz=Europe%2FLondon`, { headers: { Cookie: jar.get('se1') } });
     assert.equal(r.status, 200, p);
+    // Both decks: made on the click, named with when (the WIP deck and the results deck alike).
+    assert.match(r.headers.get('content-disposition'), /POV (WIP|results) \d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}\.pptx"$/, p);
+    assert.equal(r.headers.get('cache-control'), 'no-store');
     const JSZip = (await import('jszip')).default;
     const z = await JSZip.loadAsync(Buffer.from(await r.arrayBuffer()));
     const all = (await Promise.all(Object.keys(z.files).filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n)).map((n) => z.file(n).async('string')))).join(' ');

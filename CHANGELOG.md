@@ -2,6 +2,17 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.115 · 2026-12-11
+
+**Every POV download named with the date and time it was made**
+
+The results deck, the results page, the RW report, the success criteria
+report, the evidence check and the results zip now carry the date and time
+they were made, as the WIP deck does, in the downloader's own time zone
+("Acme - POV results 2026-12-11 16-41-52.pptx"), and are never served from a
+cache. The kept final copy is named with the time it was kept, since it is
+not made again. The browser sends its time zone with every download.
+
 ## 1.0.114 · 2026-12-11
 
 **WIP deck: made new on every download, named with its date and time**

@@ -197,6 +197,12 @@ new MutationObserver(() => {
 export async function download(path, body, fallbackName = 'download') {
   // A deck takes a few seconds to make: say so, then say it is done.
   const slow = setTimeout(() => toast('Preparing the file…'), 600);
+  // The browser's time zone: files are named with the date and time they were made, as the person reads it.
+  let zone = '';
+  try {
+    zone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+  } catch {}
+  if (zone && !/[?&]tz=/.test(path)) path += `${path.includes('?') ? '&' : '?'}tz=${encodeURIComponent(zone)}`;
   let res;
   try {
     res = await fetch(`/api${path}`, { method: body ? 'POST' : 'GET', cache: 'no-store', headers: { 'X-Requested-With': 'Kendra', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
