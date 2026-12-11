@@ -36,7 +36,7 @@ import { wipDeck, checkTemplate, analyzeTemplate } from './wip.js';
 import { SharePoint } from './sharepoint.js';
 import { DeckTemplates, SLIDES, DEFAULT_LAYOUT, SLIDE_VARIANTS, DEFAULT_VARIANTS, cleanLayout, cleanVariants, cleanTitles } from './deck-templates.js';
 import { proofOf } from './evidence.js';
-import { scopedProof } from './proof.js';
+import { scopedProof, PROOF_VERSION } from './proof.js';
 import { demoOpportunity, demoScreenshot } from './deck-demo.js';
 import { canPreview, previewDeck, fingerprint, prunePreviews, previewProblem } from './deck-preview.js';
 import { lockDataDir, preflight, AdminAlerts, ErrorLog, verifyManifest } from './stability.js';
@@ -383,8 +383,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     const latest = opp.tenant ? monitor.snapshot(opp.id) : null;
     // The POV's own projects: those its plan names (Repositories in scope), else all, the muted ones left out. Scans
     // elsewhere in a shared tenant do not prove this POV's criteria.
-    const scope = povProjects(opp, latest);
-    const scoped = scope.ids ? scopedProof(proof, scope.ids) : proof;
+    const scope = povProjects(opp, latest, proof);
+    const scoped = scope.ids ? scopedProof(proof, scope.ids) : scope.exclude ? scopedProof(proof, { exclude: scope.exclude }) : proof;
     for (const c of opp.criteria ?? []) {
       const cap = c.capabilityId || c.capRef ? catalog.get(c.capabilityId || c.capRef) : null;
       const own = { engines: c.engines ?? [], origins: c.origins ?? [], keywords: c.keywords ?? [] };
@@ -404,18 +404,47 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   };
 
   /**
+   * The evidence check: what Kendra read from the tenant and how each criterion was judged, for finding why something
+   * shows as not seen. Counts, tool names and dates only: no key, no finding, no person.
+   */
+  const evidenceCheck = (opp) => {
+    const snap = opp.tenant ? monitor.snapshot(opp.id) : null;
+    const proof = opp.tenant ? monitor.proof(opp.id) : null;
+    const live = opp.tenant ? monitor.live(opp.id) : null;
+    const scope = povProjects(opp, snap, proof);
+    const keys = (bucket) => Object.fromEntries(Object.entries(bucket ?? {}).sort((a, b) => (b[1].count ?? 0) - (a[1].count ?? 0)).map(([k, v]) => [k, { count: v.count, first: v.first, last: v.last }]));
+    const ev = evidenceOf(opp);
+    const sources = snap?.evidence ?? null;
+    return {
+      kendra: VERSION,
+      at: new Date().toISOString(),
+      pov: { stage: opp.stage, startDate: opp.startDate ?? null, endDate: opp.endDate ?? null, countsFrom: opp.startDate ? new Date(Date.parse(opp.startDate) - 30 * DAY).toISOString().slice(0, 10) : null },
+      connection: { tenantSet: Boolean(opp.tenant), error: live?.error ? { kind: live.error.kind ?? null, message: scrubText(String(live.error.message ?? '')).slice(0, 300), since: live.error.since ?? null } : null, lastRead: snap?.at ?? null, nextAt: live?.nextAt ?? null },
+      record: proof ? { version: proof.v, current: proof.v === PROOF_VERSION, syncedTo: proof.syncedTo, scans: proof.scans, projects: Object.keys(proof.projects ?? {}).length, projectsCapped: Boolean(proof.projectsCapped), engines: keys(proof.engines), scanTypes: keys(proof.scanTypes), origins: keys(proof.origins), incremental: proof.modes?.incremental?.count ?? 0 } : null,
+      snapshot: snap ? { projectsListed: snap.projects?.list?.length ?? 0, projectsTotal: snap.projects?.total ?? null, scansRead: snap.scans?.length ?? 0, notRead: (snap.errors ?? []).map((e) => ({ part: e.part, status: e.status ?? 0, message: scrubText(String(e.message ?? '')).slice(0, 200) })), evidenceSources: sources ? Object.fromEntries(Object.entries(sources).map(([k, v]) => [k, v === null || v === undefined ? 'not read' : Array.isArray(v) ? `${v.length} rows` : typeof v === 'object' ? 'read' : String(v)])) : 'not read yet' } : null,
+      scope: scope.named ? { by: 'Repositories in scope (plan)', projects: scope.ids.length } : scope.exclude ? { by: 'every project but the muted ones', muted: scope.exclude.length } : { by: 'every project' },
+      criteria: (opp.criteria ?? []).map((c) => ({ text: String(c.text ?? '').slice(0, 160), capability: c.capabilityId || c.capRef || null, status: c.status, level: ev[c.id]?.level ?? null, state: ev[c.id]?.proof?.state ?? null, sentence: ev[c.id]?.proof?.sentence ?? null, missing: ev[c.id]?.proof?.missing ?? null })),
+    };
+  };
+
+  /**
    * Which of the tenant's projects are the POV's: those whose name or repository matches a line of the plan's
    * "Repositories in scope" (when it names any that exist), the muted ones (demos, tests) left out. { ids: null } when
    * every project counts.
    */
-  function povProjects(opp, snap) {
+  function povProjects(opp, snap, proof = null) {
     const all = snap?.projects?.list ?? [];
     const muted = new Set(opp.mute?.projects ?? []);
     const words = String(opp.plan?.repositories ?? '').split(/[\n,;]+/).map((x) => x.trim().toLowerCase().replace(/^https?:\/\/[^/]+\//, '').replace(/\.git$/, '')).filter((x) => x.length >= 3);
-    let list = all.filter((p) => !muted.has(p.id));
-    const named = words.length ? list.filter((p) => words.some((w) => String(p.name).toLowerCase().includes(w) || String(p.repoUrl ?? '').toLowerCase().includes(w))) : [];
-    if (named.length) list = named;
-    return named.length || muted.size ? { ids: list.map((p) => p.id), list, named: named.length } : { ids: null, list: all, named: 0 };
+    // The snapshot lists the first projects only (500); the proof record knows every project that ever scanned.
+    const known = new Map(all.map((p) => [p.id, p]));
+    for (const [id, pr] of Object.entries(proof?.projects ?? {})) if (!known.has(id)) known.set(id, { id, name: pr.name ?? '', repoUrl: '' });
+    const pool = [...known.values()].filter((p) => !muted.has(p.id));
+    const named = words.length ? pool.filter((p) => words.some((w) => String(p.name).toLowerCase().includes(w) || String(p.repoUrl ?? '').toLowerCase().includes(w))) : [];
+    if (named.length) return { ids: named.map((p) => p.id), list: named, named: named.length };
+    // Only muted ones: every project but those (not a list of the others, which would miss those past the first 500).
+    if (muted.size) return { ids: null, exclude: [...muted], list: all.filter((p) => !muted.has(p.id)), named: 0 };
+    return { ids: null, list: all, named: 0 };
   }
 
   function alertsOf(opp, live, now = Date.now()) {
@@ -2031,6 +2060,12 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         if (url.searchParams.get('download')) return file(res, `${opp.customer} - POV guide (RW report).html`, 'text/html; charset=utf-8', make());
         const nonce = randomBytes(12).toString('base64');
         return send(res, 200, make(nonce), { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; img-src data:; frame-ancestors 'self'` });
+      }
+      // The evidence check (Tenant tab, •••): why a criterion shows as seen or not, to send to whoever looks into it.
+      if (sub === 'evidence-check' && m === 'GET') {
+        const opp = viewOpp(user, id);
+        audit.record(user, 'opportunity', `Downloaded the evidence check of ${opp.customer}`);
+        return file(res, `${opp.customer} - evidence check ${new Date().toISOString().slice(0, 10)}.json`, 'application/json', JSON.stringify(evidenceCheck(opp), null, 2));
       }
       if (sub === 'deck' && m === 'GET') {
         const opp = viewOpp(user, id);

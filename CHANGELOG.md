@@ -2,6 +2,27 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.111 · 2026-12-11
+
+**Evidence holds on large tenants; download the evidence check**
+
+On a busy tenant (thousands of scans, hundreds of tool versions) the proof
+record filled up before it reached the tools used less often, so Jenkins,
+GitHub Actions, the CLI or an IDE could show as not seen although they ran:
+- Scan origins are kept per tool, not per version ("Jenkins-Plugin/2.0.13"
+  and "python-requests/2.31.0" are "jenkins-plugin" and "python-requests"),
+  with room for a thousand tools.
+- Every project is kept (up to 5,000, compactly), not the first 400.
+- A POV with muted projects is judged on every other project the tenant ever
+  scanned, not only the first 500 projects listed; the plan's Repositories in
+  scope are matched against every project too.
+- Each tenant is read again from its whole history once after the update, so
+  criteria already shown as not seen pick up what they missed.
+
+Evidence check: Tenant tab, ••• , "Download the evidence check": what Kendra
+read (record, projects, tools with counts and dates, what could not be read),
+the scope used and how each criterion was judged. No keys, findings or people.
+
 ## 1.0.110 · 2026-12-10
 
 **Portfolio table made readable; POVs can be left out of Insights**

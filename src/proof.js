@@ -6,13 +6,29 @@
  * The first read of a tenant takes its whole scan history; later reads only what is new since the last (with a day
  * of overlap), so the record stays complete even when the server was down for a while.
  */
-const MAX_KEYS = 200;
-const MAX_PROJECTS = 400;
+const MAX_KEYS = 1000;
+const MAX_PROJECTS = 5000;
+const MAX_PROJECT_KEYS = 60;
 /**
  * The record's version. A record of an older version is read again from the whole history at the next read (once):
- * version 2 (1.0.107) keeps what each project proved, and an engine only when it finished in the scan.
+ * version 2 (1.0.107) keeps what each project proved, and an engine only when it finished in the scan; version 3
+ * (1.0.111) keeps every project of a large tenant (compactly) and scan origins without their version numbers, so a
+ * tenant with thousands of scans and hundreds of tool versions no longer fills the record before Jenkins is reached.
  */
-export const PROOF_VERSION = 2;
+export const PROOF_VERSION = 3;
+
+/**
+ * A scan origin as kept: lower case, without version numbers or the part in brackets ("Jenkins-Plugin/2.0.13 (Linux)"
+ * is "jenkins-plugin", "python-requests/2.31.0" is "python-requests"). One key per tool, not per tool version.
+ */
+export const originKey = (v) =>
+  String(v ?? '')
+    .toLowerCase()
+    .replace(/\(.*$/, '')
+    .replace(/[\/\s_-]*v?\d+(?:\.\d+)*[\w.+-]*/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 60);
 
 const done = (s) => /completed|partial/i.test(String(s?.status ?? ''));
 const atOf = (s) => s.updatedAt ?? s.createdAt ?? null;
@@ -36,6 +52,7 @@ export function mergeProof(proof, scans, { tenant = '', at = new Date().toISOStr
   const note = (bucket, key, s) => {
     if (!key) return;
     const k = String(key).toLowerCase().slice(0, 120);
+    if (!k) return;
     const cur = bucket[k];
     const when = atOf(s);
     if (!cur) {
@@ -47,19 +64,37 @@ export function mergeProof(proof, scans, { tenant = '', at = new Date().toISOStr
     if (Date.parse(when) < Date.parse(cur.first)) Object.assign(cur, { first: when, firstScan: example(s) });
     if (Date.parse(when) > Date.parse(cur.last)) Object.assign(cur, { last: when, lastScan: example(s) });
   };
+  let projectCount = Object.keys(p.projects).length;
+  const mark = (bucket, key, s) => {
+    const k = String(key ?? '').toLowerCase().slice(0, 120);
+    if (!k) return;
+    const when = atOf(s);
+    const cur = bucket[k];
+    if (!cur) {
+      if (Object.keys(bucket).length < MAX_PROJECT_KEYS) bucket[k] = { f: when, l: when, n: 1, fs: s.id, ls: s.id };
+      return;
+    }
+    if (!seenIds.has(s.id)) cur.n += 1;
+    if (Date.parse(when) < Date.parse(cur.f)) Object.assign(cur, { f: when, fs: s.id });
+    if (Date.parse(when) > Date.parse(cur.l)) Object.assign(cur, { l: when, ls: s.id });
+  };
   for (const s of scans ?? []) {
     if (!s?.id || !done(s)) continue;
+    const origins = [...new Set([s.origin, s.originRaw, s.userAgent].map(originKey).filter(Boolean))];
     // An engine counts when it finished in the scan (its own status Completed); older reads only knew the list.
     const finished = s.done && Object.keys(s.done).length ? Object.keys(s.done) : s.engines ?? [];
     for (const e of finished) note(p.engines, e, s);
     // The same, per project: a POV's own projects (its plan's repositories, its muted ones left out) are judged alone.
+    // Kept compactly (first, last, count and the two scan ids), so a tenant with thousands of projects fits.
     const pid = s.projectId || s.projectName;
-    if (pid && (p.projects[pid] || Object.keys(p.projects).length < MAX_PROJECTS)) {
-      const pr = (p.projects[pid] ??= { name: s.projectName ?? '', engines: {}, scanTypes: {}, origins: {} });
-      for (const e of finished) note(pr.engines, e, s);
-      if (s.scanType && s.scanType !== 'none') note(pr.scanTypes, s.scanType, s);
-      for (const o of [s.origin, s.originRaw, s.userAgent]) note(pr.origins, o, s);
-      if (s.incremental) note((pr.modes ??= {}), 'incremental', s);
+    if (pid && !p.projects[pid] && projectCount >= MAX_PROJECTS) p.projectsCapped = true;
+    else if (pid) {
+      if (!p.projects[pid]) projectCount += 1;
+      const pr = (p.projects[pid] ??= { name: String(s.projectName ?? '').slice(0, 200), e: {}, t: {}, o: {} });
+      for (const e of finished) mark(pr.e, e, s);
+      if (s.scanType && s.scanType !== 'none') mark(pr.t, s.scanType, s);
+      for (const o of origins) mark(pr.o, o, s);
+      if (s.incremental) mark((pr.m ??= {}), 'incremental', s);
     }
     if (s.incremental) note(p.modes ??= {}, 'incremental', s);
     // SAST times, incremental and full, on each project (the last 20 of each), for the scan speed criterion.
@@ -74,7 +109,7 @@ export function mergeProof(proof, scans, { tenant = '', at = new Date().toISOStr
       if (Object.keys(p.speed).length > 200) delete p.speed[Object.keys(p.speed)[0]];
     }
     if (s.scanType && s.scanType !== 'none') note(p.scanTypes, s.scanType, s);
-    for (const o of [s.origin, s.originRaw, s.userAgent]) note(p.origins, o, s);
+    for (const o of origins) note(p.origins, o, s);
     if (!seenIds.has(s.id)) {
       seenIds.add(s.id);
       p.scans += 1;
@@ -94,16 +129,25 @@ export function proofScans(proof) {
 }
 
 /**
- * The record for some of the tenant's projects only (`ids`), in the same shape: what those projects proved. The
- * speed and scan totals stay the tenant's.
+ * The record for some of the tenant's projects only, in the same shape: what those projects proved. `scope` is a list
+ * of project ids (those the plan names), or { exclude: [...] } (every project but the muted ones). The speed and scan
+ * totals stay the tenant's. A record too large to keep every project, scoped by leaving some out, stays whole.
  */
-export function scopedProof(proof, ids) {
-  if (!proof?.projects || !ids?.length) return proof;
+export function scopedProof(proof, scope) {
+  if (!proof?.projects || !scope) return proof;
+  const exclude = Array.isArray(scope) ? null : new Set(scope.exclude ?? []);
+  if (exclude && (!exclude.size || proof.projectsCapped)) return proof;
+  const ids = exclude ? Object.keys(proof.projects).filter((id) => !exclude.has(id)) : scope;
+  if (!exclude && !ids.length) return proof;
   const out = { ...proof, engines: {}, scanTypes: {}, origins: {}, modes: {}, scans: 0, scoped: ids.length };
-  const fold = (into, from) => {
-    for (const [k, v] of Object.entries(from ?? {})) {
+  // A project's entry, compact (version 3) or whole (version 2, until the tenant is read again), as a whole one.
+  const whole = (v, id, name) =>
+    v.count !== undefined ? { ...v } : { first: v.f, last: v.l, count: v.n, firstScan: { id: v.fs, projectId: id, project: name, at: v.f }, lastScan: { id: v.ls, projectId: id, project: name, at: v.l } };
+  const fold = (into, from, id, name) => {
+    for (const [k, raw] of Object.entries(from ?? {})) {
+      const v = whole(raw, id, name);
       const cur = into[k];
-      if (!cur) into[k] = { ...v };
+      if (!cur) into[k] = v;
       else {
         cur.count += v.count;
         if (Date.parse(v.first) < Date.parse(cur.first)) Object.assign(cur, { first: v.first, firstScan: v.firstScan });
@@ -114,10 +158,10 @@ export function scopedProof(proof, ids) {
   for (const id of ids) {
     const pr = proof.projects[id];
     if (!pr) continue;
-    fold(out.engines, pr.engines);
-    fold(out.scanTypes, pr.scanTypes);
-    fold(out.origins, pr.origins);
-    fold(out.modes, pr.modes);
+    fold(out.engines, pr.e ?? pr.engines, id, pr.name);
+    fold(out.scanTypes, pr.t ?? pr.scanTypes, id, pr.name);
+    fold(out.origins, pr.o ?? pr.origins, id, pr.name);
+    fold(out.modes, pr.m ?? pr.modes, id, pr.name);
   }
   return out;
 }
