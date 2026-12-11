@@ -1,0 +1,78 @@
+/* ————————————————————————————————————————————————————————————————————————————————
+   Checkmarx — the look of the POV deck's front page: deep aubergine, bold white headings, orange for what matters
+   (subtitles, numbers, the bar before a section), violet for people, links and chips, Aptos. Always dark, as the
+   cover is. Flat surfaces: no glass, no glow.
+   ———————————————————————————————————————————————————————————————————————————————— */
+:root[data-look="checkmarx"],
+:root[data-look="checkmarx"][data-theme="dark"],
+:root[data-look="checkmarx"][data-theme="light"] {
+  --cx-bg: #170b2b; --cx-deep: #12081f; --cx-panel: #1f1235; --cx-panel-2: #271843; --cx-line: #3d2860;
+  --cx-orange: #f25928; --cx-violet: #7a45ff; --cx-violet-2: #9b78ff; --cx-lilac: #e6e0f2; --cx-mute: #b9b0cc; --cx-green: #3ccf8e; --cx-gold: #f5c518;
+  --bg: var(--cx-bg); --panel: var(--cx-panel); --panel-2: var(--cx-panel-2); --ink: #ffffff; --muted: var(--cx-mute); --line: var(--cx-line);
+  --accent: var(--cx-violet-2); --accent-ink: #ffffff;
+  --nav-bg: var(--cx-deep); --nav-ink: #ffffff; --nav-muted: #9c92b4; --nav-active: rgba(122, 69, 255, 0.16);
+  --ok: var(--cx-green); --warn: var(--cx-gold); --bad: #ff5c6c; --idle: #7d7396; --fresh: rgba(242, 89, 40, 0.10);
+  --sev-critical: #ff3d6e; --sev-high: var(--cx-orange); --sev-medium: var(--cx-gold); --sev-low: var(--cx-violet-2);
+  --fusion: var(--cx-gold); --last: #e05ad7;
+  --tc-0: var(--cx-violet-2); --tc-1: var(--cx-orange); --tc-2: var(--cx-green); --tc-3: var(--cx-gold); --tc-4: #e05ad7; --tc-5: #5aa9ff; --tc-6: var(--cx-lilac); --tc-7: #ff8a5c;
+  --font: 'Aptos', 'Segoe UI', 'Inter', system-ui, -apple-system, Roboto, sans-serif; --font-head: var(--font);
+  --radius: 10px; --shadow: none;
+  color-scheme: dark;
+}
+
+/* Headings bold and white, as the cover's title; the subtitle line in orange. */
+[data-look="checkmarx"] h1, [data-look="checkmarx"] h2 { font-weight: 700; letter-spacing: -0.01em; color: #fff; }
+[data-look="checkmarx"] .page-head .sub { color: var(--cx-orange); }
+[data-look="checkmarx"] a { color: var(--cx-violet-2); }
+
+/* Panels as the cover's "At a glance": a quiet border, the title in small orange capitals after an orange bar. */
+[data-look="checkmarx"] .panel { background: var(--cx-panel); border: 1px solid var(--cx-line); box-shadow: none; }
+[data-look="checkmarx"] .panel > .head { border-bottom-color: var(--cx-line); }
+[data-look="checkmarx"] .panel > .head h3 { display: flex; align-items: center; gap: 8px; color: var(--cx-orange); font-size: 12px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
+[data-look="checkmarx"] .panel > .head h3::before { content: ''; width: 3px; height: 14px; background: var(--cx-orange); border-radius: 1px; flex: none; }
+
+/* The main action in orange (the cover's one warm colour); the rest outlined in the violet of its chips. */
+[data-look="checkmarx"] .btn { border-color: var(--cx-line); background: transparent; color: #fff; }
+[data-look="checkmarx"] .btn:hover { border-color: var(--cx-violet); background: rgba(122, 69, 255, 0.12); }
+[data-look="checkmarx"] .btn.primary { background: var(--cx-orange); border-color: var(--cx-orange); color: #fff; }
+[data-look="checkmarx"] .btn.primary:hover { background: #ff6a3a; border-color: #ff6a3a; }
+[data-look="checkmarx"] .btn.ghost { border-color: transparent; }
+[data-look="checkmarx"] .badge-n { background: var(--cx-orange); color: #fff; }
+[data-look="checkmarx"] .seg button[aria-pressed="true"], [data-look="checkmarx"] .seg input:checked + span { background: rgba(122, 69, 255, 0.22); color: #fff; box-shadow: inset 0 0 0 1px var(--cx-violet); }
+[data-look="checkmarx"] .tag, [data-look="checkmarx"] .chip { background: transparent; color: var(--cx-violet-2); border: 1px solid var(--cx-violet); border-radius: 999px; }
+[data-look="checkmarx"] input, [data-look="checkmarx"] select, [data-look="checkmarx"] textarea { background: var(--cx-deep); color: #fff; border-color: var(--cx-line); }
+[data-look="checkmarx"] input:focus, [data-look="checkmarx"] select:focus, [data-look="checkmarx"] textarea:focus { border-color: var(--cx-violet); outline: none; box-shadow: 0 0 0 3px rgba(122, 69, 255, 0.25); }
+
+/* The menu: the cover's deeper shade, the open page marked in orange; "Checkmarx" signs it, as on every slide. */
+[data-look="checkmarx"] .nav { background: var(--cx-deep); border-right: 1px solid var(--cx-line); }
+[data-look="checkmarx"] .nav a[aria-current="page"] { background: var(--nav-active); box-shadow: inset 3px 0 0 var(--cx-orange); }
+[data-look="checkmarx"] .brand-name { font-weight: 700; letter-spacing: 0.02em; }
+[data-look="checkmarx"] .brand-tag { color: var(--cx-orange); }
+[data-look="checkmarx"] .nav-foot::after { content: 'Checkmarx'; display: block; margin-top: 12px; font-size: 11px; font-weight: 700; color: #fff; letter-spacing: 0.01em; }
+[data-look="checkmarx"] .topbar { background: var(--cx-bg); border-bottom: 1px solid var(--cx-line); }
+[data-look="checkmarx"] .tabbar { background: var(--cx-deep); border-top: 1px solid var(--cx-line); }
+
+/* ——— The sign-in page: the deck's front page ———
+   Its content and place stay; it is drawn as the cover: the aubergine page, the title bold and white, the line under
+   it in orange, a violet rule, and the Checkmarx wordmark at the bottom left. */
+.login.cx-cover { position: relative; background: #170b2b; color: #fff; color-scheme: dark;
+  --bg: #170b2b; --panel: #1f1235; --panel-2: #271843; --ink: #fff; --muted: #b9b0cc; --line: #3d2860; --accent: #9b78ff; --accent-ink: #fff;
+  font-family: 'Aptos', 'Segoe UI', 'Inter', system-ui, -apple-system, Roboto, sans-serif; }
+.login.cx-cover .panel { background: #1f1235; border: 1px solid #3d2860; border-radius: 10px; box-shadow: none; color: #fff; }
+.login.cx-cover h1 { color: #fff; font-weight: 700; font-size: 24px !important; letter-spacing: -0.01em; font-family: inherit; }
+.login.cx-cover .cx-line { margin: 0; color: #f25928; font-size: 15px; line-height: 1.4; }
+.login.cx-cover .muted { color: #b9b0cc; }
+.login.cx-cover a { color: #9b78ff; }
+.login.cx-cover label { color: #e6e0f2; }
+.login.cx-cover input { background: #12081f; color: #fff; border-color: #3d2860; }
+.login.cx-cover input:focus { border-color: #7a45ff; outline: none; box-shadow: 0 0 0 3px rgba(122, 69, 255, 0.25); }
+.login.cx-cover .btn { background: transparent; color: #fff; border-color: #3d2860; }
+.login.cx-cover .btn.primary { background: #f25928; border-color: #f25928; color: #fff; font-weight: 700; }
+.login.cx-cover .btn.primary:hover { background: #ff6a3a; }
+.login.cx-cover .brand-name, .login.cx-cover .brand { color: #fff; }
+.login.cx-cover .form-error { color: #ff8a8a; }
+.login.cx-cover::after { content: 'Checkmarx'; position: absolute; left: 24px; bottom: 18px; font-weight: 700; font-size: 12px; color: #fff; }
+.login.cx-cover .or { color: #b9b0cc; } .login.cx-cover .or::before, .login.cx-cover .or::after { background: #3d2860; }
+/* Menu entries in white, as the cover's text; links elsewhere stay violet. */
+[data-look="checkmarx"] .nav a, [data-look="checkmarx"] .tabbar a { color: var(--nav-ink); }
+[data-look="checkmarx"] .nav .nav-version, [data-look="checkmarx"] .nav .nav-links a { color: var(--nav-muted); }

@@ -4,7 +4,7 @@
     var p = JSON.parse(localStorage.getItem('cc.look') || '{}');
     var mode = p.mode || 'light';
     var dark = mode === 'dark' || (mode === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
-    var look = p.theme || 'orbit';
+    var look = p.theme || 'checkmarx';
     document.documentElement.dataset.look = look;
     if (['maison', 'calibre', 'joaillier', 'hypercar'].indexOf(look) >= 0) document.documentElement.dataset.lux = '';
     else delete document.documentElement.dataset.lux;

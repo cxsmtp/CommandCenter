@@ -2,6 +2,16 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.122 · 2026-12-11
+
+**The Checkmarx look, from the POV deck's front page**
+
+Sign-in page and the app drawn as the deck's cover: deep aubergine, bold white headings,
+orange for the line under a title, section bars and the main action, violet for links
+and chips, Aptos, the Checkmarx wordmark at the bottom left. Content and placement are
+unchanged. It is the built-in default look (where no default was chosen) and can be picked
+in Settings; anyone's own look stays as they chose it.
+
 ## 1.0.121 · 2026-12-11
 
 **Slide previews: how to turn them on, on the page**
