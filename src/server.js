@@ -2308,6 +2308,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
           autoProof: c.status === 'met' && c.statusSource === 'tenant' ? c.autoProof ?? null : null,
           statusSource: c.statusSource ?? '',
           confirmNote: c.confirmNote ?? '',
+          shownTo: c.status === 'met' ? c.shownTo ?? [] : [],
           scans: opp.tenant ? provingScans(rule, monitor.provingSnapshot(opp.id)) : [],
           timeline: history.filter((h) => h.what.includes(`"${c.title}"`)).map((h) => ({ at: h.at, what: h.what.replace(`"${c.title}": `, '').replace(` "${c.title}"`, ''), by: users.get(h.by)?.name ?? '' })),
         };

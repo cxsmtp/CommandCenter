@@ -454,9 +454,126 @@ function evidencePanel(c, ev, cap) {
     p?.where ? `<div><dt>Where to see it</dt><dd>Checkmarx One → ${esc(p.where)}${base ? ` · <a href="${esc(base)}" target="_blank" rel="noopener noreferrer">open the tenant ↗</a>` : ''}</dd></div>` : '',
     // Completed before proofs were kept: the line it was completed on, and today's evidence above it.
     c.status === 'met' && c.statusSource === 'tenant' && !kept && (c.autoEvidence ?? []).length ? `<div><dt>Completed on</dt><dd>${(c.autoEvidence ?? []).map(esc).join(' · ')}${ev?.level === 'detected' ? '' : ' <span class="muted">(today’s checks do not find it yet: its proof is attached when they do)</span>'}</dd></div>` : '',
+    c.status === 'met' && (c.shownTo ?? []).length ? `<div><dt>Shown to</dt><dd>${c.shownTo.map(esc).join(', ')}</dd></div>` : '',
     c.demo && c.status === 'met' ? `<div><dt>Demo</dt><dd>${esc(c.demo.date ?? '')}${c.demo.environment ? ` · ${esc(c.demo.environment)}` : ''}${c.demo.attendees ? ` · seen by ${esc(c.demo.attendees)}` : ''}</dd></div>` : '',
   ].filter(Boolean).join('');
   return `<section class="ev-panel ${tone[ev?.level] ?? ''}"><div class="ev-head ${head[0]}-t">${head[1]}</div>${rows ? `<dl class="ev-rows">${rows}</dl>` : !o.tenant ? '' : `<p class="small muted" style="margin:6px 0 0">${lookFor(cap)}</p>`}</section>`;
+}
+
+/**
+ * The people a feature could have been shown to: the POV's stakeholders and team, and the people the customer's
+ * Checkmarx One knows (its IAM, who scanned). Each with what tells them apart (title, company side, email).
+ */
+function knownPeople() {
+  const o = current.opportunity;
+  const out = new Map();
+  const add = (name, hint) => {
+    const n = String(name ?? '').trim();
+    if (n && !out.has(n.toLowerCase())) out.set(n.toLowerCase(), { name: n, hint });
+  };
+  for (const p of o.stakeholders ?? []) if (p.side !== 'internal') add(p.name, [p.title, 'stakeholder'].filter(Boolean).join(' · '));
+  for (const p of o.stakeholders ?? []) if (p.side === 'internal') add(p.name, [p.povRole || p.title, 'POV team'].filter(Boolean).join(' · '));
+  if (current.owner?.name) add(current.owner.name, 'Solution engineer · POV team');
+  for (const p of current.tenant?.people?.users ?? []) add(p.name || (p.email ? p.email.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (x) => x.toUpperCase()) : p.inIam ? p.username : ''), ['Checkmarx One', p.email].filter(Boolean).join(' · '));
+  return [...out.values()];
+}
+
+/**
+ * Completed by hand: how it was shown, and to whom. Names come from the POV's people and the tenant's, picked from a
+ * list that narrows as one types; a name not in it is added as typed (Enter or comma).
+ */
+function confirmShown(c) {
+  const people = knownPeople();
+  const picked = [...(c.shownTo ?? [])];
+  openDialog(
+    `<form class="dbody stack" id="shownForm"><h2>Completed: “${esc(c.title)}”</h2>
+      <p class="small muted" style="margin:0">The tenant did not prove it: say how it was shown and to whom. Both go in the reports, as confirmed by you.</p>
+      <label class="field">How was it shown?<textarea name="note" rows="2" required maxlength="300" placeholder="e.g. Jira ticket NW-123 created from a finding; walked through in the readout">${esc(c.confirmNote ?? '')}</textarea></label>
+      <div class="field">Shown to
+        <div class="name-pick" data-names>
+          <span class="name-chips"></span>
+          <input type="text" autocomplete="off" aria-label="Add a name" placeholder="Type a name: pick from the list, or add a new one" maxlength="120">
+          <ul class="name-suggest" role="listbox" hidden></ul>
+        </div>
+        <span class="small muted">${people.length ? `${people.length} people from this POV’s stakeholders and team${current.tenant?.people?.users?.length ? ' and the customer’s Checkmarx One' : ''}.` : 'Add the stakeholders on the Customer tab to pick them here.'}</span>
+      </div>
+      <div class="dialog-actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Mark completed</button></div></form>`,
+    {
+      onOpen(dl) {
+        const box = dl.querySelector('[data-names]');
+        const input = box.querySelector('input');
+        const list = box.querySelector('.name-suggest');
+        const chips = box.querySelector('.name-chips');
+        let active = 0;
+        const has = (n) => picked.some((x) => x.toLowerCase() === n.toLowerCase());
+        const drawChips = () => {
+          chips.innerHTML = picked.map((n, i) => `<span class="name-chip">${esc(n)}<button type="button" data-unpick="${i}" aria-label="Remove ${esc(n)}">×</button></span>`).join('');
+        };
+        const matches = () => {
+          const q = input.value.trim().toLowerCase();
+          return people.filter((p) => !has(p.name) && (!q || p.name.toLowerCase().includes(q) || p.hint.toLowerCase().includes(q))).slice(0, 8);
+        };
+        const drawList = () => {
+          const m = matches();
+          const q = input.value.trim();
+          const fresh = q && !people.some((p) => p.name.toLowerCase() === q.toLowerCase()) && !has(q);
+          const rows = [...m.map((p) => ({ name: p.name, hint: p.hint })), ...(fresh ? [{ name: q, hint: 'Add as a new name', fresh: true }] : [])];
+          active = Math.min(active, Math.max(rows.length - 1, 0));
+          list.innerHTML = rows.map((r, i) => `<li role="option" data-pick="${esc(r.name)}" aria-selected="${i === active}" class="${r.fresh ? 'fresh' : ''}"><b>${r.fresh ? `+ ${esc(r.name)}` : esc(r.name)}</b><small class="muted">${esc(r.hint)}</small></li>`).join('');
+          list.hidden = !rows.length || document.activeElement !== input;
+        };
+        const pick = (name) => {
+          const n = String(name ?? '').trim().slice(0, 120);
+          if (n && !has(n)) picked.push(n);
+          input.value = '';
+          active = 0;
+          drawChips();
+          drawList();
+          input.focus();
+        };
+        input.addEventListener('input', () => ((active = 0), drawList()));
+        input.addEventListener('focus', drawList);
+        input.addEventListener('blur', () => setTimeout(() => (list.hidden = true), 150));
+        input.addEventListener('keydown', (e) => {
+          const rows = [...list.querySelectorAll('[data-pick]')];
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            active = (active + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % Math.max(rows.length, 1);
+            drawList();
+          } else if (e.key === 'Enter' || e.key === ',') {
+            if (!input.value.trim() && e.key === 'Enter') return;
+            e.preventDefault();
+            pick(!list.hidden && rows[active] ? rows[active].dataset.pick : input.value);
+          } else if (e.key === 'Escape' && !list.hidden) {
+            e.preventDefault();
+            e.stopPropagation();
+            list.hidden = true;
+          } else if (e.key === 'Backspace' && !input.value && picked.length) {
+            picked.pop();
+            drawChips();
+          }
+        });
+        list.addEventListener('mousedown', (e) => {
+          const li = e.target.closest('[data-pick]');
+          if (li) (e.preventDefault(), pick(li.dataset.pick));
+        });
+        chips.addEventListener('click', (e) => {
+          const b = e.target.closest('[data-unpick]');
+          if (b) (picked.splice(Number(b.dataset.unpick), 1), drawChips(), input.focus());
+        });
+        drawChips();
+        dl.querySelector('[data-close]').addEventListener('click', () => closeDialog());
+        dl.querySelector('form').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          if (input.value.trim()) pick(input.value);
+          const note = e.target.note.value.trim();
+          if (!note) return toast('Say how it was shown: it goes in the reports.', { bad: true });
+          closeDialog();
+          await item('criteria', { ...c, status: 'met', confirmNote: note, shownTo: picked }, picked.length ? `Completed: shown to ${picked.length === 1 ? picked[0] : `${picked.length} people`}` : 'Completed');
+        });
+      },
+    },
+  );
 }
 
 // Pipelines and IDEs whose scans may not name them (a build running the CLI): a scan from the build can be linked.
@@ -559,16 +676,16 @@ function openCriterion(c) {
           if (notes !== (c.notes ?? '')) return done({ notes }, 'Saved');
           closeDialog();
         });
-        for (const b of dl.querySelectorAll('[data-set]')) b.addEventListener('click', () => done({ status: b.dataset.set, notes: dl.querySelector('#critNotes').value }, state.meta.criterionStatus[b.dataset.set]));
+        for (const b of dl.querySelectorAll('[data-set]'))
+          b.addEventListener('click', () => {
+            const notes = dl.querySelector('#critNotes').value;
+            // Completed by hand: say how it was shown and to whom (the tenant did not prove it).
+            if (b.dataset.set === 'met' && c.status !== 'met') return closeDialog(), setTimeout(() => confirmShown({ ...c, notes }), 60);
+            done({ status: b.dataset.set, notes }, state.meta.criterionStatus[b.dataset.set]);
+          });
         dl.querySelector('[data-demo]')?.addEventListener('click', () => (closeDialog(), setTimeout(() => recordDemo(c), 60)));
         // Confirmed by the SE, with how it was shown (a Jira ticket, a sign-in through SSO…): reports say so, never as tenant proof.
-        dl.querySelector('[data-confirm]')?.addEventListener('click', async () => {
-          closeDialog();
-          const note = await ask(`How was “${c.title}” shown?`, { input: '', placeholder: 'e.g. Jira ticket NW-123 created from a finding; reviewed with the AppSec team', ok: 'Confirm', title: 'Confirm it was shown', detail: 'It is marked completed and shown as confirmed by you, with this note, in the reports.' });
-          if (note === null) return;
-          if (!note.trim()) return toast('Say how it was shown: it goes in the reports.', { bad: true });
-          await item('criteria', { ...c, status: 'met', confirmNote: note.trim() }, 'Confirmed');
-        });
+        dl.querySelector('[data-confirm]')?.addEventListener('click', () => (closeDialog(), setTimeout(() => confirmShown(c), 60)));
         dl.querySelector('[data-link-scan]')?.addEventListener('click', () => (closeDialog(), setTimeout(() => linkScan(c), 60)));
         dl.querySelector('[data-del]')?.addEventListener('click', () => (closeDialog(), setTimeout(() => removeItem('criteria', c.id, 'this success criterion'), 60)));
         dl.querySelector('[data-adv]')?.addEventListener('click', () => (closeDialog(), setTimeout(() => editCriterion(c), 60)));

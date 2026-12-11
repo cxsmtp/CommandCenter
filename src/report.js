@@ -4,7 +4,7 @@
  * The layout is a starting point until the team's own report formats are supplied.
  */
 import { CATEGORIES } from './catalog.js';
-import { CRITERION_STATUS, SESSION_TYPES, STAGES, progressOf, statusText, demoText, povTeam, customerText } from './opportunities.js';
+import { CRITERION_STATUS, SESSION_TYPES, STAGES, progressOf, statusText, demoText, shownToText, povTeam, customerText } from './opportunities.js';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const day = (d) => (d ? new Date(d.length === 10 ? `${d}T12:00:00Z` : d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
@@ -55,7 +55,7 @@ ${[...groups]
   .map(([k, list]) => `<h3>${esc(k)}</h3><table><thead><tr><th style="width:42%">Criterion</th><th style="text-align:center">Status</th><th>Evidence and notes</th></tr></thead><tbody>${list
     .map((c) => {
       const ev = evidence[c.id];
-      return `<tr><td>${esc(c.title)}${c.priority === 'nice' ? ' <span class="muted">(nice to have)</span>' : ''}</td><td class="st" style="color:${COLOR[c.status]}">${esc(statusText(c))}${c.confirmedAt ? `<div class="ev">${day(c.confirmedAt)}</div>` : ''}</td><td>${demoText(c) ? `<div>${esc(demoText(c))}</div>` : ''}${c.status === 'met' && c.autoProof ? `<div>Proven in the tenant${c.autoProof.seenAt ? ` (${day(c.autoProof.seenAt)})` : ''}: ${esc(c.autoProof.sentence)}${c.autoProof.where ? ` <span class="muted">· ${esc(c.autoProof.where)}</span>` : ''}</div>` : c.status === 'met' && c.statusSource === 'manual' && !demoText(c) ? `<div class="muted">Confirmed by the SE${c.confirmNote ? `: ${esc(c.confirmNote)}` : ''} (not read from the tenant)</div>` : ''}${esc(c.notes)}${ev?.evidence?.length ? `<div class="ev">${ev.evidence.map(esc).join('<br>')}</div>` : ''}${c.evidenceLink ? `<div class="ev"><a href="${esc(c.evidenceLink)}">${esc(c.evidenceLink)}</a></div>` : ''}</td></tr>`;
+      return `<tr><td>${esc(c.title)}${c.priority === 'nice' ? ' <span class="muted">(nice to have)</span>' : ''}</td><td class="st" style="color:${COLOR[c.status]}">${esc(statusText(c))}${c.confirmedAt ? `<div class="ev">${day(c.confirmedAt)}</div>` : ''}</td><td>${demoText(c) ? `<div>${esc(demoText(c))}</div>` : ''}${c.status === 'met' && c.autoProof ? `<div>Proven in the tenant${c.autoProof.seenAt ? ` (${day(c.autoProof.seenAt)})` : ''}: ${esc(c.autoProof.sentence)}${c.autoProof.where ? ` <span class="muted">· ${esc(c.autoProof.where)}</span>` : ''}</div>` : c.status === 'met' && c.statusSource === 'manual' && !demoText(c) ? `<div class="muted">Confirmed by the SE${c.confirmNote ? `: ${esc(c.confirmNote)}` : ''} (not read from the tenant)${(c.shownTo ?? []).length ? `. ${esc(shownToText(c))}` : ''}</div>` : ''}${esc(c.notes)}${ev?.evidence?.length ? `<div class="ev">${ev.evidence.map(esc).join('<br>')}</div>` : ''}${c.evidenceLink ? `<div class="ev"><a href="${esc(c.evidenceLink)}">${esc(c.evidenceLink)}</a></div>` : ''}</td></tr>`;
     })
     .join('')}</tbody></table>`)
   .join('')}

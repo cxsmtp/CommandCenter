@@ -258,6 +258,28 @@ test('a custom criterion can name its own engine', async () => {
   assert.equal(r.body.evidence[c.id].level, 'detected');
 });
 
+test('completed by hand: who it was shown to is kept, and the report and results page say so', async () => {
+  const made = await call('se1', `/api/opportunities/${ids.alpha}/criteria`, { method: 'POST', body: { title: 'Shown in the demo', engines: 'sast' } });
+  const c = made.body.opportunity.criteria.find((x) => x.title === 'Shown in the demo');
+  const met = await call('se1', `/api/opportunities/${ids.alpha}/criteria`, { method: 'POST', body: { ...c, status: 'met', confirmNote: 'Walked through it on the call', shownTo: ['Priya Shah', 'Tom Lee', 'Priya Shah', ' ', 'x'.repeat(300)] } });
+  const saved = met.body.opportunity.criteria.find((x) => x.id === c.id);
+  assert.equal(saved.shownTo.length, 3, 'names are kept once, blanks dropped');
+  assert.deepEqual(saved.shownTo.slice(0, 2), ['Priya Shah', 'Tom Lee']);
+  assert.ok(saved.shownTo[2].length <= 120);
+  assert.ok((met.body.opportunity.history ?? []).some((h) => /Shown in the demo.*shown to Priya Shah, Tom Lee and/.test(h.what ?? h.text ?? '')), 'the POV history names who saw it');
+  const again = await call('se1', `/api/opportunities/${ids.alpha}/criteria`, { method: 'POST', body: { ...saved, shownTo: ['Priya Shah', 'Tom Lee'] } });
+  const kept = again.body.opportunity.criteria.find((x) => x.id === c.id);
+  assert.deepEqual(kept.shownTo, ['Priya Shah', 'Tom Lee']);
+  const report = await call('se1', `/api/opportunities/${ids.alpha}/report`, { raw: true });
+  assert.match(report.body, /Shown to Priya Shah and Tom Lee/);
+  const results = await call('se1', `/api/opportunities/${ids.alpha}/results`, { raw: true });
+  assert.match(results.body, /Shown to/);
+  assert.match(results.body, /Priya Shah/);
+  const back = await call('se1', `/api/opportunities/${ids.alpha}/criteria`, { method: 'POST', body: { ...kept, status: 'in_progress' } });
+  assert.deepEqual(back.body.opportunity.criteria.find((x) => x.id === c.id).shownTo, [], 'no longer completed: no one to have shown it to');
+  await call('se1', `/api/opportunities/${ids.alpha}/criteria/${c.id}`, { method: 'DELETE' });
+});
+
 test('the results page: the platform slide with only the selected engines, and each engine’s record', async () => {
   const r = await call('tl', `/api/opportunities/${ids.alpha}/results`, { raw: true });
   assert.equal(r.status, 200);

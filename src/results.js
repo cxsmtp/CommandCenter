@@ -49,7 +49,8 @@ function provenHow(c) {
   const p = c.autoProof;
   if (p) return `<h3>How it was proven</h3><p><b>Read from the customer’s Checkmarx One</b>${p.seenAt ? ` on ${day(p.seenAt)}` : ''}: ${esc(p.sentence)}</p><p class="m">${p.where ? `Where to see it: ${esc(p.where)}. ` : ''}${p.source ? `Read from ${esc(p.source)}.` : ''}${p.refs?.length ? ` ${p.refs.map((r) => `${esc(r.kind)} ${esc(String(r.id).slice(0, 8))}${r.project ? ` (${esc(r.project)})` : ''}`).join(', ')}.` : ''}</p>`;
   if (c.state === 'demo') return '';
-  return `<h3>How it was proven</h3><p>Confirmed by ${esc(c.confirmedBy || 'the Solution Engineer')}${c.confirmedAt ? ` on ${day(c.confirmedAt)}` : ''}${c.confirmNote ? `: ${esc(c.confirmNote)}` : ''}. Not read from the tenant.</p>`;
+  const to = (c.shownTo ?? []).filter(Boolean);
+  return `<h3>How it was proven</h3><p>Confirmed by ${esc(c.confirmedBy || 'the Solution Engineer')}${c.confirmedAt ? ` on ${day(c.confirmedAt)}` : ''}${c.confirmNote ? `: ${esc(c.confirmNote)}` : ''}. Not read from the tenant.</p>${to.length ? `<p><b>Shown to</b> ${to.map(esc).join(', ')}</p>` : ''}`;
 }
 
 export function resultsPage(data, { nonce = '' } = {}) {

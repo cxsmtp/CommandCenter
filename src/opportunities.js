@@ -50,6 +50,11 @@ export function keepProof(p, seenAt = new Date().toISOString()) {
   };
 }
 /** A criterion's status in words: one the SE demonstrated says so, never passing for the customer's own result. */
+/** "Shown to Priya Shah and Tom Lee", or '' when nobody is named. */
+export const shownToText = (c) => {
+  const n = (c?.shownTo ?? []).filter(Boolean);
+  return n.length ? `Shown to ${n.length > 1 ? `${n.slice(0, -1).join(', ')} and ${n.at(-1)}` : n[0]}` : '';
+};
 export const statusText = (c) => (c.status === 'met' && c.proofType === 'demo' ? 'Demonstrated by the SE' : CRITERION_STATUS[c.status] ?? '');
 /** The demonstration, in a line (when, where, seen by whom, the recording). */
 export const demoText = (c) => {
@@ -483,7 +488,8 @@ export class Opportunities {
 
 const KIND_LABEL = { stakeholders: 'stakeholder', sessions: 'session', notes: 'note', tasks: 'task', criteria: 'success criterion' };
 function describe(kind, next, existing) {
-  if (kind === 'criteria' && existing && existing.status !== next.status) return `"${next.title}": ${CRITERION_STATUS[existing.status]} → ${CRITERION_STATUS[next.status]}`;
+  if (kind === 'criteria' && existing && existing.status !== next.status) return `"${next.title}": ${CRITERION_STATUS[existing.status]} → ${CRITERION_STATUS[next.status]}${next.shownTo?.length ? `, ${shownToText(next).replace(/^Shown/, 'shown')}` : ''}`;
+  if (kind === 'criteria' && existing && String(existing.shownTo ?? []) !== String(next.shownTo ?? [])) return `"${next.title}": ${next.shownTo?.length ? shownToText(next) : 'no one named as shown to'}`;
   if (kind === 'tasks' && existing && !existing.done && next.done) return `Completed task "${next.title}"`;
   if (kind === 'notes') return existing ? 'Edited a note' : 'Added a note';
   const name = next.title || next.name || '';
@@ -532,6 +538,8 @@ export const CLEANERS = {
       autoProof: existing?.statusSource === 'tenant' && status === existing.status ? existing.autoProof ?? null : null,
       // Confirmed by the SE: how it was shown, when the tenant cannot prove it (a ticket created, an SSO sign-in…).
       confirmNote: status === 'met' ? text(c.confirmNote ?? existing?.confirmNote ?? '', 300) : '',
+      // Who it was shown to (the customer's people, picked or typed): kept while it stays completed.
+      shownTo: status === 'met' ? [...new Set((Array.isArray(c.shownTo) ? c.shownTo : existing?.shownTo ?? []).map((n) => text(n, 120)).filter(Boolean))].slice(0, 30) : [],
     };
   },
 };

@@ -2,6 +2,16 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.116 · 2026-12-11
+
+**Completed by hand: say who it was shown to**
+
+When a criterion is confirmed by hand, the dialog asks how it was shown and to whom.
+Shown to picks names from the POV's stakeholders and team and the people the
+customer's Checkmarx One knows, narrowing as you type; a new name is added as typed.
+The names show in the criterion's evidence panel, the POV history, the results page,
+the success criteria report and the decks.
+
 ## 1.0.115 · 2026-12-11
 
 **Every POV download named with the date and time it was made**
