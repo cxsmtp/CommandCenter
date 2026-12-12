@@ -546,6 +546,13 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     if (pov && !opp.criteria?.length) add('warn', 'No success criteria yet');
     const overdue = (opp.tasks ?? []).filter((t) => !t.done && t.due && Date.parse(`${t.due}T23:59:59Z`) < now).length;
     if (overdue) add('warn', `${overdue} overdue task${overdue > 1 ? 's' : ''}`);
+    // Evidence found that is not enough on its own (a condition, or a tenant with work from outside the POV).
+    const open = pov && opp.tenant ? (opp.criteria ?? []).filter((c) => ['not_started', 'in_progress'].includes(c.status)) : [];
+    if (open.length) {
+      const ev = evidenceOf(opp);
+      const held = open.filter((c) => ev[c.id]?.hold).length;
+      if (held) add('warn', `${held} criteri${held > 1 ? 'a' : 'on'} with evidence to check and confirm`);
+    }
     return out;
   }
 

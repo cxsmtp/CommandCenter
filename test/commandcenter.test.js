@@ -582,6 +582,8 @@ test('evidence that is not enough on its own waits for the SE: a condition, or a
   assert.notEqual(still.status, 'met', 'not marked done by itself');
   const n = await call('se1', '/api/notices');
   assert.ok(n.body.items.some((x) => x.kind === 'confirm' && /20 repositories/.test(x.text)), 'the owner is told to check it');
+  const row = (await call('se1', '/api/overview')).body.rows.find((x) => x.id === ids.alpha);
+  assert.ok(row.alerts.some((a) => /1 criterion with evidence to check and confirm/.test(a.what)), 'the Portfolio says so too');
   await call('se1', `/api/opportunities/${ids.alpha}/criteria/${cid}`, { method: 'DELETE' });
 
   // A tenant whose projects predate the POV, with no repositories in scope: nothing is marked done by itself.

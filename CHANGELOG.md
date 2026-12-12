@@ -2,6 +2,10 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.126 · 2026-12-12
+
+**Portfolio: POVs with evidence waiting for the SE to check and confirm say so**
+
 ## 1.0.125 · 2026-12-11
 
 **Success criteria: evidence that is not enough on its own waits for the SE; how each was decided**
