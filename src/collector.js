@@ -295,12 +295,20 @@ async function credits(client, projectNames) {
     byProject.push({ projectId: id, name: text(item?.name ?? item?.projectName, 300) || projectNames.get(id) || id, credits: used, ...own });
   }
   if (!info && !rows.length) return null;
+  // Credits used: what the tenant says it used (under one name or another), else what is gone from the total, and
+  // never less than what its projects used in the last 30 days. Some tenants answer "used" as 0 while credits went.
+  const total = n0(info?.total);
+  const available = n0(info?.available);
+  const used30d = byProject.reduce((n, r) => n + r.credits, 0);
+  const said = [info?.used, info?.consumed, info?.usedCredits, info?.creditsUsed].map(n0).find((v) => v !== null && v !== undefined) ?? null;
+  const gone = total !== null && available !== null ? Math.max(0, total - available) : null;
+  const usedKnown = [said, gone, rows.length ? used30d : null].filter((v) => v !== null && v !== undefined);
   return {
-    available: n0(info?.available),
-    total: n0(info?.total),
-    used: n0(info?.used),
+    available,
+    total,
+    used: usedKnown.length ? Math.max(...usedKnown) : null,
     state: text(info?.enforcement?.state, 30),
-    used30d: byProject.reduce((n, r) => n + r.credits, 0),
+    used30d,
     actions,
     byProject: byProject.sort((a, b) => b.credits - a.credits).slice(0, 100),
     consumptionKnown: rows.length > 0 || Boolean(info),

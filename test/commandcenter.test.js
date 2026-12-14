@@ -1472,3 +1472,20 @@ test('the tenant tab shows 30 days by default, and 60, 90 or the whole history o
   assert.equal((await call('se1', `/api/opportunities/${ids.alpha}`)).body.tenant.scans.length, recent, 'the regular read still holds the week');
   alpha.scans = alpha.scans.filter((s) => !s.id.startsWith('alpha-old-'));
 });
+
+test('credits used: what is gone from the total when the tenant answers "used" as 0', async () => {
+  const t = seedTenant('credits0', { projects: 2, scans: 3, seed: 4 });
+  t.credits = { info: { total: 500, used: 0, available: 460, enforcement: { state: 'enabled' } }, items: [{ projectId: t.projects[0].id, name: t.projects[0].name, creditsUsed: 12.5, actionsPerformed: { actions: [{ actionType: 'AI Triage', transactionCount: 3 }] } }] };
+  const m = await startMock({ tenants: { credits0: t } });
+  try {
+    const snap = await collect(deriveConnection(apiKeyFor(m.origin, 'credits0')));
+    assert.equal(snap.credits.used, 40, 'the 40 gone from the 500');
+    assert.equal(snap.credits.used30d, 12.5);
+    assert.equal(summarize(snap).credits.used, 40, 'as the Portfolio shows it');
+    // No balance either: at least what the projects used.
+    t.credits.info = { total: 500, used: 0 };
+    assert.equal((await collect(deriveConnection(apiKeyFor(m.origin, 'credits0')))).credits.used, 12.5);
+  } finally {
+    m.server.close();
+  }
+});

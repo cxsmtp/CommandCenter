@@ -2,6 +2,10 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.136 · 2026-12-14
+
+**Credits used: from what is gone from the total and the projects' use, when the tenant answers "used" as 0**
+
 ## 1.0.135 · 2026-12-14
 
 **Decks: the small Checkmarx logo on the DevSecOps slide too, and 30% smaller**
