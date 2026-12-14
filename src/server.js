@@ -2172,9 +2172,11 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
           if ((opp.screenshots ?? []).length >= 30) throw fail(400, 'A POV keeps at most 30 screenshots.');
           const sid = randomUUID();
           db.vault.writeFile(shotPath(opp.id, sid), buf, { keepPrevious: false });
-          const caption = text(url.searchParams.get('caption'), 120) || text(decodeURIComponent(req.headers['x-file-name'] ?? ''), 120).replace(/\.(png|jpe?g)$/i, '') || 'Screenshot';
+          // A screenshot for a success criterion: its evidence, on that criterion's slide in the final presentation.
+          const crit = (opp.criteria ?? []).find((c) => c.id === url.searchParams.get('criterion')) ?? null;
+          const caption = text(url.searchParams.get('caption'), 120) || crit?.title.slice(0, 120) || text(decodeURIComponent(req.headers['x-file-name'] ?? ''), 120).replace(/\.(png|jpe?g)$/i, '') || 'Screenshot';
           opps.mutate(user, id, s, (o) => {
-            (o.screenshots ??= []).push({ id: sid, caption, ...info, at: new Date().toISOString(), by: user.id });
+            (o.screenshots ??= []).push({ id: sid, caption, ...info, ...(crit ? { criterionId: crit.id } : {}), at: new Date().toISOString(), by: user.id });
             (o.history ??= []).push({ at: new Date().toISOString(), by: user.id, what: `Added the screenshot "${caption}"` });
           });
           return done();
@@ -2185,6 +2187,10 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
             const list = o.screenshots ?? [];
             const i = list.findIndex((x) => x.id === shot.id);
             if (b.caption !== undefined) list[i].caption = text(b.caption, 120) || list[i].caption;
+            if (b.criterionId !== undefined) {
+              if (!b.criterionId) delete list[i].criterionId;
+              else if ((o.criteria ?? []).some((c) => c.id === b.criterionId)) list[i].criterionId = b.criterionId;
+            }
             // Moved up or down: the order of the slides.
             const to = Number(b.move) ? Math.max(0, Math.min(list.length - 1, i + Math.sign(Number(b.move)))) : i;
             if (to !== i) list.splice(to, 0, ...list.splice(i, 1));
@@ -2330,6 +2336,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       }
       if (sub === 'deck' && m === 'GET') {
         const opp = viewOpp(user, id);
+        if (opp.stage !== 'completed') throw fail(409, 'The final presentation is made once the POV is marked completed: every success criterion with its evidence, or why it was not completed.');
         return file(res, `${opp.customer} - POV results ${stampOf(new Date(), url.searchParams.get('tz'))}.pptx`, 'application/vnd.openxmlformats-officedocument.presentationml.presentation', await deckOf(opp, url.searchParams.get('style')), { 'Cache-Control': 'no-store' });
       }
       // The POV work-in-progress deck, in the team's template when there is one.
@@ -2375,6 +2382,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
           const tpl = fs.existsSync(WIP_TEMPLATE) ? db.vault.readFile(WIP_TEMPLATE) : null;
           files.push({ name: `${opp.customer} - POV WIP ${stamp}.pptx`, type: PPTX, data: await wipDeck(placed(opp), { story: resultsData(opp), owner: users.get(opp.ownerId), catalog, screenshots: shotsOf(opp), logos: logosOf(opp), template: tpl }) });
         }
+        if (want.has('deck') && opp.stage !== 'completed') throw fail(409, 'The final presentation is published once the POV is marked completed.');
         if (want.has('deck')) files.push({ name: `${opp.customer} - POV results ${stamp}.pptx`, type: PPTX, data: await deckOf(opp) });
         if (want.has('results')) files.push({ name: `${opp.customer} - POV results ${stamp}.html`, type: 'text/html', data: Buffer.from(resultsPage(resultsData(opp))) });
         if (want.has('rw')) files.push({ name: `${opp.customer} - POV guide ${stamp}.html`, type: 'text/html', data: Buffer.from(rwReport(placed(opp), resultsData(opp), { owner: users.get(opp.ownerId), catalog, texts: deckFor(opp).tpl?.texts ?? {} })) });
@@ -2463,6 +2471,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         const b = await readBody(req);
         const msg = cleanMessage(b);
         let messageId;
+        if (b.attachDeck && opp.stage !== 'completed') throw fail(409, 'The final presentation is attached once the POV is marked completed.');
         const attachments = b.attachDeck ? [{ filename: `${opp.customer} - POV results.pptx`, content: await deckOf(opp) }] : [];
         const own = sendsOwn(user);
         try {
@@ -2480,6 +2489,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         const opp = viewOpp(user, id);
         const b = await readBody(req);
         const msg = cleanMessage(b);
+        if (b.attachDeck && opp.stage !== 'completed') throw fail(409, 'The final presentation is attached once the POV is marked completed.');
         const attachments = b.attachDeck ? [{ filename: `${opp.customer} - POV results.pptx`, content: await deckOf(opp) }] : [];
         mailer.record({ oppId: id, by: user.id, status: 'downloaded', template: text(b.template, 20), ...msg, attachments: attachments.map((a) => a.filename) });
         return file(res, `${opp.customer} - ${msg.subject}.eml`.slice(0, 120), 'message/rfc822', await toEml(msg, user.email, attachments));
@@ -2561,6 +2571,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
           statusSource: c.statusSource ?? '',
           confirmNote: c.confirmNote ?? '',
           shownTo: c.status === 'met' ? c.shownTo ?? [] : [],
+          notMet: c.status === 'not_met' ? c.notMet ?? null : null,
           scans: opp.tenant ? provingScans(rule, monitor.provingSnapshot(opp.id)) : [],
           timeline: history.filter((h) => h.what.includes(`"${c.title}"`)).map((h) => ({ at: h.at, what: h.what.replace(`"${c.title}": `, '').replace(` "${c.title}"`, ''), by: users.get(h.by)?.name ?? '' })),
         };
@@ -2952,7 +2963,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     return (opp.screenshots ?? [])
       .map((x) => {
         try {
-          return { caption: x.caption, w: x.w, h: x.h, data: `${x.type};base64,${db.vault.readFile(shotPath(opp.id, x.id)).toString('base64')}` };
+          return { caption: x.caption, w: x.w, h: x.h, criterionId: x.criterionId ?? '', data: `${x.type};base64,${db.vault.readFile(shotPath(opp.id, x.id)).toString('base64')}` };
         } catch {
           return null;
         }

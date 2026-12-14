@@ -2,6 +2,10 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.131 · 2026-12-14
+
+**Completing a POV: every open criterion gets its evidence or says why it was not completed; the final presentation shows what was achieved (the SE's screenshots, else drawn from the tenant) and what was not**
+
 ## 1.0.130 · 2026-12-14
 
 **Portfolio: FTR status and FTR credit projections; the Salesforce opportunity link checked as the FTR command center checks it**

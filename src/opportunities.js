@@ -591,9 +591,20 @@ export const CLEANERS = {
       confirmNote: status === 'met' ? text(c.confirmNote ?? existing?.confirmNote ?? '', 300) : '',
       // Who it was shown to (the customer's people, picked or typed): kept while it stays completed.
       shownTo: status === 'met' ? [...new Set((Array.isArray(c.shownTo) ? c.shownTo : existing?.shownTo ?? []).map((n) => text(n, 120)).filter(Boolean))].slice(0, 30) : [],
+      // Not completed: why, what was shown instead, the alternative or the feedback for the product teams, and the
+      // Salesforce support case. In the final presentation's appendix.
+      notMet: status === 'not_met' ? cleanNotMet(c.notMet ?? existing?.notMet) : null,
     };
   },
 };
+
+function cleanNotMet(n) {
+  if (!n || typeof n !== 'object') return null;
+  const out = { reason: text(n.reason, 1000), shown: text(n.shown, 1000), alternative: text(n.alternative, 1000), caseUrl: httpUrl(n.caseUrl) };
+  return Object.values(out).some(Boolean) ? out : null;
+}
+/** Criteria still open: neither completed, nor not met, nor not applicable. A POV is completed once there are none. */
+export const openCriteria = (opp) => (opp.criteria ?? []).filter((c) => ['not_started', 'in_progress'].includes(c.status));
 
 /** A demo session recorded against a criterion: when, where, who saw it, a recording link, an uploaded video. */
 function cleanDemo(d, before) {
@@ -625,7 +636,12 @@ function applyFields(opp, b) {
   };
   if ('name' in b) set('name', text(b.name, 160));
   if ('customer' in b) set('customer', text(b.customer, 160));
-  if ('stage' in b && STAGES[b.stage]) set('stage', b.stage);
+  if ('stage' in b && STAGES[b.stage]) {
+    // Completed once every criterion has its evidence, or says why it was not completed.
+    const open = b.stage === 'completed' && opp.stage !== 'completed' ? openCriteria(opp) : [];
+    if (open.length) throw fail(409, `${open.length} success criteri${open.length === 1 ? 'on is' : 'a are'} still open (${open.slice(0, 3).map((c) => `“${c.title}”`).join(', ')}${open.length > 3 ? '…' : ''}): give each its evidence, or say why it was not completed, then mark the POV completed.`);
+    set('stage', b.stage);
+  }
   // A new or changed link is checked as the FTR command center checks it; one saved before stays as it is.
   if ('salesforceUrl' in b && String(b.salesforceUrl ?? '').trim() !== (opp.salesforceUrl ?? '')) set('salesforceUrl', checkOpportunityUrl(b.salesforceUrl));
   if ('sharepointUrl' in b) set('sharepointUrl', httpUrl(b.sharepointUrl));

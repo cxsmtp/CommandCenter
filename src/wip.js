@@ -1094,11 +1094,16 @@ export async function wipDeck(opp, { story, owner, catalog, template = null, mod
   };
 
   // ——— POV screenshots: a divider, then each picture the SE added, titled and fitted below its title ———
+  // Screenshots taken for a criterion go on that criterion's slides ("What was achieved") when the deck has them.
+  const achievedOn = () => [...(layout?.[results ? 'results' : 'wip'] ?? DEFAULT_LAYOUT[results ? 'results' : 'wip']).main, ...(layout?.[results ? 'results' : 'wip'] ?? DEFAULT_LAYOUT[results ? 'results' : 'wip']).appendix].includes('achieved');
+  const shotImage = (shot) => /^(?:data:)?image\/(png|jpe?g);base64,(.+)$/.exec(shot.data ?? '');
   const sScreenshots = () => {
-    if (!screenshots.length) return;
+    const done = new Set((story?.criteria ?? []).filter((x) => ['done', 'demo'].includes(x.state)).map((x) => x.id));
+    const own = screenshots.filter((x) => !(x.criterionId && done.has(x.criterionId) && results && achievedOn()));
+    if (!own.length) return;
     const d = add(tinfo?.shotsSection ? { kind: 'section', reuse: 'shotsSection' } : 'section');
     d.addText('POV Screenshots', { x: 0.8, y: 3.1, w: 11, h: 1, fontFace: FONT, fontSize: 44, bold: true, color: WHITE, margin: 0 });
-    for (const shot of screenshots) {
+    for (const shot of own) {
       const m = /^(?:data:)?image\/(png|jpe?g);base64,(.+)$/.exec(shot.data ?? '');
       const s = add(tinfo?.shot && m ? { kind: 'content', reuse: 'shot', fill: { caption: shot.caption, width: shot.w, height: shot.h }, image: { ext: m[1] === 'png' ? 'png' : 'jpeg', data: Buffer.from(m[2], 'base64') } } : 'content');
       s.addText([{ text: 'Checkmarx ONE – ', options: { color: WHITE } }, { text: shot.caption, options: { color: ORANGE } }], { x: L, y: 0.3, w: W, h: 0.6, fontFace: FONT, fontSize: 24, bold: true, margin: 0, fit: 'shrink' });
@@ -1109,6 +1114,99 @@ export async function wipDeck(opp, { story, owner, catalog, template = null, mod
       const h = w / ratio;
       s.addShape(pptx.ShapeType.rect, { x: box.x + (box.w - w) / 2 - 0.03, y: box.y + (box.h - h) / 2 - 0.03, w: w + 0.06, h: h + 0.06, fill: { color: LINE }, line: { color: LINE, width: 0 } });
       s.addImage({ data: shot.data, x: box.x + (box.w - w) / 2, y: box.y + (box.h - h) / 2, w, h });
+    }
+  };
+
+  // What was achieved in Checkmarx One: each completed criterion with the SE's screenshots (up to four a slide), or,
+  // with none, a view drawn from the tenant's own data and labelled so (never called a screenshot).
+  const sAchieved = () => {
+    const done = (story?.criteria ?? []).filter((x) => ['done', 'demo'].includes(x.state));
+    if (!done.length) return;
+    const d = add(tinfo?.shotsSection ? { kind: 'section', reuse: 'shotsSection' } : 'section');
+    d.addText(texts?.titles?.achieved || 'What was achieved in Checkmarx One', { x: 0.8, y: 3.1, w: 11.5, h: 1, fontFace: FONT, fontSize: 40, bold: true, color: WHITE, margin: 0 });
+    d.addText(`${done.length} success criteri${done.length === 1 ? 'on' : 'a'} completed`, { x: 0.8, y: 4.1, w: 11, h: 0.5, fontFace: FONT, fontSize: 18, color: ORANGE, margin: 0 });
+    const title = (sl, x, part) => {
+      sl.addText([{ text: 'Checkmarx ONE – ', options: { color: WHITE } }, { text: x.title, options: { color: ORANGE } }, ...(part ? [{ text: `  ${part}`, options: { color: MUTED, fontSize: 14 } }] : [])], { x: L, y: 0.3, w: W, h: 0.6, fontFace: FONT, fontSize: 22, bold: true, margin: 0, fit: 'shrink' });
+    };
+    for (const x of done) {
+      const shots = screenshots.filter((sh) => sh.criterionId === x.id && shotImage(sh));
+      if (shots.length) {
+        for (let i = 0; i < shots.length; i += 4) {
+          const group = shots.slice(i, i + 4);
+          const sl = add('content');
+          title(sl, x, shots.length > 4 ? `${i / 4 + 1} of ${Math.ceil(shots.length / 4)}` : '');
+          // One fills the space; two side by side; three or four in a grid. Never stretched.
+          const cols = group.length === 1 ? 1 : 2;
+          const rows = group.length <= 2 ? 1 : 2;
+          const gap = 0.2;
+          const cw = (W - gap * (cols - 1)) / cols;
+          const ch = (5.75 - gap * (rows - 1)) / rows - (group.length > 1 ? 0.3 : 0);
+          group.forEach((sh, k) => {
+            const cx = L + (k % cols) * (cw + gap);
+            const cy = 1.15 + Math.floor(k / cols) * (ch + gap + (group.length > 1 ? 0.3 : 0));
+            const ratio = (sh.w || 16) / (sh.h || 9);
+            const w = Math.min(cw, ch * ratio);
+            const h = w / ratio;
+            const px = cx + (cw - w) / 2;
+            const py = cy + (ch - h) / 2;
+            sl.addShape(pptx.ShapeType.rect, { x: px - 0.03, y: py - 0.03, w: w + 0.06, h: h + 0.06, fill: { color: LINE }, line: { color: LINE, width: 0 } });
+            sl.addImage({ data: sh.data, x: px, y: py, w, h });
+            if (group.length > 1 && sh.caption && sh.caption !== x.title) sl.addText(sh.caption, { x: cx, y: cy + ch + 0.02, w: cw, h: 0.26, fontFace: FONT, fontSize: 10, color: MUTED, align: 'center', margin: 0, fit: 'shrink' });
+          });
+        }
+        continue;
+      }
+      // Drawn from the tenant: what proved it, the scans behind it, who confirmed it and who saw it.
+      const sl = add('content');
+      title(sl, x, '');
+      pill(sl, 'Drawn from Checkmarx One data', L, 1.0, 2.9, VIOLET);
+      const proof = [
+        ...(x.autoProof?.sentence ? [x.autoProof.sentence] : []),
+        ...(x.evidence?.level === 'detected' ? x.evidence.evidence ?? [] : []),
+        ...(x.demo ? [`Demonstrated by ${x.demo.by || 'the SE'}${x.demo.at ? ` on ${longDay(String(x.demo.at).slice(0, 10))}` : ''}`] : []),
+        ...(x.confirmNote ? [x.confirmNote] : []),
+      ];
+      card(sl, L, 1.5, 5.9, 5.1);
+      label(sl, 'What shows it', L + 0.25, 1.68, 5.4);
+      sl.addText(proof.length ? bullets([...new Set(proof)].slice(0, 6)) : [{ text: x.state === 'demo' ? 'Demonstrated by the SE.' : 'Confirmed by the SE.', options: { color: MUTED } }], { x: L + 0.25, y: 2.1, w: 5.4, h: 3.2, fontFace: FONT, fontSize: 12, color: WHITE, margin: 0, valign: 'top', fit: 'shrink' });
+      const by = [x.confirmedBy && `Confirmed by ${x.confirmedBy}`, x.confirmedAt && `on ${longDay(String(x.confirmedAt).slice(0, 10))}`].filter(Boolean).join(' ');
+      const saw = x.shownTo?.length ? `Shown to ${x.shownTo.join(', ')}` : '';
+      if (by || saw) sl.addText([by, saw].filter(Boolean).join(' · '), { x: L + 0.25, y: 5.55, w: 5.4, h: 0.85, fontFace: FONT, fontSize: 11, color: MUTED, margin: 0, valign: 'bottom', fit: 'shrink' });
+      const scans = (x.scans ?? []).slice(0, 6);
+      card(sl, L + 6.1, 1.5, W - 6.1, 5.1);
+      label(sl, 'Scans in the tenant', L + 6.35, 1.68, W - 6.6);
+      if (scans.length) {
+        const H = (t) => ({ text: t, options: { bold: true, color: WHITE, fill: { color: ORANGE }, fontSize: 9.5 } });
+        const rows = scans.map((sc, k) => {
+          const f = { fill: { color: k % 2 ? '1A0F2E' : PANEL }, color: 'E6E0F2', fontSize: 9.5 };
+          return [{ text: `${sc.project ?? ''}${sc.branch ? ` (${sc.branch})` : ''}`, options: f }, { text: (sc.why ?? []).join(', ') || (sc.engines ?? []).join(', '), options: f }, { text: longDay(String(sc.at ?? '').slice(0, 10)), options: f }];
+        });
+        sl.addTable([[H('Project'), H('What it shows'), H('When')], ...rows], { x: L + 6.35, y: 2.1, w: W - 6.6, colW: [2.4, 2.0, W - 6.6 - 4.4], fontFace: FONT, border: { type: 'solid', color: LINE, pt: 0.5 }, rowH: 0.45, valign: 'middle', autoPage: false, margin: [3, 6, 3, 6] });
+      } else sl.addText(x.state === 'demo' ? 'Shown in the SE’s own environment: no scan in the customer’s tenant.' : 'No scan in the tenant is tied to this criterion.', { x: L + 6.35, y: 2.1, w: W - 6.6, h: 0.6, fontFace: FONT, fontSize: 12, color: MUTED, margin: 0 });
+    }
+  };
+
+  // What was not completed (appendix): why, what was shown instead, the alternative or product feedback, the case.
+  const sNotDone = () => {
+    const list = (story?.criteria ?? []).filter((x) => ['missed', 'planned', 'progress'].includes(x.state));
+    if (!list.length) return;
+    const H = (t) => ({ text: t, options: { bold: true, color: WHITE, fill: { color: ORANGE }, fontSize: 10 } });
+    for (let i = 0; i < list.length; i += 5) {
+      const sl = add('table');
+      head(sl, 'What was not completed', `${list.length} success criteri${list.length === 1 ? 'on' : 'a'}${list.length > 5 ? ` · ${i / 5 + 1} of ${Math.ceil(list.length / 5)}` : ''}`, '');
+      const rows = list.slice(i, i + 5).map((x, k) => {
+        const f = { fill: { color: k % 2 ? '1A0F2E' : PANEL } };
+        const n = x.notMet ?? {};
+        const cell = (t, o = {}) => ({ text: String(t || '—').slice(0, 300), options: { color: t ? 'E6E0F2' : MUTED, fontSize: 9, ...f, ...o } });
+        return [
+          { text: x.title, options: { bold: true, color: WHITE, fontSize: 10, ...f } },
+          cell(n.reason || (x.state === 'missed' ? '' : 'Still open when the POV ended')),
+          cell(n.shown),
+          cell(n.alternative),
+          n.caseUrl ? { text: 'Support case', options: { color: ORANGE, fontSize: 9, hyperlink: { url: n.caseUrl }, ...f } } : cell(''),
+        ];
+      });
+      sl.addTable([[H('Criterion'), H('Why it was not completed'), H('What was shown'), H('Alternative, or feedback to product'), H('Case')], ...rows], { x: L, y: 1.5, w: W, colW: [2.5, 3.0, 2.6, 3.0, 1.23], fontFace: FONT, border: { type: 'solid', color: LINE, pt: 0.5 }, rowH: 0.95, valign: 'middle', autoPage: false, margin: [3, 6, 3, 6] });
     }
   };
 
@@ -1151,6 +1249,8 @@ export async function wipDeck(opp, { story, owner, catalog, template = null, mod
     goalsPlan: sGoalsPlan,
     impact: sImpact,
     screenshots: sScreenshots,
+    achieved: () => results && sAchieved(),
+    notDone: () => results && sNotDone(),
     tenantEvidence: sTenantEvidence,
     analyticsDetail: sAnalyticsDetail,
   };

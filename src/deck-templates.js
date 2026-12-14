@@ -43,6 +43,8 @@ export const SLIDES = {
   goals: 'Business goals at a glance (Version Kendra)',
   goalsPlan: 'Business goals and success criteria: numbered, with milestones and tracker references (Version Kendra)',
   notes: 'Meeting notes',
+  achieved: 'What was achieved in Checkmarx One (each completed criterion: the SE’s screenshots, up to 4 a slide, else drawn from the tenant)',
+  notDone: 'What was not completed (why, what was shown, the alternative or product feedback, the support case)',
   closingEnd: 'Closing (again, at the very end)',
 };
 
@@ -97,8 +99,27 @@ export function cleanAdds(a) {
 const MAIN = ['cover', 'overview', 'devsecops', 'components', 'plan', 'env', 'tests', 'closing'];
 export const DEFAULT_LAYOUT = {
   wip: { main: MAIN, appendix: ['age', 'apma', 'devsecopsFull', 'planFull', 'envFull', 'notes'] },
-  results: { main: [...MAIN.slice(0, -1), 'impact', 'closing'], appendix: ['age', 'challenges', 'glance', 'expansion', 'next', 'apma', 'tenant', 'analyticsDetail', 'tenantEvidence', 'devsecopsFull', 'planFull', 'envFull', 'testsFull', 'evidence', 'notes'] },
+  results: { main: [...MAIN.slice(0, -1), 'impact', 'achieved', 'closing'], appendix: ['age', 'challenges', 'glance', 'expansion', 'next', 'apma', 'tenant', 'analyticsDetail', 'tenantEvidence', 'devsecopsFull', 'planFull', 'envFull', 'testsFull', 'evidence', 'notDone', 'notes'] },
 };
+/**
+ * Slides added after a template's order was saved: in the results deck, where the default has them, unless the
+ * template's order was saved since they exist (its `known` keys), so one taken out stays out. Worked out when read;
+ * the saved order is not changed.
+ */
+const ADDED_LATER = { achieved: 'main', notDone: 'appendix' };
+export function withNewSlides(layout) {
+  if (!layout?.results) return layout;
+  const known = new Set(layout.known ?? []);
+  const r = { main: [...layout.results.main], appendix: [...layout.results.appendix] };
+  for (const [k, part] of Object.entries(ADDED_LATER)) {
+    if (known.has(k) || r.main.includes(k) || r.appendix.includes(k)) continue;
+    const list = r[part];
+    const before = part === 'main' ? list.indexOf('closing') : list.indexOf('notes');
+    if (before >= 0) list.splice(before, 0, k);
+    else list.push(k);
+  }
+  return { ...layout, results: r };
+}
 /** The default order before 1.0.99: a template still holding it, never rearranged by anyone, takes the new default. */
 const OLD_MAIN = ['cover', 'age', 'devsecops', 'components', 'plan', 'env', 'tests', 'closing'];
 const OLD_DEFAULT_LAYOUT = {
@@ -130,7 +151,9 @@ export function cleanLayout(l) {
     const appendix = keep(part?.appendix);
     return main.length ? { main, appendix } : fallback;
   };
-  return { wip: one(l?.wip, DEFAULT_LAYOUT.wip), results: one(l?.results, DEFAULT_LAYOUT.results) };
+  const out = { wip: one(l?.wip, DEFAULT_LAYOUT.wip), results: one(l?.results, DEFAULT_LAYOUT.results) };
+  if (Array.isArray(l?.known)) out.known = l.known.filter((k) => SLIDES[k]);
+  return out;
 }
 
 export class DeckTemplates {
@@ -148,7 +171,7 @@ export class DeckTemplates {
     // A team design given the template's own order for a day (TEAM_LAYOUT, 1.0.83-1.0.84) goes back to Kendra's
     // order: the template gives the design, Kendra the content. An order someone chose is kept as it is.
     const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
-    return this.#db.read('deckTemplates', []).map((t) => ((t.design && same(t.layout, TEAM_LAYOUT)) || same(t.layout, OLD_DEFAULT_LAYOUT) ? { ...t, layout: DEFAULT_LAYOUT } : t));
+    return this.#db.read('deckTemplates', []).map((t) => ((t.design && same(t.layout, TEAM_LAYOUT)) || same(t.layout, OLD_DEFAULT_LAYOUT) ? { ...t, layout: DEFAULT_LAYOUT } : { ...t, layout: withNewSlides(t.layout) }));
   }
 
   #save(list) {
@@ -207,7 +230,8 @@ export class DeckTemplates {
     return {
       ...prev,
       name,
-      layout: cleanLayout(body.layout ?? prev.layout),
+      // An order saved from the designer was chosen with every slide in view: later slides are added only to orders older than them.
+      layout: body.layout ? { ...cleanLayout(body.layout), known: Object.keys(SLIDES) } : cleanLayout(prev.layout),
       description: text(body.description ?? prev.description, 300),
       scope: (body.scope ?? prev.scope) === 'everyone' ? 'everyone' : 'team',
       texts: { support: lines(body.texts?.support ?? prev.texts?.support, 4), success: lines(body.texts?.success ?? prev.texts?.success, 4), quote: text(body.texts?.quote ?? prev.texts?.quote, 200), titles: cleanTitles(body.texts?.titles ?? prev.texts?.titles), adds: cleanAdds(body.texts?.adds ?? prev.texts?.adds) },
@@ -270,7 +294,9 @@ export class DeckTemplates {
   /** The template a POV's decks use: its own, else its SE's nearest manager's (or the SE's own), else the organisation's. */
   resolve(opp, { legacyStyle = null } = {}) {
     if (opp.deckTemplateId && this.get(opp.deckTemplateId)) return this.get(opp.deckTemplateId);
-    if (opp.reportStyle === 'classic') return this.get('builtin-classic');
+    // A completed POV's final presentation takes the templates set today (its team's, else the organisation's), not
+    // the older per-POV style.
+    if (opp.reportStyle === 'classic' && opp.stage !== 'completed') return this.get('builtin-classic');
     const d = this.#defaults();
     for (const uid of [opp.ownerId, ...this.#users.chain(opp.ownerId).map((u) => u.id ?? u)]) {
       const id = d.teams?.[uid];

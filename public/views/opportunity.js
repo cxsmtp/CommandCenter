@@ -57,11 +57,7 @@ export async function renderOpportunity(main, id, tab, { crumbs, drawer = null }
   main.querySelector('#stagePick')?.addEventListener('change', async (e) => {
     const to = e.target.value;
     e.target.value = o.stage; // until it is saved
-    if (to === 'completed') {
-      const result = await askResult();
-      if (!result) return;
-      return save({ stage: 'completed', povResult: result }, result === 'successful' ? 'POV marked successful' : 'POV completed');
-    }
+    if (to === 'completed') return completePov();
     let outcomeReason;
     if (['won', 'lost'].includes(to)) {
       outcomeReason = await ask(`Why was it ${to}?`, { input: '', placeholder: 'Optional: a line for the record', ok: 'Save' });
@@ -149,11 +145,7 @@ async function doFix(key, gap = null) {
     if (text?.trim()) item('notes', { text }, 'Note added');
     return;
   }
-  if (key === 'result') {
-    const result = await askResult();
-    if (result) save({ stage: 'completed', povResult: result }, result === 'successful' ? 'POV marked successful' : 'POV completed');
-    return;
-  }
+  if (key === 'result') return completePov();
   if (key.startsWith('go-')) location.hash = tabHref(key.slice(3));
 }
 async function oppMenu() {
@@ -341,6 +333,92 @@ function peopleSection(p) {
   const note = !p.iamRead ? 'This key cannot read the tenant’s IAM directory (it needs the IAM “view-users” role), so only the people who started scans are listed.' : !p.eventsKnown ? 'Sign-ins are not known: the tenant’s IAM does not keep login events, or the key may not read them (“view-events”). Activity comes from scans.' : 'From the tenant’s IAM (users and sign-ins) and the scans each person started.';
   return `<section class="panel" style="margin-bottom:16px"><div class="head"><h3>People in the tenant</h3><div class="row center small">${p.total !== null ? `<span class="badge">${p.total} users</span>` : ''}<span class="badge ok">${p.active} active</span><span class="badge warn">${p.quiet} this week</span><span class="badge bad">${p.inactive} inactive</span></div></div>
     <div class="body small muted" style="padding-bottom:0">${esc(note)}</div>${table('t-people', cols, p.users, { empty: 'Nobody yet.' })}</section>`;
+}
+
+/**
+ * Completing the POV: every success criterion still open first gets its evidence (how it was shown, a link, its
+ * screenshots) or says why it was not completed (what was shown, the alternative or product feedback, the support
+ * case). Then: was it successful? Then the final presentation can be made.
+ */
+async function completePov() {
+  const open = (current.opportunity.criteria ?? []).filter((c) => ['not_started', 'in_progress'].includes(c.status));
+  if (open.length && !(await closeOutDialog(open))) return;
+  const result = await askResult();
+  if (!result) return;
+  return save({ stage: 'completed', povResult: result }, result === 'successful' ? 'POV marked successful' : 'POV completed');
+}
+
+async function closeOutDialog(open) {
+  const cat = await getCatalog().catch(() => null);
+  const capOf = (c) => (cat?.catalog ?? []).find((x) => x.id === (c.capabilityId || c.capRef));
+  let ok = false;
+  const card = (c) => {
+    const cap = capOf(c);
+    const what = cap?.proof || c.test || '';
+    return `<fieldset class="panel co-item" data-cid="${esc(c.id)}" style="padding:12px;margin:0 0 12px">
+      <legend><b>${esc(c.title)}</b></legend>
+      <div class="seg st-seg"><label><input type="radio" name="w-${esc(c.id)}" value="met" checked><span>It was shown</span></label><label><input type="radio" name="w-${esc(c.id)}" value="not_met"><span>Not completed</span></label></div>
+      <div class="co-met stack" style="gap:6px;margin-top:8px">
+        ${what ? `<p class="small muted" style="margin:0"><b>What to capture in Checkmarx One:</b> ${esc(what)} Take the screenshot from the customer’s tenant.</p>` : ''}
+        <label class="field">How it was shown<textarea name="note" rows="2" placeholder="e.g. Shown in the Jira integration: tickets created from SAST findings">${esc(c.confirmNote ?? '')}</textarea></label>
+        <div class="row"><label class="field grow">Evidence link <span class="muted small">optional</span><input name="link" type="url" value="${esc(c.evidenceLink ?? '')}" placeholder="https://"></label>
+        <label class="field">Screenshots <span class="muted small">up to 4 a slide</span><input name="shots" type="file" accept="image/png,image/jpeg" multiple></label></div>
+      </div>
+      <div class="co-miss stack" style="gap:6px;margin-top:8px" hidden>
+        <label class="field">Why it was not completed<textarea name="reason" rows="2" placeholder="e.g. The customer’s Jira was not ready in time"></textarea></label>
+        <label class="field">What was shown instead <span class="muted small">optional</span><textarea name="shown" rows="2"></textarea></label>
+        <label class="field">An alternative, or feedback to the product teams <span class="muted small">optional</span><textarea name="alternative" rows="2"></textarea></label>
+        <label class="field">Salesforce support case <span class="muted small">optional</span><input name="caseUrl" type="url" placeholder="https://…salesforce.com/500…"></label>
+      </div></fieldset>`;
+  };
+  await openDialog(`<form id="coForm"><h2>Complete the POV</h2>
+    <p class="muted small">${open.length} success criteri${open.length === 1 ? 'on is' : 'a are'} still open. Give each its evidence, or say why it was not completed: the final presentation shows the evidence, and what was not completed goes in its appendix.</p>
+    ${open.map(card).join('')}
+    <p class="form-error" id="coFormErr" role="alert"></p>
+    <div class="dialog-actions"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn primary">Save and continue</button></div></form>`, {
+    wide: true,
+    onOpen(d) {
+      d.querySelector('[data-close]').addEventListener('click', () => closeDialog());
+      for (const fs of d.querySelectorAll('.co-item'))
+        for (const r of fs.querySelectorAll('input[type=radio]'))
+          r.addEventListener('change', () => {
+            const miss = fs.querySelector('input[type=radio]:checked').value === 'not_met';
+            fs.querySelector('.co-met').hidden = miss;
+            fs.querySelector('.co-miss').hidden = !miss;
+          });
+      d.querySelector('form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const err = d.querySelector('#coFormErr');
+        const items = [...d.querySelectorAll('.co-item')].map((fs) => {
+          const v = (n) => fs.querySelector(`[name="${n}"]`)?.value.trim() ?? '';
+          return { fs, id: fs.dataset.cid, title: fs.querySelector('legend').textContent, how: fs.querySelector('input[type=radio]:checked').value, note: v('note'), link: v('link'), files: [...(fs.querySelector('[name="shots"]')?.files ?? [])], reason: v('reason'), shown: v('shown'), alternative: v('alternative'), caseUrl: v('caseUrl') };
+        });
+        const missing = items.find((x) => (x.how === 'met' ? !x.note && !x.link && !x.files.length : !x.reason));
+        if (missing) {
+          err.textContent = missing.how === 'met' ? `“${missing.title}”: say how it was shown, or add a link or a screenshot.` : `“${missing.title}”: say why it was not completed.`;
+          missing.fs.scrollIntoView({ block: 'center' });
+          return;
+        }
+        err.textContent = '';
+        try {
+          for (const x of items) {
+            for (const f of x.files) {
+              const r = await fetch(`/api/opportunities/${oid()}/screenshots?criterion=${encodeURIComponent(x.id)}`, { method: 'POST', headers: { 'X-Requested-With': 'Kendra', 'Content-Type': f.type || 'application/octet-stream' }, body: f });
+              if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? `${f.name} could not be added`);
+            }
+            const body = x.how === 'met' ? { status: 'met', confirmNote: x.note || (x.files.length ? 'Shown in Checkmarx One (screenshots)' : 'Shown, with the evidence linked'), evidenceLink: x.link } : { status: 'not_met', notMet: { reason: x.reason, shown: x.shown, alternative: x.alternative, caseUrl: x.caseUrl } };
+            await api(`/opportunities/${oid()}/criteria/${x.id}`, { method: 'POST', body });
+          }
+          ok = true;
+          closeDialog('ok');
+        } catch (error) {
+          err.textContent = error.message;
+        }
+      });
+    },
+  });
+  if (ok) await rerender();
+  return ok;
 }
 
 async function askResult() {
@@ -917,7 +995,7 @@ function report(d) {
       `<button class="btn sm primary" data-act="wip">Download .pptx</button>${edit && o.sharepointUrl ? '<button class="btn sm" data-act="sp-publish">To SharePoint</button>' : ''}`,
       empty.length && edit ? `<span class="small warn-t">Still empty: ${empty.join(', ')}</span>` : ''),
     doc('Results page', 'At the end', 'The platform slide with this POV’s engines; each engine opens its proof. Prints to PDF.',
-      `${link(`/api/opportunities/${id}/results`, 'Open', 'btn sm primary')}<button class="btn sm" data-act="dl-results">HTML</button><button class="btn sm" data-act="deck">.pptx</button>`,
+      `${link(`/api/opportunities/${id}/results`, 'Open', 'btn sm primary')}<button class="btn sm" data-act="dl-results">HTML</button>${o.stage === 'completed' ? '<button class="btn sm" data-act="deck">.pptx</button>' : `<button class="btn sm" disabled title="The final presentation is made once the POV is marked completed">.pptx</button>${edit ? '<button class="btn sm" data-act="close-out">Complete the POV</button>' : ''}`}`,
       `<span class="small muted">${final ? `Final copy kept ${esc(day(final.at))}: ${link(`/api/opportunities/${id}/results?final=1`, 'open', 'link')} · <button type="button" class="link" data-act="dl-final">download</button>${edit ? ' · <button type="button" class="link" data-act="freeze">keep a new one</button>' : ''}` : `A final copy is kept when the POV is marked successful${edit ? ` · <button type="button" class="link" data-act="freeze">keep one now</button>` : ''}`}</span>`),
     doc('Success-criteria report', 'At the end', 'The answer first, then every criterion with its status and evidence.',
       `${link(`/api/opportunities/${id}/report`, 'Open')}<button class="btn sm" data-act="dl-report">HTML</button>${o.sharepointUrl ? link(esc(o.sharepointUrl), 'SharePoint ↗') : ''}`),
@@ -937,7 +1015,7 @@ function report(d) {
       <div class="rin"><div><b>Plan, toolchain &amp; environment</b><span class="small muted">${tools.length} tools · ${meetings.length} meetings${empty.length ? ` · <span class="warn-t">${empty.length} empty</span>` : ''}</span></div>${edit ? '<button class="btn sm" data-act="wip-plan">Edit</button>' : ''}</div>
       <div class="rin"><div><b>APMA assessment</b><span class="small ${a ? '' : 'muted'}">${apmaLine}</span></div><div class="row">${a?.file ? link(`/api/opportunities/${id}/apma`, 'Open') : ''}${edit ? `<button class="btn sm" data-act="apma-up">${a ? 'Replace' : 'Add PDF'}</button>${a ? '<button class="btn sm ghost danger" data-act="apma-del">Remove</button>' : ''}` : ''}</div><input type="file" id="apmaFile" accept="application/pdf,.pdf" hidden></div>
       <div class="rin"><div><b>Screenshots</b><span class="small muted">${shots.length ? `${shots.length} · one slide each, before the appendix` : 'Optional: Analytics, compliance, triage, integrations…'}</span></div>${edit ? '<button class="btn sm" data-act="shot-add">Add</button>' : ''}<input type="file" id="shotFile" accept="image/png,image/jpeg" multiple hidden></div>
-      ${shots.length ? `<details class="rshots"><summary class="small">Show and order the ${shots.length} screenshot${shots.length === 1 ? '' : 's'}</summary><ul class="shots">${shots.map((x, i) => `<li><img src="/api/opportunities/${id}/screenshots/${esc(x.id)}" alt="" loading="lazy"><span>Checkmarx ONE – <b>${esc(x.caption)}</b></span>${edit ? `<span class="row"><button class="btn sm ghost" data-shot-up="${esc(x.id)}" ${i ? '' : 'disabled'} aria-label="Move up">↑</button><button class="btn sm ghost" data-shot-down="${esc(x.id)}" ${i < shots.length - 1 ? '' : 'disabled'} aria-label="Move down">↓</button><button class="btn sm ghost" data-shot-name="${esc(x.id)}">Rename</button><button class="btn sm ghost danger" data-shot-del="${esc(x.id)}">Remove</button></span>` : ''}</li>`).join('')}</ul></details>` : ''}
+      ${shots.length ? `<details class="rshots"><summary class="small">Show and order the ${shots.length} screenshot${shots.length === 1 ? '' : 's'}</summary><ul class="shots">${shots.map((x, i) => `<li><img src="/api/opportunities/${id}/screenshots/${esc(x.id)}" alt="" loading="lazy"><span>Checkmarx ONE – <b>${esc(x.caption)}</b>${x.criterionId ? `<span class="small muted"> · evidence for “${esc((o.criteria ?? []).find((c) => c.id === x.criterionId)?.title ?? 'a removed criterion')}”</span>` : ''}</span>${edit ? `<span class="row"><button class="btn sm ghost" data-shot-up="${esc(x.id)}" ${i ? '' : 'disabled'} aria-label="Move up">↑</button><button class="btn sm ghost" data-shot-down="${esc(x.id)}" ${i < shots.length - 1 ? '' : 'disabled'} aria-label="Move down">↓</button><button class="btn sm ghost" data-shot-name="${esc(x.id)}">Rename</button><button class="btn sm ghost danger" data-shot-del="${esc(x.id)}">Remove</button></span>` : ''}</li>`).join('')}</ul></details>` : ''}
     </div></section></div>`;
 }
 
@@ -1312,7 +1390,8 @@ const WIRES = {
     on(main, '[data-shot-name]', (e) => {
       const id = e.target.closest('[data-shot-name]').dataset.shotName;
       const x = (current.opportunity.screenshots ?? []).find((y) => y.id === id);
-      dialogForm('shotForm', 'Name the screenshot', `<label class="field">Slide title: Checkmarx ONE – …<input name="caption" required value="${esc(x?.caption ?? '')}" placeholder="e.g. Analytics and Dashboard"></label>`, (b) => api(`/opportunities/${oid()}/screenshots/${id}`, { method: 'PUT', body: b }));
+      dialogForm('shotForm', 'Name the screenshot', `<label class="field">Slide title: Checkmarx ONE – …<input name="caption" required value="${esc(x?.caption ?? '')}" placeholder="e.g. Analytics and Dashboard"></label>
+        <label class="field">Evidence for <span class="muted small">on that criterion’s slide in the final presentation</span><select name="criterionId"><option value="">No criterion: with the POV screenshots</option>${(current.opportunity.criteria ?? []).filter((c) => c.status !== 'na').map((c) => `<option value="${esc(c.id)}" ${x?.criterionId === c.id ? 'selected' : ''}>${esc(c.title)}</option>`).join('')}</select></label>`, (b) => api(`/opportunities/${oid()}/screenshots/${id}`, { method: 'PUT', body: b }));
     });
     on(main, '[data-shot-del]', async (e) => {
       const id = e.target.closest('[data-shot-del]').dataset.shotDel;
@@ -1325,6 +1404,7 @@ const WIRES = {
       if (await attempt(() => api(`/opportunities/${oid()}/results/freeze`, { method: 'POST' }), 'Final results kept')) rerender();
     });
     on(main, '[data-act="deck"]', () => attempt(() => download(`/opportunities/${oid()}/deck`), 'Presentation downloaded'));
+    on(main, '[data-act="close-out"]', () => completePov());
     // The presentation template: the team's choice, or one picked for this POV.
     api('/deck-templates')
       .then((dt) => {

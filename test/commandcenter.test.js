@@ -19,6 +19,19 @@ async function call(who, p, { method = 'GET', body, raw = false } = {}) {
   if (set) jar.set(who, set.split(';')[0]);
   return { status: r.status, headers: r.headers, body: raw ? await r.text() : await r.json() };
 }
+/**
+ * The POV marked completed: refused while a criterion is open; each open one then says why it was not completed (the
+ * close-out), and the POV is completed.
+ */
+async function closeOut(who, oppId) {
+  const opp = (await call(who, `/api/opportunities/${oppId}`)).body.opportunity;
+  const open = (opp.criteria ?? []).filter((c) => ['not_started', 'in_progress'].includes(c.status));
+  if (open.length) assert.equal((await call(who, `/api/opportunities/${oppId}`, { method: 'PATCH', body: { stage: 'completed' } })).status, 409, 'not completed while a criterion is open');
+  for (const c of open) assert.equal((await call(who, `/api/opportunities/${oppId}/criteria/${c.id}`, { method: 'POST', body: { status: 'not_met', notMet: { reason: 'The customer’s Jira was not ready in time', shown: 'The Jira integration on our own tenant', alternative: 'Feedback to product: a Jira sandbox for POVs', caseUrl: 'https://checkmarx.my.salesforce.com/500AB0000000001' } } })).status, 200);
+  const r = await call(who, `/api/opportunities/${oppId}`, { method: 'PATCH', body: { stage: 'completed', povResult: 'successful' } });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  return open.length;
+}
 const until = async (fn, ms = 5000) => {
   const end = Date.now() + ms;
   for (;;) {
@@ -797,6 +810,9 @@ test('the SEAL library: business goals become the bank, the first call fills the
   assert.match(html, /Scan two pilot apps/);
   assert.match(html, /From proof to rollout/);
   assert.match(html, /Critical findings caught before release/);
+  const early = await fetch(`${base}/api/opportunities/${opp.id}/deck`, { headers: { Cookie: jar.get('se1') } });
+  assert.equal(early.status, 409, 'the final presentation waits for the POV to be completed');
+  await closeOut('se1', opp.id);
   const deck = await fetch(`${base}/api/opportunities/${opp.id}/deck`, { headers: { Cookie: jar.get('se1') } });
   assert.equal(deck.status, 200);
   assert.ok((await deck.arrayBuffer()).byteLength > 10000);
@@ -1003,6 +1019,7 @@ test('the POV WIP deck: toolchain, plan, meetings, the APMA report read from its
   for (const m of rels.matchAll(/Target="(slides\/[^"]+)"/g)) assert.ok(z.file(`ppt/${m[1]}`), `${m[1]} is in the file`);
   for (const n of Object.keys(z.files).filter((x) => /^ppt\/slides\/_rels\/.+\.rels$/.test(x))) for (const m of (await z.file(n).async('string')).matchAll(/Target="\.\.\/([^"]+)"/g)) assert.ok(z.file(`ppt/${m[1]}`), `${n} points at ${m[1]}, which exists`);
   // The results presentation in the team's style; Classic stays the default.
+  await closeOut('se1', opp.id);
   const team = await fetch(`${base}/api/opportunities/${opp.id}/deck?style=team`, { headers: { Cookie: jar.get('se1') } });
   assert.equal(team.status, 200);
   const teamText = (await slideTexts(Buffer.from(await team.arrayBuffer()))).join(' | ');
@@ -1149,8 +1166,9 @@ test('presentation templates: managers compose the slides, share one with custom
     const names = Object.keys(z.files).filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n)).sort((a, b) => Number(/(\d+)\.xml/.exec(a)[1]) - Number(/(\d+)\.xml/.exec(b)[1]));
     return Promise.all(names.map(async (n) => [...(await z.file(n).async('string')).matchAll(/<a:t>([^<]*)<\/a:t>/g)].map((m) => m[1]).join(' ')));
   };
+  await closeOut('se1', o.body.opportunity.id);
   const results = await slides('deck');
-  assert.equal(results.length, 5, 'cover, test plan, closing, the appendix divider, evidence');
+  assert.equal(results.length, 5, 'cover, test plan, closing, the appendix divider, evidence (an order saved without the newer slides keeps them out)');
   assert.match(results[1], /Test Plan Overview/);
   assert.match(results.at(-1), /Evidence/);
   const wip = await slides('wip');
