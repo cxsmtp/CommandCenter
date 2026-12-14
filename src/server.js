@@ -38,6 +38,7 @@ import { finalDeck } from './deck.js';
 import { wipDeck, checkTemplate, analyzeTemplate } from './wip.js';
 import { SharePoint } from './sharepoint.js';
 import { measurable } from './measurable.js';
+import { calendar, upcoming, invitees } from './ics.js';
 import { DeckTemplates, SLIDES, DEFAULT_LAYOUT, SLIDE_VARIANTS, DEFAULT_VARIANTS, cleanLayout, cleanVariants, cleanTitles, cleanAdds } from './deck-templates.js';
 import { proofOf, scanFits } from './evidence.js';
 import { scopedProof, PROOF_VERSION } from './proof.js';
@@ -2307,6 +2308,35 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         audit.record(user, 'sharepoint', `${opp.customer}: published ${r.files.length} document${r.files.length === 1 ? '' : 's'} to SharePoint (${r.folder})`, { oppId: id });
         notify({ id });
         return send(res, 200, r);
+      }
+      // The POV's meetings as calendar invites: one recurring invite for the whole series (accept once, every meeting is
+      // in the calendar) or one file per meeting; the SE opens it in Outlook or Google Calendar and sends it from there.
+      if (sub === 'calendar' && m === 'POST') {
+        const opp = viewOpp(user, id);
+        const b = await readBody(req);
+        const tz = String(url.searchParams.get('tz') || 'UTC').slice(0, 64);
+        const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(b.time ?? '') ? b.time : '10:00';
+        const minutes = [15, 30, 45, 60, 90, 120, 180].includes(Number(b.minutes)) ? Number(b.minutes) : 60;
+        const owner = users.get(opp.ownerId);
+        const one = b.sessionId ? (opp.sessions ?? []).filter((x) => x.id === b.sessionId) : null;
+        const list = one ?? upcoming(opp);
+        if (!list.length) throw fail(400, one ? 'That meeting is no longer there.' : 'No meetings are planned from today on. Add the dates under Sessions first.');
+        const stamp = stampOf(new Date(), tz);
+        const opts = { owner, tz, defaultTime: time, defaultMinutes: minutes };
+        const safe = (t) => String(t).replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80);
+        audit.record(user, 'opportunity', `Downloaded ${one ? 'a meeting invite' : b.series === false ? `${list.length} meeting invites` : `the meeting series invite (${list.length} meetings)`} (${opp.customer})`, { oppId: id });
+        if (one || b.series !== false) {
+          const cal = calendar(opp, list, { ...opts, series: !one });
+          return file(res, `${opp.customer} - Checkmarx POV ${one ? safe(list[0].title || list[0].date) : 'meetings'} ${stamp}.ics`, 'text/calendar; charset=utf-8; method=REQUEST', cal.text, { 'Cache-Control': 'no-store' });
+        }
+        const { default: JSZip } = await import('jszip');
+        const zip = new JSZip();
+        for (const s of list) zip.file(`${s.date} ${safe(s.title || 'Meeting')}.ics`, calendar(opp, [s], { ...opts, series: false }).text);
+        return file(res, `${opp.customer} - Checkmarx POV meetings ${stamp}.zip`, 'application/zip', await zip.generateAsync({ type: 'nodebuffer' }), { 'Cache-Control': 'no-store' });
+      }
+      if (sub === 'calendar' && m === 'GET') {
+        const opp = viewOpp(user, id);
+        return send(res, 200, { meetings: upcoming(opp).map((s) => ({ id: s.id, date: s.date, time: s.time || '', minutes: s.minutes || 60, title: s.title, type: s.type })), invitees: invitees(opp, users.get(opp.ownerId)), left: (opp.stakeholders ?? []).filter((p) => p.invite !== false && !p.email).map((p) => p.name) });
       }
       // The customer evidence pack: each criterion, how it was proven, who saw it, its timeline; screenshots at the end.
       if (sub === 'evidence-pack' && m === 'GET') {

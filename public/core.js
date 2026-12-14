@@ -374,6 +374,8 @@ export function formData(form) {
     if (el.type === 'checkbox') {
       if (el.dataset.list) (out[el.name] ??= []).push(...(el.checked ? [el.value] : []));
       else out[el.name] = el.checked;
+    } else if (el.type === 'radio') {
+      if (el.checked) out[el.name] = el.value;
     } else out[el.name] = el.value;
   }
   return out;

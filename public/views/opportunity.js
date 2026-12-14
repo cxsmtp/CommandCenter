@@ -830,14 +830,14 @@ function discoveryText(o) {
 // ——— Sessions ———
 function sessions(d) {
   const list = [...(d.opportunity.sessions ?? [])].sort((a, b) => b.date.localeCompare(a.date));
-  return `<div class="toolbar"><span class="muted small">Discovery calls, technical sessions, workshops, checkpoints and the readout.</span><span class="spacer"></span>${current.canEdit ? '<button class="btn primary" data-act="add-session">Session</button>' : ''}</div>
+  return `<div class="toolbar"><span class="muted small">Discovery calls, technical sessions, workshops, checkpoints and the readout.</span><span class="spacer"></span>${(d.opportunity.sessions ?? []).some((x) => x.status !== 'done' && x.date >= new Date().toISOString().slice(0, 10)) ? '<button class="btn" data-act="invites">Calendar invites</button>' : ''}${current.canEdit ? '<button class="btn primary" data-act="add-session">Session</button>' : ''}</div>
     <div class="list">${list.map((x) => `<div class="item"><div class="top"><div><b>${esc(x.title)}</b> <span class="badge">${esc(state.meta.sessionTypes[x.type] ?? x.type)}</span> ${(x.status || (x.date <= new Date().toISOString().slice(0, 10) ? 'done' : 'planned')) === 'done' ? '<span class="badge ok">Completed</span>' : '<span class="badge warn">Planned</span>'}</div><span class="small muted">${day(x.date)}</span></div>
       ${x.attendees ? `<div class="small muted">${esc(x.attendees)}</div>` : ''}
       ${x.did ? `<div style="margin-top:6px"><b class="small">What we did</b><div class="notes-box small">${esc(x.did)}</div></div>` : ''}
       ${x.theirNext || x.ourNext ? `<div class="row small" style="margin-top:6px;align-items:flex-start">${x.theirNext ? `<div class="grow"><b>Next from the customer</b><div class="notes-box">${esc(x.theirNext)}</div></div>` : ''}${x.ourNext ? `<div class="grow"><b>From our side</b><div class="notes-box">${esc(x.ourNext)}</div></div>` : ''}</div>` : ''}
       ${x.notes ? `<div class="notes-box" style="margin-top:6px">${esc(x.notes)}</div>` : ''}
       ${x.followUps ? `<div style="margin-top:6px"><b class="small">Follow-ups</b><div class="notes-box small">${esc(x.followUps)}</div></div>` : ''}
-      <div class="row" style="margin-top:8px"><button class="btn sm" data-copy-session="${esc(x.id)}">Copy</button>${current.canEdit ? `<button class="btn sm" data-edit-session="${esc(x.id)}">Edit</button><button class="btn sm ghost danger" data-del-session="${esc(x.id)}">Remove</button>` : ''}</div></div>`).join('') || '<div class="empty panel">No sessions yet.</div>'}</div>`;
+      <div class="row" style="margin-top:8px"><button class="btn sm" data-copy-session="${esc(x.id)}">Copy</button>${x.status !== 'done' && x.date >= new Date().toISOString().slice(0, 10) ? `<button class="btn sm" data-ics-session="${esc(x.id)}">Invite (.ics)</button>` : ''}${current.canEdit ? `<button class="btn sm" data-edit-session="${esc(x.id)}">Edit</button><button class="btn sm ghost danger" data-del-session="${esc(x.id)}">Remove</button>` : ''}</div></div>`).join('') || '<div class="empty panel">No sessions yet.</div>'}</div>`;
 }
 
 // ——— Notes & tasks ———
@@ -868,7 +868,7 @@ function email(d) {
   const cols = [
     { label: 'Name', key: (p) => p.name, html: (p) => `<b>${esc(p.name)}</b><div class="small muted">${esc(p.title)}</div>` },
     { label: 'Email', key: (p) => p.email, html: (p) => (p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : '—') },
-    { label: 'Side', key: (p) => p.side, html: (p) => (team(p) ? `<span class="badge">POV team</span> ${esc(roleOf(p) || 'Checkmarx')}` : `Customer (to)${p.povRole ? ` · ${esc(p.povRole)}` : ''}`) },
+    { label: 'Side', key: (p) => p.side, html: (p) => (team(p) ? `${p.inDeck === false ? "" : "<span class=\"badge\">POV team</span> "}${esc(roleOf(p) || 'Checkmarx')}` : `Customer (to)${p.povRole ? ` · ${esc(p.povRole)}` : ''}`) },
     { label: 'Gets emails', key: (p) => p.notify, html: (p) => (p.notify ? (team(p) ? '✓ cc' : '✓') : '—') },
     { label: 'Invited', key: (p) => (p.invite !== false && p.email ? 'yes' : 'no'), html: (p) => (p.invite !== false && p.email ? '✓' : '—') },
     { label: 'In the deck', key: (p) => (p.inDeck !== false ? 'yes' : 'no'), html: (p) => (p.inDeck !== false ? '✓' : '<span class="muted">Not shown</span>') },
@@ -1163,6 +1163,8 @@ const WIRES = {
   },
   sessions(main, d) {
     on(main, '[data-act="add-session"]', () => editSession(null));
+    on(main, '[data-act="invites"]', () => invitesDialog());
+    on(main, '[data-ics-session]', (b) => attempt(() => download(`/opportunities/${oid()}/calendar`, { sessionId: b.dataset.icsSession, time: '10:00', minutes: 60 }), 'Invite downloaded'));
     on(main, '[data-edit-session]', (b) => editSession(d.opportunity.sessions.find((x) => x.id === b.dataset.editSession)));
     on(main, '[data-del-session]', (b) => removeItem('sessions', b.dataset.delSession, 'this session'));
     on(main, '[data-copy-session]', (b) => {
@@ -1536,6 +1538,38 @@ function editCriterion(c) {
      <label class="field">Evidence link (screenshot, document)<input name="evidenceLink" type="url" value="${esc(c?.evidenceLink ?? '')}"></label>`,
     (b) => api(`/opportunities/${oid()}/criteria${c ? `/${c.id}` : ''}`, { method: 'POST', body: { ...(c ?? { category: 'custom' }), ...b } }),
   );
+}
+
+// The meetings to come as calendar invites, sent from the SE's own calendar: one recurring invite for the whole series
+// (accepted once, every meeting is in each invitee's calendar), or one file per meeting.
+async function invitesDialog() {
+  const c = await api(`/opportunities/${oid()}/calendar`);
+  const untimed = c.meetings.filter((m) => !m.time).length;
+  const len = (m) => (m < 60 ? `${m} min` : `${m / 60} h`);
+  openDialog(`<form id="icsForm"><h2>Calendar invites</h2>
+    <p class="muted small">Open the file in Outlook or Google Calendar and send it from there. Each meeting is called “${esc(c.meetings[0] ? `${current.opportunity.customer} - Checkmarx POV: …` : '')}”, with its agenda.</p>
+    <table class="table"><thead><tr><th>Date</th><th>Meeting</th><th>Starts</th><th>Length</th></tr></thead><tbody>${c.meetings.map((m) => `<tr><td data-sort="${esc(m.date)}">${day(m.date)}</td><td>${esc(m.title || state.meta.sessionTypes[m.type] || 'Meeting')}</td><td>${m.time ? esc(m.time) : '<span class="muted">not set</span>'}</td><td>${len(m.minutes)}</td></tr>`).join('')}</tbody></table>
+    ${untimed ? `<div class="row"><label class="field">Meetings without a time start at <span class="muted small">your time</span><input type="time" name="time" value="10:00" required></label><label class="field">and last<select name="minutes">${[30, 45, 60, 90, 120].map((m) => `<option value="${m}" ${m === 60 ? 'selected' : ''}>${len(m)}</option>`).join('')}</select></label></div>` : ''}
+    <p class="small"><b>Invited</b> (Customer tab, both sides): ${c.invitees.length ? c.invitees.map((p) => esc(p.name || p.email)).join(', ') : '<span class="muted">nobody yet: add people with an email on the Customer tab</span>'}</p>
+    ${c.left.length ? `<p class="small muted">No email, so not invited: ${c.left.map(esc).join(', ')}</p>` : ''}
+    <label class="check"><input type="radio" name="series" value="1" checked> One invite for the whole series: accepting it once puts every meeting in the calendar</label>
+    <label class="check"><input type="radio" name="series" value="0"> One file per meeting (.zip)</label>
+    <p class="form-error" id="icsFormErr" role="alert"></p>
+    <div class="dialog-actions"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn primary">Download</button></div></form>`, {
+    onOpen(d) {
+      d.querySelector('[data-close]').addEventListener('click', () => closeDialog());
+      d.querySelector('form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const f = formData(e.target);
+        try {
+          await download(`/opportunities/${oid()}/calendar`, { time: f.time || '10:00', minutes: Number(f.minutes) || 60, series: f.series !== '0' });
+          closeDialog('ok');
+        } catch (error) {
+          d.querySelector('#icsFormErr').textContent = error.message;
+        }
+      });
+    },
+  });
 }
 
 function editSession(x) {

@@ -2,6 +2,10 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.128 · 2026-12-14
+
+**Calendar invites: the POV's meetings as one series invite (accept once, every meeting) or one file per meeting**
+
 ## 1.0.127 · 2026-12-14
 
 **Customer tab: people on invites and notes only; deck people customers first; meeting attendees picked**
