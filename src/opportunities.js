@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { fail, text, dateOnly, httpUrl, email as cleanEmail, isoOrNull } from './db.js';
 import { deriveConnection } from './cxone/endpoints.js';
 import { cleanRates } from './value.js';
-import { changesOf } from './salesforce.js';
+import { changesOf, checkOpportunityUrl, opportunityIdOf } from './salesforce.js';
 
 export const STAGES = {
   first_call: 'First call',
@@ -626,7 +626,8 @@ function applyFields(opp, b) {
   if ('name' in b) set('name', text(b.name, 160));
   if ('customer' in b) set('customer', text(b.customer, 160));
   if ('stage' in b && STAGES[b.stage]) set('stage', b.stage);
-  if ('salesforceUrl' in b) set('salesforceUrl', httpUrl(b.salesforceUrl));
+  // A new or changed link is checked as the FTR command center checks it; one saved before stays as it is.
+  if ('salesforceUrl' in b && String(b.salesforceUrl ?? '').trim() !== (opp.salesforceUrl ?? '')) set('salesforceUrl', checkOpportunityUrl(b.salesforceUrl));
   if ('sharepointUrl' in b) set('sharepointUrl', httpUrl(b.sharepointUrl));
   if ('amount' in b) set('amount', text(b.amount, 40));
   if ('startDate' in b) set('startDate', dateOnly(b.startDate));
@@ -708,6 +709,23 @@ export function progressOf(opp) {
 }
 
 /** An opportunity as the page gets it: never the API key. */
+/**
+ * FTR status: which of Fusion, Triage and Remediation were success criteria, and which of those were completed.
+ *   letters  'F', 'T', 'R' for each completed, in that order ('FT', 'FTR', …)
+ *   state    'done' some completed · 'none' criteria but none completed (a red ✕) · 'na' none of the three a criterion
+ */
+const FTR = [['F', 'fusion'], ['T', 'ai-triage'], ['R', 'ai-remediation']];
+export function ftrOf(opp) {
+  const crit = (opp.criteria ?? []).filter((c) => c.status !== 'na');
+  const of = (cap) => crit.filter((c) => c.capabilityId === cap || c.capRef === cap);
+  const asked = FTR.filter(([, cap]) => of(cap).length);
+  if (!asked.length) return { state: 'na', letters: '', asked: '' };
+  const letters = asked.filter(([, cap]) => of(cap).some((c) => c.status === 'met')).map(([l]) => l).join('');
+  return { state: letters ? 'done' : 'none', letters, asked: asked.map(([l]) => l).join('') };
+}
+/** The opportunity's Salesforce id (its first 15 characters), from its link: '' for none. */
+export const sfOppIdOf = (opp) => opportunityIdOf(opp?.salesforceUrl).slice(0, 15);
+
 export function publicOpp(opp) {
   if (!opp) return null;
   const { tenant, ...rest } = opp;

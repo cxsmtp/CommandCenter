@@ -15,6 +15,7 @@
  * "My Acceptable Email Addresses" list: Kendra's sending address has to be added there once.
  */
 import JSZip from 'jszip';
+import { fail } from './db.js';
 
 /** The fields kept from a report row, with the headers Salesforce uses for them. */
 export const SF_FIELDS = {
@@ -39,6 +40,40 @@ const MAX_ROWS = 20_000;
 export function opportunityIdOf(url) {
   const m = /(?:^|[/=])(006[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?)(?=$|[/?&#])/.exec(String(url ?? ''));
   return m ? m[1] : '';
+}
+/** The three letters Salesforce adds to a 15-character id (its case, in code): an 18-character id must end in them. */
+export function sfChecksum(id15) {
+  const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ012345';
+  let out = '';
+  for (let i = 0; i < 3; i++) {
+    let n = 0;
+    for (let j = 0; j < 5; j++) if (/[A-Z]/.test(id15[i * 5 + j])) n |= 1 << j;
+    out += A[n];
+  }
+  return out;
+}
+/**
+ * A Salesforce opportunity link, as the FTR command center takes it: https on Salesforce (salesforce.com, force.com),
+ * with the opportunity's id (006…) in it, whole. '' for none; throws with what to do otherwise.
+ */
+export function checkOpportunityUrl(value) {
+  const v = String(value ?? '').trim();
+  if (!v) return '';
+  let url;
+  try {
+    url = new URL(v);
+  } catch {
+    throw fail(400, 'That is not a link: copy the opportunity’s address from the address bar in Salesforce.');
+  }
+  const host = url.hostname.toLowerCase();
+  if (url.protocol !== 'https:' || url.username || url.password || !['salesforce.com', 'force.com'].some((h) => host === h || host.endsWith(`.${h}`))) throw fail(400, 'Give the https link of the opportunity in Salesforce (salesforce.com or force.com).');
+  const parts = url.pathname.split('/').filter(Boolean);
+  const object = parts.includes('r') ? (parts[parts.indexOf('r') + 1] ?? '').toLowerCase() : '';
+  const id = parts.find((p) => /^006[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$/.test(p)) ?? '';
+  if (!id.startsWith('006') || (object && object !== 'opportunity')) throw fail(400, 'That link is not to an opportunity: open the opportunity (its id starts 006) in Salesforce and copy its link from the address bar.');
+  if (id.length === 18 && sfChecksum(id.slice(0, 15)) !== id.slice(15)) throw fail(400, `The opportunity id in that link (${id}) is not a whole Salesforce id: copy the link again from the address bar.`);
+  url.hash = '';
+  return url.toString().slice(0, 600);
 }
 const sameId = (a, b) => Boolean(a && b) && a.slice(0, 15) === b.slice(0, 15);
 

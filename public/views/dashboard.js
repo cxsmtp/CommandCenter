@@ -1,6 +1,6 @@
 // The portfolio: every opportunity the viewer can see, most urgent first, each saying in one line what is going on.
 // Three numbers to narrow it, a search, and the rest of the filters in one sheet.
-import { esc, api, state, local, openDialog, closeDialog, download, attempt, ago, when, day, KIND, scanTypeBadge, stageBadge, daysBadge, peopleOptions, can } from '../core.js';
+import { esc, fmt, api, state, local, openDialog, closeDialog, download, attempt, ago, when, day, KIND, scanTypeBadge, stageBadge, daysBadge, peopleOptions, can } from '../core.js';
 
 // Whole calendar days from today (UTC) to a date: 27 Nov → 18 Dec is 21, whatever the hour.
 const daysTo = (date, now = Date.now()) => Math.round((Date.parse(`${String(date).slice(0, 10)}T00:00:00Z`) - Date.parse(`${new Date(now).toISOString().slice(0, 10)}T00:00:00Z`)) / 86_400_000);
@@ -191,6 +191,24 @@ const licenceCell = (r) => {
   const end = r.live?.summary?.license?.end;
   return end ? tenantEnd(end, r.endDate) : '<span class="muted small">no licence date</span>';
 };
+
+/** FTR: F, T, R for Fusion, Triage, Remediation criteria completed; a red ✕ when they were criteria and none was; NA when none was a criterion. */
+function ftrCell(r) {
+  const f = r.ftr ?? { state: 'na' };
+  const asked = f.asked ? `Criteria: ${[...f.asked].map((l) => ({ F: 'Fusion', T: 'Triage', R: 'Remediation' })[l]).join(', ')}` : 'Fusion, Triage and Remediation were not success criteria';
+  if (f.state === 'done') return `<b class="ok-t" title="${esc(`${asked}. Completed: ${[...f.letters].map((l) => ({ F: 'Fusion', T: 'Triage', R: 'Remediation' })[l]).join(', ')}`)}">${esc(f.letters)}</b>`;
+  if (f.state === 'none') return `<b class="bad-t" title="${esc(`${asked}. None completed yet`)}">✕</b>`;
+  return `<span class="muted" title="${esc(asked)}">NA</span>`;
+}
+/** Credits used / given on the POV's tenant, and the FTR command center's projection for its opportunity. */
+function creditsCell(r) {
+  const c = r.creditUse;
+  const p = r.projection;
+  const use = c?.total ? `${fmt(c.used ?? 0)}/${fmt(c.total)}` : '—';
+  const proj = p ? (p.total !== null ? `<div class="small muted" title="${esc(`${p.account}: ${p.how === 'marked' ? 'the projection marked primary' : 'the latest projection'} in the FTR command center${p.sold ? `, ${fmt(p.sold)} sold` : ''}`)}">projected ${fmt(p.total)}</div>` : '<div class="small muted">no projection yet</div>') : r.sfId ? '' : '<div class="small muted" title="Add the Salesforce opportunity link to read its projection">no opportunity link</div>';
+  return `<span title="Credits consumed / given on the tenant">${use}</span>${proj}`;
+}
+
 const COLS = [
   { key: 'pov', label: 'POV', on: true, filter: 'text', v: (r) => `${r.customer} ${r.owner.name} ${r.tenant?.tenant ?? ''}`, sortV: (r) => r.customer, html: (r) => `<b>${esc(r.customer)}</b><div class="small muted">${esc(r.owner.name)}${r.tenant ? ` · ${esc(r.tenant.tenant)}` : ''}${r.insightsOff ? ' · <span title="Insights does not count it">left out of Insights</span>' : ''}</div>` },
   { key: 'timeline', label: 'Ends', on: true, num: true, filter: 'num', v: (r) => (['pov', 'technical', 'discovery', 'first_call'].includes(r.stage) ? r.daysLeft : null), html: timelineCell },
@@ -216,6 +234,8 @@ const COLS = [
   { key: 'users', label: 'Users active', on: false, num: true, filter: 'num', v: (r) => n0(r.live?.summary?.users?.active), html: (r) => (r.live?.summary?.users?.total != null ? `${r.live.summary.users.active}/${r.live.summary.users.total}` : '—') },
   { key: 'credits', label: 'Credits used', on: false, num: true, filter: 'num', v: (r) => n0(r.live?.summary?.credits?.used) },
   { key: 'saved', label: 'AI saved (h)', on: false, num: true, filter: 'num', v: (r) => (r.value?.hours ? Math.round(r.value.hours) : null) },
+  { key: 'ftr', label: 'FTR', on: true, filter: 'select', v: (r) => (r.ftr?.state === 'done' ? r.ftr.letters : r.ftr?.state === 'none' ? '✕' : 'NA'), sortV: (r) => (r.ftr?.state === 'done' ? r.ftr.letters.length : r.ftr?.state === 'none' ? 0 : -1), html: ftrCell },
+  { key: 'ftrCredits', label: 'FTR credit projections', on: true, num: true, filter: 'num', v: (r) => (r.creditUse?.total ? Math.round((100 * (r.creditUse.used ?? 0)) / r.creditUse.total) : null), html: creditsCell },
   { key: 'outlook', label: 'Outlook', on: true, num: true, filter: 'num', v: (r) => n0(r.prediction?.score), html: (r) => { const sc = r.prediction?.score; return sc == null ? '—' : `<span class="score ${sc >= 70 ? 'ok' : sc >= 40 ? 'warn' : 'bad'}" title="${esc(r.prediction?.label ?? '')}">${sc}</span>`; } },
   { key: 'health', label: 'Health', on: false, filter: 'select', v: (r) => healthOf(r), html: (r) => { const h = healthOf(r); return `<span class="badge ${h === 'Needs you' ? 'bad' : h === 'Watch' ? 'warn' : h === 'On track' ? 'ok' : ''}">${h}</span>`; } },
   { key: 'status', label: 'Needs', on: true, filter: 'text', v: (r) => `${healthOf(r)} ${why(r)[1]}`, sortV: (r) => ({ 'Needs you': 0, Watch: 1, 'On track': 2, 'Before the POV': 3, Closed: 4 })[healthOf(r)] ?? 5, html: (r) => { const h = healthOf(r); const [t, x] = why(r); return `<span class="badge ${h === 'Needs you' ? 'bad' : h === 'Watch' ? 'warn' : h === 'On track' ? 'ok' : ''}">${h}</span><div class="small ${t ? `${t}-t` : 'muted'} pt-why">${esc(x)}</div>`; } },

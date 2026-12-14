@@ -84,7 +84,11 @@ test('a reporting tree: VP → leader → team lead → associates', async () =>
 
 test('an associate adds an opportunity with success criteria and a tenant; keys never leave the server', async () => {
   const key = apiKeyFor(mock.origin, 'alpha');
-  const r = await call('se1', '/api/opportunities', { method: 'POST', body: { customer: 'Alpha Bank', salesforceUrl: 'https://x.my.salesforce.com/006ABC', capabilities: ['sast', 'fusion', 'jenkins', 'jira'], apiKey: key, startDate: new Date(Date.now() - 20 * 86400e3).toISOString().slice(0, 10), endDate: '2030-01-01' } });
+  // The Salesforce link is checked as the FTR command center checks it: an opportunity (006…), whole.
+  const badSf = await call('se1', '/api/opportunities', { method: 'POST', body: { customer: 'Alpha Bank', salesforceUrl: 'https://x.my.salesforce.com/006ABC' } });
+  assert.equal(badSf.status, 400);
+  assert.match(badSf.body.error, /not to an opportunity/);
+  const r = await call('se1', '/api/opportunities', { method: 'POST', body: { customer: 'Alpha Bank', salesforceUrl: 'https://x.my.salesforce.com/006AB0000000001', capabilities: ['sast', 'fusion', 'jenkins', 'jira'], apiKey: key, startDate: new Date(Date.now() - 20 * 86400e3).toISOString().slice(0, 10), endDate: '2030-01-01' } });
   assert.equal(r.status, 201);
   ids.alpha = r.body.opportunity.id;
   assert.equal(r.body.opportunity.stage, 'pov');
@@ -484,7 +488,7 @@ test('value: hours and money saved from the AI actions, at the rates set', async
 });
 
 test('Salesforce: a dropped report fills each POV, gaps compare it with the POV, and Email to Salesforce stays private', async () => {
-  const link = 'https://x.lightning.force.com/lightning/r/Opportunity/006Ab00000Xyz12AAA/view';
+  const link = 'https://x.lightning.force.com/lightning/r/Opportunity/006Ab00000Xyz12IAB/view';
   assert.equal((await call('se1', `/api/opportunities/${ids.alpha}`, { method: 'PATCH', body: { salesforceUrl: link } })).status, 200);
   const csv = 'Opportunity ID,Opportunity Name,Account Name,Stage,Amount,Close Date\n006Ab00000Xyz12,Alpha deal,Alpha Bank,Negotiation,"$420,000",2029-06-30\n006Zz00000Nope1,Other,Nobody,Prospecting,10,2029-01-01\n';
   const up = async (who, body) => {

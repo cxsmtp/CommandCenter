@@ -26,7 +26,7 @@ import { tenantEvidence } from './tenant-evidence.js';
 import { Library } from './library.js';
 import { Users, ROLES, PERMISSIONS, DEFAULT_MATRIX, THEMES } from './users.js';
 import { Catalog, CATEGORIES, tenantFacts, evaluate, provingScans } from './catalog.js';
-import { Opportunities, STAGES, CRITERION_STATUS, SESSION_TYPES, publicOpp, keepProof, track, criterionTimeline, progressOf, wordsOf, isMuted, povTeam, customerText } from './opportunities.js';
+import { Opportunities, STAGES, CRITERION_STATUS, SESSION_TYPES, ftrOf, sfOppIdOf, publicOpp, keepProof, track, criterionTimeline, progressOf, wordsOf, isMuted, povTeam, customerText } from './opportunities.js';
 import { Monitor } from './monitor.js';
 import { Mailer, TEMPLATES, draft, cleanMessage, toEml } from './mail.js';
 import { successReport } from './report.js';
@@ -186,6 +186,41 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     })();
     return syncing;
   }
+  // The FTR command center's credit projections for the opportunities followed here, by their Salesforce ids, read with
+  // a pass made for this alone (hourly, and when the Portfolio is opened and the last read is 15 minutes old). Kept
+  // as the last answer: what the FTR command center says, not data of this instance.
+  let projecting = null;
+  async function syncProjections(by = null) {
+    if (projecting) return projecting;
+    projecting = (async () => {
+      const l = linkSettings();
+      const ids = [...new Set(opps.raw().map(sfOppIdOf).filter(Boolean))];
+      try {
+        if (!linkReady()) return null;
+        const pass = makePass({ key: l.key, from: 'kendra', to: 'ftr', purpose: 'projections' });
+        const r = await fetch(`${l.ftrUrl}/link/kendra/projections?ids=${ids.join(',')}`, { headers: { 'X-Link-Pass': pass, Accept: 'application/json' }, signal: AbortSignal.timeout(20_000) });
+        const body = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(body.error || `The FTR command center answered ${r.status}.`);
+        const items = body.items && typeof body.items === 'object' ? body.items : {};
+        db.write('ftrProjections', { at: new Date().toISOString(), ok: true, items });
+        rowCache.clear();
+        overviewCache.clear();
+        audit.record(by, 'opportunity', `Credit projections from the FTR command center: ${Object.keys(items).length} of ${ids.length} opportunities`);
+      } catch (error) {
+        const prev = db.read('ftrProjections', {});
+        db.write('ftrProjections', { ...prev, at: new Date().toISOString(), ok: false, error: String(error.message).slice(0, 200) });
+      } finally {
+        projecting = null;
+      }
+      return db.read('ftrProjections', {});
+    })();
+    return projecting;
+  }
+  const projectionOf = (opp) => {
+    const id = sfOppIdOf(opp);
+    const p = id ? db.read('ftrProjections', {}).items?.[id] : null;
+    return p ? { total: Number(p.total) >= 0 && p.total !== null ? Number(p.total) : null, sold: Number(p.sold) || 0, account: String(p.account ?? '').slice(0, 120), how: String(p.how ?? '') } : null;
+  };
   // Insights: one reading of every POV a day (score, critical gaps, amount), 120 days kept, to show what moved.
   const recordReading = () => {
     const day = new Date().toISOString().slice(0, 10);
@@ -214,6 +249,9 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     const teamSync = () => linkReady() && linkSettings().teams && syncTeams(null).catch(() => {});
     setTimeout(teamSync, 60_000).unref();
     setInterval(teamSync, 3_600_000).unref();
+    const projSync = () => linkReady() && syncProjections(null).catch(() => {});
+    setTimeout(projSync, 90_000).unref();
+    setInterval(projSync, 3_600_000).unref();
   }
   if (startBackground) setInterval(() => { try { recordReading(); } catch {} }, 3_600_000).unref();
   const firstAdmin = users.ensureAdmin();
@@ -638,6 +676,10 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       lastNoteAt: lastNote || null,
       sessions: (opp.sessions ?? []).length,
       updatedAt: opp.updatedAt,
+      ftr: ftrOf(opp),
+      creditUse: live?.summary?.credits ? { used: live.summary.credits.used ?? null, total: live.summary.credits.total ?? null } : null,
+      projection: projectionOf(opp),
+      sfId: sfOppIdOf(opp),
     };
     const snap = opp.tenant ? monitor.snapshot(opp.id) : null;
     base.prediction = predict(opp, base, { now });
@@ -1808,6 +1850,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
 
     // Dashboards
     if (route === 'GET /overview') {
+      // The FTR command center's projections, read again in the background when the last read is 15 minutes old.
+      if (linkReady() && Date.now() - Date.parse(db.read('ftrProjections', {}).at ?? 0) > 15 * 60_000) syncProjections(user).catch(() => {});
       // The same scope (the people one can see) and filters give the same answer for a few seconds: worked out
       // and compressed once, served to everyone looking at it.
       const scope = [...users.visibleIds(user)].sort().join(',');

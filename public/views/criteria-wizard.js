@@ -704,6 +704,7 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
         const x = w.details;
         if (!String(x.customer ?? '').trim()) return bad('customer', 'Give the customer name.');
         if (!url(x.salesforceUrl)) return bad('salesforceUrl', 'This is not a link: paste the whole address, starting with https://');
+        if (x.salesforceUrl && x.salesforceUrl !== (opp?.salesforceUrl ?? '') && !/^https:\/\/([^/]+\.)?(salesforce|force)\.com\/(.*\/)?006[A-Za-z0-9]{12}([A-Za-z0-9]{3})?(\/|$|\?)/i.test(String(x.salesforceUrl).trim())) return bad('salesforceUrl', 'This is not a Salesforce opportunity link: open the opportunity (its id starts 006) in Salesforce and copy the address bar.');
         if (!url(x.sharepointUrl)) return bad('sharepointUrl', 'This is not a link: paste the whole address, starting with https://');
         if (x.startDate && x.endDate && x.endDate < x.startDate) return bad('endDate', 'The POV ends before it starts: pick an end date after the start.');
       }
