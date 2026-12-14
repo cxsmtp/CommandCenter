@@ -1,6 +1,6 @@
 // Settings: your profile and look; and (by permission) the organisation, connections, the server's security, health,
 // backups, updates and recovery; and About.
-import { $, $$, esc, api, state, can, attempt, toast, formData, when, ago, ask, day } from '../core.js';
+import { $, $$, esc, api, state, can, attempt, toast, pngFromSvg, formData, when, ago, ask, day } from '../core.js';
 import { renderPeople, renderTeams } from './people.js';
 import { renderAudit } from './audit.js';
 import { renderCatalog } from './catalog.js';
@@ -159,7 +159,7 @@ async function branding(body, data, applyLook) {
     <div class="st-cols2">
       <div class="field">Logo <span class="small muted">PNG, JPEG, SVG or WebP, up to 200 KB; square works best</span><div class="img-pick"><span class="img-prev">${img('logo', br.logoAt)}</span><label class="btn sm">Upload<input type="file" data-img="logo" accept="image/png,image/jpeg,image/svg+xml,image/webp" hidden></label>${br.logoAt ? '<button type="button" class="btn sm ghost" data-rm="logo">Use Kendra’s</button>' : ''}</div></div>
       <div class="field">Browser icon<div class="img-pick"><span class="img-prev">${img('icon', br.iconAt)}</span><label class="btn sm">Upload<input type="file" data-img="icon" accept="image/png,image/jpeg,image/svg+xml,image/webp" hidden></label>${br.iconAt ? '<button type="button" class="btn sm ghost" data-rm="icon">Use Kendra’s</button>' : ''}</div></div>
-      <div class="field">Checkmarx logo on presentations <span class="small muted">PNG or JPEG, up to 200 KB; on the cover of every deck, next to the customer’s logo</span><div class="img-pick"><span class="img-prev">${br.deckLogoAt ? `<img src="/api/brand/deckLogo?v=${encodeURIComponent(br.deckLogoAt)}" alt="">` : '<span class="small muted">None yet</span>'}</span><label class="btn sm">Upload<input type="file" data-img="deckLogo" accept="image/png,image/jpeg" hidden></label>${br.deckLogoAt ? '<button type="button" class="btn sm ghost" data-rm="deckLogo">Remove</button>' : ''}</div></div></div>
+      <div class="field">Checkmarx logo on presentations <span class="small muted">PNG, JPEG or SVG, up to 200 KB; on the cover of every deck, next to the customer’s logo. An SVG or a PNG with a transparent background shows no box behind it</span><div class="img-pick"><span class="img-prev">${br.deckLogoAt ? `<img src="/api/brand/deckLogo?v=${encodeURIComponent(br.deckLogoAt)}" alt="">` : '<span class="small muted">None yet</span>'}</span><label class="btn sm">Upload<input type="file" data-img="deckLogo" accept="image/png,image/jpeg,image/svg+xml,.svg" hidden></label>${br.deckLogoAt ? '<button type="button" class="btn sm ghost" data-rm="deckLogo">Remove</button>' : ''}</div></div></div>
     <div class="field">Look of the app <span class="small muted">everyone’s, unless they choose their own under Your profile &amp; look</span>
       <div class="seg st-seg">${[['light', 'Light'], ['dark', 'Dark'], ['auto', 'As the device']].map(([m, l]) => `<label><input type="radio" name="defaultMode" value="${m}" ${s.defaultMode === m ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div></div>
     <div class="looks">${Object.entries(LOOKS).map(([k, [label, sw]]) => `<label class="look"><input type="radio" name="defaultTheme" value="${k}" ${s.defaultTheme === k ? 'checked' : ''} hidden><div class="sw">${sw.map((c) => `<span style="background:${c}"></span>`).join('')}</div><div class="nm">${esc(label)}</div></label>`).join('')}</div>
@@ -182,8 +182,16 @@ async function branding(body, data, applyLook) {
   for (const l of body.querySelectorAll('.look')) l.classList.toggle('on', l.querySelector('input').checked);
   for (const inp of body.querySelectorAll('[data-img]'))
     inp.addEventListener('change', async () => {
-      const file = inp.files[0];
+      let file = inp.files[0];
       if (!file) return;
+      // The presentations' logo: an SVG becomes a transparent PNG (PowerPoint takes pictures).
+      if (inp.dataset.img === 'deckLogo') {
+        try {
+          file = await pngFromSvg(file);
+        } catch (e) {
+          return toast(e.message, { bad: true });
+        }
+      }
       if (file.size > 200 * 1024) return toast('The image is larger than 200 KB.', { bad: true });
       const url = await new Promise((ok, no) => {
         const r = new FileReader();

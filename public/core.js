@@ -487,3 +487,40 @@ export async function reloadPeople() {
   state.users = people.users;
   state.tree = people.tree;
 }
+
+/**
+ * An SVG picture as a PNG with a transparent background, for the presentations (PowerPoint takes PNG or JPEG). Drawn
+ * by the browser as a picture (no script in it runs), up to `max` pixels on its longest side, made smaller until it
+ * fits in `limit` bytes. Any other file comes back as it is.
+ */
+export async function pngFromSvg(file, { max = 1600, limit = 200 * 1024 } = {}) {
+  const isSvg = file && (file.type === 'image/svg+xml' || /\.svg$/i.test(file.name ?? ''));
+  if (!isSvg) return file;
+  const text = await file.text();
+  // As a data: address (the page's policy shows pictures from itself and data: only).
+  const url = `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(text)))}`;
+  {
+    const img = await new Promise((ok, no) => {
+      const i = new Image();
+      i.onload = () => ok(i);
+      i.onerror = () => no(new Error('That SVG could not be drawn.'));
+      i.src = url;
+    });
+    // Its own size, else its viewBox's shape.
+    let w = img.naturalWidth;
+    let h = img.naturalHeight;
+    const vb = /viewBox\s*=\s*["']\s*[-\d.e]+[\s,]+[-\d.e]+[\s,]+([\d.e]+)[\s,]+([\d.e]+)/i.exec(text);
+    if (vb && (!w || !h || w === 150)) [w, h] = [Number(vb[1]), Number(vb[2])];
+    if (!w || !h) [w, h] = [400, 200];
+    for (let side = max; side >= 200; side = Math.round(side * 0.7)) {
+      const k = side / Math.max(w, h);
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(w * k));
+      c.height = Math.max(1, Math.round(h * k));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      const blob = await new Promise((ok) => c.toBlob(ok, 'image/png'));
+      if (blob && blob.size <= limit) return new File([blob], (file.name || 'logo').replace(/\.svg$/i, '') + '.png', { type: 'image/png' });
+    }
+    throw new Error('That SVG is too detailed to fit in 200 KB as a picture.');
+  }
+}

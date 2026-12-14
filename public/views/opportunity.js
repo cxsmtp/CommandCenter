@@ -1,5 +1,5 @@
 // One opportunity, from discovery to the outcome: the micro view a manager drills into and the SE works in.
-import { $, $$, esc, fmt, api, state, can, ago, when, day, tc, toast, attempt, download, copy, openDialog, closeDialog, formData, HEALTH, sevBar, sevLegend, progressBar, ring, scanTypeBadge, stageBadge, daysBadge, alertList, table, peopleOptions, reloadPeople, ask } from '../core.js';
+import { $, $$, esc, fmt, api, pngFromSvg, state, can, ago, when, day, tc, toast, attempt, download, copy, openDialog, closeDialog, formData, HEALTH, sevBar, sevLegend, progressBar, ring, scanTypeBadge, stageBadge, daysBadge, alertList, table, peopleOptions, reloadPeople, ask } from '../core.js';
 
 const AM_ROLES = ['Account manager', 'Checkmarx sponsor'];
 const SE_ROLES = ['Solution engineer', 'Checkmarx technical lead'];
@@ -984,8 +984,8 @@ function email(d) {
     { label: '', html: (p) => (!current.canEdit ? '' : p.owner ? (can('opps.reassign') ? '<button class="btn sm" data-act="change-se">Change</button>' : '') : `<button class="btn sm" data-edit-person="${esc(p.id)}">Edit</button> <button class="btn sm ghost danger" data-del-person="${esc(p.id)}">Remove</button>`) },
   ];
   const lo = d.opportunity;
-  const logo = `<section class="panel" style="margin-bottom:16px"><div class="head"><h3>Customer logo</h3>${current.canEdit ? `<span class="row"><button class="btn sm" data-act="logo-add">${lo.logo ? 'Change' : 'Upload'}</button>${lo.logo ? '<button class="btn sm ghost danger" data-act="logo-rm">Remove</button>' : ''}<input type="file" id="logoFile" accept="image/png,image/jpeg" hidden></span>` : ''}</div>
-    <div class="row" style="align-items:center;gap:16px">${lo.logo ? `<img src="/api/opportunities/${esc(lo.id)}/logo?v=${encodeURIComponent(lo.logo.at)}" alt="${esc(lo.customer)} logo" style="max-height:48px;max-width:200px">` : ''}<span class="small muted">${lo.logo ? 'On the cover of every presentation of this POV, next to the Checkmarx logo.' : 'A PNG or JPEG: it goes on the cover of every presentation of this POV, next to the Checkmarx logo (Settings → Branding).'}</span></div></section>`;
+  const logo = `<section class="panel" style="margin-bottom:16px"><div class="head"><h3>Customer logo</h3>${current.canEdit ? `<span class="row"><button class="btn sm" data-act="logo-add">${lo.logo ? 'Change' : 'Upload'}</button>${lo.logo ? '<button class="btn sm ghost danger" data-act="logo-rm">Remove</button>' : ''}<input type="file" id="logoFile" accept="image/png,image/jpeg,image/svg+xml,.svg" hidden></span>` : ''}</div>
+    <div class="row" style="align-items:center;gap:16px">${lo.logo ? `<img src="/api/opportunities/${esc(lo.id)}/logo?v=${encodeURIComponent(lo.logo.at)}" alt="${esc(lo.customer)} logo" style="max-height:48px;max-width:200px">` : ''}<span class="small muted">${lo.logo ? 'On the cover of every presentation of this POV, next to the Checkmarx logo.' : 'A PNG, JPEG or SVG (an SVG or a transparent PNG shows no box behind it): it goes on the cover of every presentation of this POV, next to the Checkmarx logo (Settings → Branding).'}</span></div></section>`;
   return `${logo}<section class="panel" style="margin-bottom:16px"><div class="head"><h3>Stakeholders &amp; POV team</h3>${current.canEdit ? `<span class="row"><button class="btn sm" data-team="am">Add AM</button><button class="btn sm" data-team="se">Add SE</button>${d.tenant?.people?.users?.length ? '<button class="btn sm" data-act="add-from-tenant">Add from Checkmarx One</button>' : ''}<button class="btn sm" data-act="add-person">Stakeholder</button><button class="btn sm" data-act="add-extra" title="A manager or anyone else who should be on the meeting invites and notes, without being named in the slide deck">Other person</button></span>` : ''}</div>${table('people', cols, rows, { empty: 'Add the customer’s champion, decision makers and your account team.' })}</section>
   <div class="layout"><section class="panel"><div class="head"><h3>Write an email</h3></div><div class="body"><p class="small muted" style="margin:0 0 8px">Pick one: Kendra writes it from the POV, with the stakeholders filled in.</p><div class="row center">${Object.entries(state.meta.templates).map(([k, l]) => `<button class="btn sm" data-template="${k}">${esc(l)}</button>`).join('')}</div></div>
     <form id="mailForm" class="body stack" style="gap:8px" ${wants('completion') ? '' : 'hidden'}>
@@ -1408,8 +1408,15 @@ const WIRES = {
     const logoIn = main.querySelector('#logoFile');
     on(main, '[data-act="logo-add"]', () => logoIn?.click());
     logoIn?.addEventListener('change', async () => {
-      const f = logoIn.files[0];
+      let f = logoIn.files[0];
       if (!f) return;
+      // An SVG becomes a transparent PNG: no box behind it on the slides.
+      try {
+        f = await pngFromSvg(f);
+      } catch (e) {
+        logoIn.value = '';
+        return toast(e.message, { bad: true });
+      }
       const r = await fetch(`/api/opportunities/${oid()}/logo`, { method: 'POST', headers: { 'X-Requested-With': 'Kendra', 'Content-Type': f.type || 'application/octet-stream' }, body: f });
       if (!r.ok) toast((await r.json().catch(() => ({}))).error ?? 'The logo could not be added', { bad: true });
       else toast('Logo saved');

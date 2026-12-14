@@ -2,6 +2,10 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.133 · 2026-12-14
+
+**Logos may be SVG (made a transparent PNG for the slides); shorter Portfolio column names**
+
 ## 1.0.132 · 2026-12-14
 
 **Tenant tab: 30 days by default, 60, 90 or from the beginning; credit projection from the FTR command center in its own column**
