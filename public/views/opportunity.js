@@ -501,6 +501,81 @@ function knownPeople() {
 }
 
 /**
+ * A list of names picked from the POV's people and the tenant's (narrowing as one types), or added as typed (Enter or
+ * comma). `picked` is changed in place; `onChange` is told after each change. Returns { flush } to take what is typed.
+ */
+function namePicker(box, people, picked, onChange = () => {}) {
+  const input = box.querySelector('input');
+  const list = box.querySelector('.name-suggest');
+  const chips = box.querySelector('.name-chips');
+  let active = 0;
+  const has = (n) => picked.some((x) => x.toLowerCase() === n.toLowerCase());
+  const drawChips = () => {
+    onChange(picked);
+    chips.innerHTML = picked.map((n, i) => `<span class="name-chip">${esc(n)}<button type="button" data-unpick="${i}" aria-label="Remove ${esc(n)}">×</button></span>`).join('');
+  };
+  const matches = () => {
+    const q = input.value.trim().toLowerCase();
+    return people.filter((p) => !has(p.name) && (!q || p.name.toLowerCase().includes(q) || p.hint.toLowerCase().includes(q))).slice(0, 8);
+  };
+  const drawList = () => {
+    const m = matches();
+    const q = input.value.trim();
+    const fresh = q && !people.some((p) => p.name.toLowerCase() === q.toLowerCase()) && !has(q);
+    const rows = [...m.map((p) => ({ name: p.name, hint: p.hint })), ...(fresh ? [{ name: q, hint: 'Add as a new name', fresh: true }] : [])];
+    active = Math.min(active, Math.max(rows.length - 1, 0));
+    list.innerHTML = rows.map((r, i) => `<li role="option" data-pick="${esc(r.name)}" aria-selected="${i === active}" class="${r.fresh ? 'fresh' : ''}"><b>${r.fresh ? `+ ${esc(r.name)}` : esc(r.name)}</b><small class="muted">${esc(r.hint)}</small></li>`).join('');
+    list.hidden = !rows.length || document.activeElement !== input;
+  };
+  const pick = (name) => {
+    const n = String(name ?? '').trim().slice(0, 120);
+    if (n && !has(n)) picked.push(n);
+    input.value = '';
+    active = 0;
+    drawChips();
+    drawList();
+    input.focus();
+  };
+  input.addEventListener('input', () => ((active = 0), drawList()));
+  input.addEventListener('focus', drawList);
+  input.addEventListener('blur', () => setTimeout(() => (list.hidden = true), 150));
+  input.addEventListener('keydown', (e) => {
+    const rows = [...list.querySelectorAll('[data-pick]')];
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      active = (active + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % Math.max(rows.length, 1);
+      drawList();
+    } else if (e.key === 'Enter' || e.key === ',') {
+      if (!input.value.trim() && e.key === 'Enter') return;
+      e.preventDefault();
+      pick(!list.hidden && rows[active] ? rows[active].dataset.pick : input.value);
+    } else if (e.key === 'Escape' && !list.hidden) {
+      e.preventDefault();
+      e.stopPropagation();
+      list.hidden = true;
+    } else if (e.key === 'Backspace' && !input.value && picked.length) {
+      picked.pop();
+      drawChips();
+    }
+  });
+  list.addEventListener('mousedown', (e) => {
+    const li = e.target.closest('[data-pick]');
+    if (li) (e.preventDefault(), pick(li.dataset.pick));
+  });
+  chips.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-unpick]');
+    if (b) (picked.splice(Number(b.dataset.unpick), 1), drawChips(), input.focus());
+  });
+  drawChips();
+  return { flush: () => input.value.trim() && pick(input.value) };
+}
+/** The picker's markup: chips, a box to type in, the list. */
+const namePickHtml = (placeholder = 'Type a name: pick from the list, or add a new one') => `<div class="name-pick" data-names><span class="name-chips"></span><input type="text" autocomplete="off" aria-label="Add a name" placeholder="${esc(placeholder)}" maxlength="120"><ul class="name-suggest" role="listbox" hidden></ul></div>`;
+const peopleHint = (people) => (people.length ? `${people.length} people from this POV’s stakeholders and team${current.tenant?.people?.users?.length ? ' and the customer’s Checkmarx One' : ''}, or type a new name.` : 'Add the stakeholders on the Customer tab to pick them here, or type a name.');
+/** Names kept as text ("A, B and C" or "A, B, C"): back to a list. */
+const namesOf = (t) => String(t ?? '').split(/\s*(?:,|;|\band\b)\s*/).map((x) => x.trim()).filter(Boolean);
+
+/**
  * Completed by hand: how it was shown, and to whom. Names come from the POV's people and the tenant's, picked from a
  * list that narrows as one types; a name not in it is added as typed (Enter or comma).
  */
@@ -522,72 +597,11 @@ function confirmShown(c) {
       <div class="dialog-actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Mark completed</button></div></form>`,
     {
       onOpen(dl) {
-        const box = dl.querySelector('[data-names]');
-        const input = box.querySelector('input');
-        const list = box.querySelector('.name-suggest');
-        const chips = box.querySelector('.name-chips');
-        let active = 0;
-        const has = (n) => picked.some((x) => x.toLowerCase() === n.toLowerCase());
-        const drawChips = () => {
-          chips.innerHTML = picked.map((n, i) => `<span class="name-chip">${esc(n)}<button type="button" data-unpick="${i}" aria-label="Remove ${esc(n)}">×</button></span>`).join('');
-        };
-        const matches = () => {
-          const q = input.value.trim().toLowerCase();
-          return people.filter((p) => !has(p.name) && (!q || p.name.toLowerCase().includes(q) || p.hint.toLowerCase().includes(q))).slice(0, 8);
-        };
-        const drawList = () => {
-          const m = matches();
-          const q = input.value.trim();
-          const fresh = q && !people.some((p) => p.name.toLowerCase() === q.toLowerCase()) && !has(q);
-          const rows = [...m.map((p) => ({ name: p.name, hint: p.hint })), ...(fresh ? [{ name: q, hint: 'Add as a new name', fresh: true }] : [])];
-          active = Math.min(active, Math.max(rows.length - 1, 0));
-          list.innerHTML = rows.map((r, i) => `<li role="option" data-pick="${esc(r.name)}" aria-selected="${i === active}" class="${r.fresh ? 'fresh' : ''}"><b>${r.fresh ? `+ ${esc(r.name)}` : esc(r.name)}</b><small class="muted">${esc(r.hint)}</small></li>`).join('');
-          list.hidden = !rows.length || document.activeElement !== input;
-        };
-        const pick = (name) => {
-          const n = String(name ?? '').trim().slice(0, 120);
-          if (n && !has(n)) picked.push(n);
-          input.value = '';
-          active = 0;
-          drawChips();
-          drawList();
-          input.focus();
-        };
-        input.addEventListener('input', () => ((active = 0), drawList()));
-        input.addEventListener('focus', drawList);
-        input.addEventListener('blur', () => setTimeout(() => (list.hidden = true), 150));
-        input.addEventListener('keydown', (e) => {
-          const rows = [...list.querySelectorAll('[data-pick]')];
-          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-            e.preventDefault();
-            active = (active + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % Math.max(rows.length, 1);
-            drawList();
-          } else if (e.key === 'Enter' || e.key === ',') {
-            if (!input.value.trim() && e.key === 'Enter') return;
-            e.preventDefault();
-            pick(!list.hidden && rows[active] ? rows[active].dataset.pick : input.value);
-          } else if (e.key === 'Escape' && !list.hidden) {
-            e.preventDefault();
-            e.stopPropagation();
-            list.hidden = true;
-          } else if (e.key === 'Backspace' && !input.value && picked.length) {
-            picked.pop();
-            drawChips();
-          }
-        });
-        list.addEventListener('mousedown', (e) => {
-          const li = e.target.closest('[data-pick]');
-          if (li) (e.preventDefault(), pick(li.dataset.pick));
-        });
-        chips.addEventListener('click', (e) => {
-          const b = e.target.closest('[data-unpick]');
-          if (b) (picked.splice(Number(b.dataset.unpick), 1), drawChips(), input.focus());
-        });
-        drawChips();
+        const { flush } = namePicker(dl.querySelector('[data-names]'), people, picked);
         dl.querySelector('[data-close]').addEventListener('click', () => closeDialog());
         dl.querySelector('form').addEventListener('submit', async (e) => {
           e.preventDefault();
-          if (input.value.trim()) pick(input.value);
+          flush();
           const note = e.target.note.value.trim();
           if (!note) return toast('Say how it was shown: it goes in the reports.', { bad: true });
           closeDialog();
@@ -856,9 +870,11 @@ function email(d) {
     { label: 'Email', key: (p) => p.email, html: (p) => (p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : '—') },
     { label: 'Side', key: (p) => p.side, html: (p) => (team(p) ? `<span class="badge">POV team</span> ${esc(roleOf(p) || 'Checkmarx')}` : `Customer (to)${p.povRole ? ` · ${esc(p.povRole)}` : ''}`) },
     { label: 'Gets emails', key: (p) => p.notify, html: (p) => (p.notify ? (team(p) ? '✓ cc' : '✓') : '—') },
+    { label: 'Invited', key: (p) => (p.invite !== false && p.email ? 'yes' : 'no'), html: (p) => (p.invite !== false && p.email ? '✓' : '—') },
+    { label: 'In the deck', key: (p) => (p.inDeck !== false ? 'yes' : 'no'), html: (p) => (p.inDeck !== false ? '✓' : '<span class="muted">Not shown</span>') },
     { label: '', html: (p) => (!current.canEdit ? '' : p.owner ? (can('opps.reassign') ? '<button class="btn sm" data-act="change-se">Change</button>' : '') : `<button class="btn sm" data-edit-person="${esc(p.id)}">Edit</button> <button class="btn sm ghost danger" data-del-person="${esc(p.id)}">Remove</button>`) },
   ];
-  return `<section class="panel" style="margin-bottom:16px"><div class="head"><h3>Stakeholders &amp; POV team</h3>${current.canEdit ? `<span class="row"><button class="btn sm" data-team="am">Add AM</button><button class="btn sm" data-team="se">Add SE</button>${d.tenant?.people?.users?.length ? '<button class="btn sm" data-act="add-from-tenant">Add from Checkmarx One</button>' : ''}<button class="btn sm" data-act="add-person">Stakeholder</button></span>` : ''}</div>${table('people', cols, rows, { empty: 'Add the customer’s champion, decision makers and your account team.' })}</section>
+  return `<section class="panel" style="margin-bottom:16px"><div class="head"><h3>Stakeholders &amp; POV team</h3>${current.canEdit ? `<span class="row"><button class="btn sm" data-team="am">Add AM</button><button class="btn sm" data-team="se">Add SE</button>${d.tenant?.people?.users?.length ? '<button class="btn sm" data-act="add-from-tenant">Add from Checkmarx One</button>' : ''}<button class="btn sm" data-act="add-person">Stakeholder</button><button class="btn sm" data-act="add-extra" title="A manager or anyone else who should be on the meeting invites and notes, without being named in the slide deck">Other person</button></span>` : ''}</div>${table('people', cols, rows, { empty: 'Add the customer’s champion, decision makers and your account team.' })}</section>
   <div class="layout"><section class="panel"><div class="head"><h3>Write an email</h3></div><div class="body"><p class="small muted" style="margin:0 0 8px">Pick one: Kendra writes it from the POV, with the stakeholders filled in.</p><div class="row center">${Object.entries(state.meta.templates).map(([k, l]) => `<button class="btn sm" data-template="${k}">${esc(l)}</button>`).join('')}</div></div>
     <form id="mailForm" class="body stack" style="gap:8px" ${wants('completion') ? '' : 'hidden'}>
       <input type="hidden" name="template">
@@ -1245,6 +1261,7 @@ const WIRES = {
       copy(`To: ${m.to}\n${m.cc ? `Cc: ${m.cc}\n` : ''}Subject: ${m.subject}\n\n${m.body}`);
     });
     on(main, '[data-act="add-person"]', () => editPerson(null));
+    on(main, '[data-act="add-extra"]', () => editPerson(null, { extra: true }));
     on(main, '[data-team]', (b) => addTeamMember(b.dataset.team));
     on(main, '[data-act="change-se"]', () => editDetails());
     on(main, '[data-act="add-from-tenant"]', () => addFromTenant(d));
@@ -1527,14 +1544,23 @@ function editSession(x) {
     x ? 'Edit session' : 'New session',
     `<div class="row"><label class="field">Date<input type="date" name="date" value="${esc(x?.date ?? new Date().toISOString().slice(0, 10))}" required></label><label class="field">Type<select name="type">${Object.entries(state.meta.sessionTypes).map(([k, l]) => `<option value="${k}" ${x?.type === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label></div>
      <label class="field">Title<input name="title" value="${esc(x?.title ?? '')}" placeholder="e.g. Jenkins and GitHub integration session"></label>
-     <label class="field">Attendees<input name="attendees" value="${esc(x?.attendees ?? '')}"></label>
+     <div class="row"><label class="field">Starts at <span class="muted small">your time</span><input type="time" name="time" value="${esc(x?.time ?? '')}"></label><label class="field">Length<select name="minutes">${[30, 45, 60, 90, 120].map((m) => `<option value="${m}" ${Number(x?.minutes || 60) === m ? 'selected' : ''}>${m < 60 ? `${m} minutes` : `${m / 60} hour${m > 60 ? 's' : ''}`}</option>`).join('')}</select></label></div>
+     <div class="field">Attendees${namePickHtml()}<input type="hidden" name="attendees" value="${esc(x?.attendees ?? '')}"><span class="small muted">${esc(peopleHint(knownPeople()))}</span></div>
      <label class="field">Status<select name="status"><option value="">By its date (Completed once it has passed)</option><option value="done" ${x?.status === 'done' ? 'selected' : ''}>Completed</option><option value="planned" ${x?.status === 'planned' ? 'selected' : ''}>Planned</option></select></label>
      <label class="field">What we did <span class="muted small">one point per line: the meeting notes slide</span><textarea name="did" rows="5">${esc(x?.did ?? '')}</textarea></label>
      <div class="row"><label class="field">Next steps from the customer<textarea name="theirNext" rows="3">${esc(x?.theirNext ?? '')}</textarea></label><label class="field">From the Checkmarx side<textarea name="ourNext" rows="3">${esc(x?.ourNext ?? '')}</textarea></label></div>
      <label class="field">Other notes<textarea name="notes" rows="4">${esc(x?.notes ?? '')}</textarea></label>
      <label class="field">Follow-ups<textarea name="followUps" rows="2">${esc(x?.followUps ?? '')}</textarea></label>`,
     (b) => api(`/opportunities/${oid()}/sessions${x ? `/${x.id}` : ''}`, { method: 'POST', body: b }),
-    { wide: true },
+    {
+      wide: true,
+      // Attendees picked from the stakeholders, the team and the tenant's people, or typed: kept as one line of names.
+      onOpen(dl) {
+        const hidden = dl.querySelector('input[name="attendees"]');
+        const { flush } = namePicker(dl.querySelector('[data-names]'), knownPeople(), namesOf(x?.attendees), (list) => (hidden.value = list.join(', ')));
+        dl.querySelector('form').addEventListener('submit', () => flush());
+      },
+    },
   );
 }
 
@@ -1621,14 +1647,19 @@ async function addTeamMember(kind) {
   if (v === 'ok') toast(kind === 'am' ? 'Account manager added' : 'Solution engineer added');
 }
 
-function editPerson(p) {
+function editPerson(p, { extra = false } = {}) {
+  // Someone only on invites and notes (a manager on either side): kept out of the slide deck and reports.
+  const inDeck = p ? p.inDeck !== false : !extra;
   return dialogForm(
     'personForm',
-    p ? 'Edit stakeholder' : 'New stakeholder',
+    p ? 'Edit person' : extra ? 'Someone on invites and notes only' : 'New stakeholder',
     `<div class="row"><label class="field">Name<input name="name" value="${esc(p?.name ?? '')}" required></label><label class="field">Title<input name="title" value="${esc(p?.title ?? '')}"></label></div>
      <div class="row"><label class="field">Email<input type="email" name="email" value="${esc(p?.email ?? '')}"></label><label class="field">Side<select name="side"><option value="customer">Customer (emails go to them)</option><option value="internal" ${p?.side === 'internal' ? 'selected' : ''}>Internal (copied)</option></select></label></div>
      <label class="field">POV role<select name="povRole"><option value="">—</option>${(state.meta.povRoles ?? []).map((r) => `<option ${p?.povRole === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></label>
-     <label class="check"><input type="checkbox" name="notify" ${p?.notify !== false ? 'checked' : ''}> Include in POV emails</label>`,
+     <label class="check"><input type="checkbox" name="notify" ${p?.notify !== false ? 'checked' : ''}> Include in POV emails</label>
+     <label class="check"><input type="checkbox" name="invite" ${p?.invite !== false ? 'checked' : ''}> Invite to the POV meetings (calendar file)</label>
+     <label class="check"><input type="checkbox" name="inDeck" ${inDeck ? 'checked' : ''}> Show in the slide deck and reports as a POV stakeholder</label>
+     ${extra && !p ? '<p class="small muted" style="margin:0">For managers on either side who should get the invites and notes but are not part of the POV team. Their name stays out of the slide deck.</p>' : ''}`,
     (b) => api(`/opportunities/${oid()}/stakeholders${p ? `/${p.id}` : ''}`, { method: 'POST', body: b }),
   );
 }

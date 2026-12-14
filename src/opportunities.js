@@ -99,7 +99,7 @@ export const demoText = (c) => {
 };
 /** The Checkmarx side's POV team: the account manager, then the opportunity's SE, then any other SEs. */
 export function povTeam(opp, owner) {
-  const internal = (opp.stakeholders ?? []).filter((p) => p.side === 'internal');
+  const internal = (opp.stakeholders ?? []).filter((p) => p.side === 'internal' && p.inDeck !== false);
   const same = (p) => owner?.email && p.email && p.email.toLowerCase() === owner.email.toLowerCase();
   const am = internal.find((p) => ['Account manager', 'Checkmarx sponsor'].includes(p.povRole) && !same(p));
   const ses = internal.filter((p) => ['Solution engineer', 'Checkmarx technical lead'].includes(p.povRole) && p !== am && !same(p));
@@ -548,8 +548,8 @@ function describe(kind, next, existing) {
 }
 
 export const CLEANERS = {
-  stakeholders: (s) => ({ name: text(s.name, 120), email: cleanEmail(s.email), title: text(s.title, 120), side: s.side === 'internal' ? 'internal' : 'customer', povRole: text(s.povRole, 60), notify: s.notify !== false }),
-  sessions: (s) => ({ date: dateOnly(s.date) || new Date().toISOString().slice(0, 10), type: SESSION_TYPES[s.type] ? s.type : 'technical', title: text(s.title, 200) || SESSION_TYPES[s.type] || 'Session', attendees: text(s.attendees, 1000), notes: text(s.notes, 20000), followUps: text(s.followUps, 4000), did: text(s.did, 8000), theirNext: text(s.theirNext, 4000), ourNext: text(s.ourNext, 4000), status: ['done', 'planned'].includes(s.status) ? s.status : '' }),
+  stakeholders: (s) => ({ name: text(s.name, 120), email: cleanEmail(s.email), title: text(s.title, 120), side: s.side === 'internal' ? 'internal' : 'customer', povRole: text(s.povRole, 60), notify: s.notify !== false, inDeck: s.inDeck !== false, invite: s.invite !== false }),
+  sessions: (s) => ({ date: dateOnly(s.date) || new Date().toISOString().slice(0, 10), type: SESSION_TYPES[s.type] ? s.type : 'technical', title: text(s.title, 200) || SESSION_TYPES[s.type] || 'Session', attendees: text(s.attendees, 1000), notes: text(s.notes, 20000), followUps: text(s.followUps, 4000), did: text(s.did, 8000), theirNext: text(s.theirNext, 4000), ourNext: text(s.ourNext, 4000), status: ['done', 'planned'].includes(s.status) ? s.status : '', time: /^([01]\d|2[0-3]):[0-5]\d$/.test(String(s.time ?? '')) ? s.time : '', minutes: [15, 30, 45, 60, 90, 120, 180].includes(Number(s.minutes)) ? Number(s.minutes) : 60 }),
   notes: (n, actor, existing) => ({ text: text(n.text, 20000), at: existing?.at ?? new Date().toISOString(), by: existing?.by ?? actor?.id ?? '', pinned: Boolean(n.pinned) }),
   tasks: (t, actor, existing) => ({ title: text(t.title, 300), due: dateOnly(t.due), done: Boolean(t.done), doneAt: t.done ? existing?.doneAt ?? new Date().toISOString() : null, assignee: text(t.assignee, 80) }),
   criteria: (c, actor, existing) => {

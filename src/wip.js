@@ -73,8 +73,16 @@ const lines = (t) => String(t ?? '').split(/\n+/).map((x) => x.replace(/^\s*[-*â
 function contentOf(opp, story, { owner, catalog }) {
   const caps = [...new Set((opp.criteria ?? []).map((c) => c.capabilityId || c.capRef).filter(Boolean))].map((id) => catalog?.get(id)).filter(Boolean);
   const engines = [...new Set(caps.filter((c) => PLATFORM_CATS.has(c.category)).map((c) => (c.name || c.cxName).replace(/\s*\(.*\)$/, '')))].slice(0, 10);
-  const people = [...(opp.stakeholders ?? [])].sort((a, b) => (a.side === b.side ? 0 : a.side === 'customer' ? -1 : 1));
-  if (owner && !people.some((p) => p.email && p.email === owner.email)) people.push({ name: owner.name, title: owner.title || 'Solution Engineer', email: owner.email, side: 'internal', povRole: 'Checkmarx technical lead' });
+  // The customer's people first, then Checkmarx's, the SE last. Someone is Checkmarx's when marked so, or when their
+  // email is at the SE's domain or checkmarx.com (people typed on the Customer tab without changing the side). People
+  // kept out of the deck (Customer tab: "In the deck" off) are on invites and notes only.
+  const domain = (e) => String(e ?? '').toLowerCase().split('@')[1] ?? '';
+  const ours = new Set(['checkmarx.com', domain(owner?.email)].filter(Boolean));
+  const isCx = (p) => p.side === 'internal' || ours.has(domain(p.email));
+  const same = (p) => owner?.email && p.email && p.email.toLowerCase() === owner.email.toLowerCase();
+  const rank = (p) => (same(p) ? 2 : isCx(p) ? 1 : 0);
+  const people = (opp.stakeholders ?? []).filter((p) => p.inDeck !== false).map((p) => (isCx(p) ? { ...p, side: 'internal' } : p)).map((p, i) => [p, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([p]) => p);
+  if (owner && !people.some(same)) people.push({ name: owner.name, title: owner.title || 'Solution Engineer', email: owner.email, side: 'internal', povRole: 'Checkmarx technical lead' });
   const am = people.find((p) => p.side === 'internal' && AM_ROLES.includes(p.povRole) && p.email !== owner?.email) ?? people.find((p) => p.side === 'internal' && (/account|sponsor|sales|ae\b/i.test(`${p.title} ${p.povRole}`)) && p.email !== owner?.email);
   // The POV team's solution engineers: the opportunity's SE first, then any others added to it.
   const ses = [owner && { name: owner.name, title: owner.title || 'Solution Engineer', email: owner.email }, ...people.filter((p) => p.side === 'internal' && SE_ROLES.includes(p.povRole) && p !== am && (!owner?.email || p.email !== owner.email)).map((p) => ({ name: p.name, title: p.title || 'Solution Engineer', email: p.email }))].filter(Boolean);

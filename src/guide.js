@@ -96,7 +96,7 @@ export function rwReport(opp, story, { owner = null, catalog = null, texts = {},
   });
 
   // Team and environment
-  const people = [...(opp.stakeholders ?? [])];
+  const people = [...(opp.stakeholders ?? [])].filter((p) => p.inDeck !== false);
   if (owner && !people.some((p) => p.email && p.email === owner.email)) people.push({ name: owner.name, email: owner.email, side: 'internal', povRole: 'Checkmarx technical lead' });
   const row = (p) => `<tr><td>${esc(p.name)}</td><td>${or(p.povRole, 'role')}</td><td>${p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : tbd('email')}</td></tr>`;
   const theirs = people.filter((p) => p.side !== 'internal');

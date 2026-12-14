@@ -903,7 +903,7 @@ test('the POV WIP deck: toolchain, plan, meetings, the APMA report read from its
       startDate: '2026-11-02',
       endDate: '2026-11-30',
       criteria: [{ capabilityId: 'sast', priority: 'must' }, { capabilityId: 'dev-assist', priority: 'must' }],
-      stakeholders: [{ name: 'Pat Doe', email: 'pat@initech.example', side: 'customer', povRole: 'POV admin' }],
+      stakeholders: [{ name: 'Sam Cx', email: 'sam@checkmarx.com', side: 'customer', title: 'Account Executive' }, { name: 'Pat Doe', email: 'pat@initech.example', side: 'customer', povRole: 'POV admin' }, { name: 'Morgan Boss', email: 'morgan@initech.example', side: 'customer', title: 'VP Engineering', inDeck: false }],
       sessions: [{ type: 'launch', date: '2026-11-02', title: 'POV launch', did: 'Onboarding complete\nSCM connected', theirNext: 'Internal testing', status: 'done' }, { type: 'wrapup', date: '2099-01-01', title: 'Wrap-up call' }],
       toolchain: { ide: { tools: ['VS Code'], access: 'add plugins' }, scm: ['Bitbucket'], languages: 'Java' },
       plan: { outOfScope: 'Production' },
@@ -911,7 +911,7 @@ test('the POV WIP deck: toolchain, plan, meetings, the APMA report read from its
   });
   assert.equal(o.status, 201, JSON.stringify(o.body));
   const opp = o.body.opportunity;
-  assert.equal(opp.stakeholders[0].povRole, 'POV admin');
+  assert.equal(opp.stakeholders.find((p) => p.name === 'Pat Doe').povRole, 'POV admin');
   assert.equal(opp.sessions.find((s) => s.type === 'launch').did, 'Onboarding complete\nSCM connected');
   assert.deepEqual(opp.toolchain.ide, { tools: ['VS Code'], access: 'add plugins' });
   assert.deepEqual(opp.toolchain.scm.tools, ['Bitbucket']);
@@ -945,6 +945,11 @@ test('the POV WIP deck: toolchain, plan, meetings, the APMA report read from its
   };
   const plain = await get();
   const texts = (await slideTexts(plain)).join(' | ');
+  // The environment slide: the customer's people first, Checkmarx's after (one typed as a customer, with a
+  // checkmarx.com email), and nobody kept out of the deck.
+  const envText = (await slideTexts(plain)).find((t) => t.includes('POV Environment Details'));
+  assert.ok(envText.indexOf('Pat Doe') < envText.indexOf('Sam Cx'), 'customers on top, Checkmarx after');
+  assert.ok(!texts.includes('Morgan Boss'), 'someone kept out of the deck is not in it');
   for (const t of ['INITECH WIP', 'Executive Overview', 'Tailored to Your DevSecOps', 'APMA Assessment', 'Pat Doe', 'POV Plan &amp; Timeline', 'POV Environment Details', 'Bitbucket', 'add plugins', 'Production', 'Test Plan Overview', 'Meeting Notes', 'Onboarding complete', 'Internal testing']) assert.ok(texts.includes(t), `the deck has “${t}”`);
 
   // The team's template: only those who manage settings upload it; its look is kept, its slides are not.

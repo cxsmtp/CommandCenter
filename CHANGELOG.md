@@ -2,6 +2,10 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.127 · 2026-12-14
+
+**Customer tab: people on invites and notes only; deck people customers first; meeting attendees picked**
+
 ## 1.0.126 · 2026-12-12
 
 **Portfolio: POVs with evidence waiting for the SE to check and confirm say so**
