@@ -2,6 +2,14 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.134 · 2026-12-14
+
+**Decks: Checkmarx logo top left of the cover and small at the bottom left of every slide; dark customer logos on a white plate**
+
+The small logo takes the place of the "Checkmarx" name (also the template's own, in its masters and layouts) once a
+Checkmarx logo is set in Settings → Branding. A customer logo that is dark, or a picture with its own background,
+sits on a white plate so it shows on the dark cover.
+
 ## 1.0.133 · 2026-12-14
 
 **Logos may be SVG (made a transparent PNG for the slides); shorter Portfolio column names**

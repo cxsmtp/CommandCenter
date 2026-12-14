@@ -309,10 +309,11 @@ export function platformSlide(pptx, view, { band = true } = {}) {
     { x: X(80), y: Y(605), w: X(600), h: Y(18), fontFace: FONT, fontSize: 8, margin: 0 },
   );
   // Its own footer band in the Classic deck; in the team decks the template's (or the deck's) footer shows instead.
-  if (!band) return;
+  if (!band) return slide;
   slide.addShape(pptx.ShapeType.rect, { x: 0, y: Y(669), w: 13.333, h: Y(60), fill: { color: VIOLET }, line: { color: VIOLET } });
   slide.addText('Checkmarx', { x: X(52), y: Y(686), w: X(200), h: Y(26), fontFace: FONT, fontSize: 11, bold: true, color: 'FFFFFF', margin: 0, valign: 'middle' });
   slide.addText('1', { x: X(1240), y: Y(686), w: X(50), h: Y(26), fontFace: FONT, fontSize: 8, color: 'FFFFFF', margin: 0, valign: 'middle', align: 'right' });
+  return slide;
 }
 
 let pageNo = 1;

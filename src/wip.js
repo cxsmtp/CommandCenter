@@ -17,6 +17,7 @@ import { TOOLCHAIN, DEVSECOPS, PLAN_DEFAULTS, AM_ROLES, SE_ROLES } from './toolc
 import { fillCover, fillPlan, fillEnvironment, fillTestPlan } from './template-fill.js';
 import { fillCoverSlide, fillOverviewSlide, fillPlanSlide, fillTestSlide, fillNotesSlide, fillShotSlide, picRelOf, MONTH_NAMES } from './template-slides.js';
 import { DEFAULT_LAYOUT, DEFAULT_VARIANTS } from './deck-templates.js';
+import { needsPlate } from './logo-tone.js';
 
 const BG = '170B2B';
 // The Checkmarx cover logo (the X in violet lines), used exactly as given: transparent, the slide's own 16:9 shape, so it
@@ -41,24 +42,55 @@ export function fitAdded(text, box, min = 7) {
   return min;
 }
 /**
- * Where the logos go on a cover: top right, the customer's then Checkmarx's, each fitted in its box with its own shape
- * kept (never stretched). Inches on a wide slide.
+ * Where the logos go on a cover: Checkmarx's top left, the customer's top right, each fitted in its box with its own
+ * shape kept (never stretched). A dark customer logo (or a picture with its own background) sits on a white plate, so
+ * it shows on the dark slide. Inches on a wide slide.
  */
 export function logoBoxes(logos = {}) {
-  const list = [logos.customer, logos.cx].filter((l) => l?.w && l?.h);
   const BW = 2.4;
   const BH = 0.7;
-  const GAP = 0.45;
-  let right = 12.85;
   const out = [];
-  for (const l of list.reverse()) {
-    const k = Math.min(BW / l.w, BH / l.h);
-    const w = l.w * k;
-    const h = l.h * k;
-    out.unshift({ logo: l, x: right - w, y: 0.45 + (BH - h) / 2, w, h });
-    right -= w + GAP;
+  const fit = (l, bw, bh) => {
+    const k = Math.min(bw / l.w, bh / l.h);
+    return [l.w * k, l.h * k];
+  };
+  if (logos.cx?.w && logos.cx?.h) {
+    const [w, h] = fit(logos.cx, BW, BH);
+    out.push({ logo: logos.cx, x: 0.5, y: 0.45 + (BH - h) / 2, w, h });
+  }
+  if (logos.customer?.w && logos.customer?.h) {
+    const right = 12.85;
+    if (needsPlate(logos.customer)) {
+      const P = 0.12;
+      const [w, h] = fit(logos.customer, BW - 2 * P, BH - 2 * P);
+      const plate = { x: right - w - 2 * P, y: 0.45 + (BH - h - 2 * P) / 2, w: w + 2 * P, h: h + 2 * P };
+      out.push({ logo: logos.customer, x: plate.x + P, y: plate.y + P, w, h, plate });
+    } else {
+      const [w, h] = fit(logos.customer, BW, BH);
+      out.push({ logo: logos.customer, x: right - w, y: 0.45 + (BH - h) / 2, w, h });
+    }
   }
   return out;
+}
+/** The small Checkmarx logo at the bottom left of every slide but the cover. */
+export function markBox(cx) {
+  if (!cx?.w || !cx?.h) return null;
+  const h = 0.26;
+  const w = Math.min(1.5, (cx.w / cx.h) * h);
+  const hh = (cx.h / cx.w) * w;
+  return { logo: cx, x: 0.4, y: 7.06 + (h - hh) / 2, w, h: hh };
+}
+/** A slide, layout or master without its "Checkmarx" name text box (the small logo takes its place). */
+export function dropNameText(xml) {
+  return String(xml).replace(/<p:sp>(?:(?!<\/p:sp>)[\s\S])*?<\/p:sp>/g, (sp) => {
+    const text = [...sp.matchAll(/<a:t>([^<]*)<\/a:t>/g)].map((m) => m[1]).join('').trim();
+    return /^checkmarx$/i.test(text) ? '' : sp;
+  });
+}
+/** A white plate behind a logo, on a slide that comes from the template's own XML. */
+function addedPlate({ x, y, w, h }, f, id) {
+  const E = (v) => Math.round(v * 914400 * f);
+  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="Kendra logo plate ${id}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="${E(x)}" y="${E(y)}"/><a:ext cx="${E(w)}" cy="${E(h)}"/></a:xfrm><a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val 12000"/></a:avLst></a:prstGeom><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr></p:sp>`;
 }
 /** A picture for a slide that comes from the template's own XML. */
 function addedPic({ x, y, w, h }, rid, f, id) {
@@ -121,6 +153,7 @@ export async function wipDeck(opp, { story, owner, catalog, template = null, mod
   pptx.layout = 'LAYOUT_WIDE';
   pptx.title = `${opp.customer} — ${results ? 'POV results' : 'POV work in progress'}`;
   const templated = Boolean(template);
+  const mark = markBox(logos?.cx);
   // In the team's template, everything Kendra writes takes the template's own fonts (its theme's body font), so the
   // deck reads as one; Kendra's own designs keep theirs.
   FONT = templated ? '+mn-lt' : 'Aptos';
@@ -160,7 +193,12 @@ export async function wipDeck(opp, { story, owner, catalog, template = null, mod
     s.background = { color: BG };
     kinds.push(kind);
     made.push({ s, i: kinds.length - 1, key: curKey });
-    if (!templated) s.addText('Checkmarx', { x: 0.35, y: 7.08, w: 2, h: 0.3, fontFace: FONT, fontSize: 9, bold: true, color: WHITE, margin: 0 });
+    // Every slide but the cover: the small Checkmarx logo bottom left (Settings → Branding), else the name.
+    const k0 = typeof kind === 'string' ? kind : kind?.kind;
+    if (k0 !== 'cover') {
+      if (mark && !(typeof kind === 'object' && kind?.reuse && !kind.overlay)) s.addImage({ data: mark.logo.data, x: mark.x, y: mark.y, w: mark.w, h: mark.h });
+      else if (!templated) s.addText('Checkmarx', { x: 0.35, y: 7.08, w: 2, h: 0.3, fontFace: FONT, fontSize: 9, bold: true, color: WHITE, margin: 0 });
+    }
     return s;
   };
   const head = (s, title0, sub, accent = '') => {
@@ -193,8 +231,11 @@ export async function wipDeck(opp, { story, owner, catalog, template = null, mod
     const s = add(use.cover ? { kind: 'cover', reuse: 'cover', fill: coverFill, logos: boxes } : tinfo?.coverT ? { kind: 'cover', reuse: 'coverT', fill: coverFill, logos: boxes } : 'cover');
     const logo = coverLogoData();
     if (logo) s.addImage({ data: logo, x: 0, y: 0, w: 13.333, h: 7.5 });
-    // The Checkmarx logo (Settings → Branding) and the customer's (the POV's Customer tab), top right.
-    for (const b of boxes) s.addImage({ data: b.logo.data, x: b.x, y: b.y, w: b.w, h: b.h });
+    // The Checkmarx logo (Settings → Branding) top left and the customer's (the POV's Customer tab) top right.
+    for (const b of boxes) {
+      if (b.plate) s.addShape(pptx.ShapeType.roundRect, { ...b.plate, rectRadius: 0.06, fill: { color: 'FFFFFF' }, line: { color: 'FFFFFF', width: 0 } });
+      s.addImage({ data: b.logo.data, x: b.x, y: b.y, w: b.w, h: b.h });
+    }
     s.addText(C.toUpperCase(), { x: 0.5, y: 2.6, w: 9, h: 0.8, fontFace: FONT, fontSize: 38, bold: true, color: WHITE, margin: 0 });
     s.addText(results ? 'CxOne Platform: Proof of Value Results' : 'CxOne Platform: Proof of Value Guide', { x: 0.5, y: 3.35, w: 9, h: 0.6, fontFace: FONT, fontSize: 26, color: ORANGE, margin: 0 });
     const who = [c.am, ...c.ses].filter(Boolean);
@@ -382,7 +423,8 @@ export async function wipDeck(opp, { story, owner, catalog, template = null, mod
   // right after the cover; the template's footer shows instead of its own band.
   const sAge = () => {
     if (!story?.platform) return;
-    platformSlide(pptx, story.platform, { band: false });
+    const s = platformSlide(pptx, story.platform, { band: false });
+    if (mark && s) s.addImage({ data: mark.logo.data, x: mark.x, y: mark.y, w: mark.w, h: mark.h });
     kinds.push('content');
     slideKeys.push(curKey);
   };
@@ -856,6 +898,7 @@ export async function wipDeck(opp, { story, owner, catalog, template = null, mod
     const s = pptx.addSlide();
     s.background = { color: BG };
     s.addText([{ text: 'Secure what ', options: { color: WHITE } }, { text: 'comes next.', options: { color: ORANGE } }], { x: 0.8, y: 3.0, w: 11, h: 1.4, fontFace: FONT, fontSize: 54, margin: 0 });
+    if (mark) s.addImage({ data: mark.logo.data, x: mark.x, y: mark.y, w: mark.w, h: mark.h });
     made.push({ s, i: kinds.length - 1, key: curKey });
   } else made.push({ s: pptx.addSlide(), i: kinds.length - 1, key: curKey }); // replaced by the template's own closing slide
   };
@@ -1278,7 +1321,7 @@ export async function wipDeck(opp, { story, owner, catalog, template = null, mod
   }
 
   const out = await pptx.write({ outputType: 'nodebuffer' });
-  const buf = template ? await intoTemplate(template, out, kinds) : out;
+  const buf = template ? await intoTemplate(template, out, kinds, { mark }) : out;
   // (A closing slide the template does not have is left out of the file: so of the keys too.)
   buf.slideKeys = slideKeys.filter((k, i) => !(template && kinds[i] === 'closing' && !tinfo?.closing));
   return buf;
@@ -1387,11 +1430,13 @@ function scaleXml(xml, f) {
     .replace(/(<a:(?:rPr|defRPr|endParaRPr)\b[^>]*?\bsz=")(\d+)"/g, (_, a, sz) => `${a}${Math.round((Number(sz) * f) / 100) * 100}"`);
 }
 
-export async function intoTemplate(templateBuf, deckBuf, kinds) {
+export async function intoTemplate(templateBuf, deckBuf, kinds, { mark = null } = {}) {
   const zip = await JSZip.loadAsync(templateBuf);
   const gen = await JSZip.loadAsync(deckBuf);
   const t = await readTemplate(zip);
   const f = t.cx / EMU_WIDE;
+  // With the small Checkmarx logo on every slide, the masters' and layouts' "Checkmarx" name goes.
+  if (mark) for (const name of Object.keys(zip.files).filter((x) => /^ppt\/(slideLayouts|slideMasters)\/[^/]+\.xml$/.test(x))) zip.file(name, dropNameText(await zip.file(name).async('string')));
   let types = await zip.file('[Content_Types].xml').async('string');
 
   // Keep the closing slide's drawing; everything else of the template's slides goes.
@@ -1430,13 +1475,13 @@ export async function intoTemplate(templateBuf, deckBuf, kinds) {
       const clean = source.replace(/<p:sp>(?:(?!<\/p:sp>)[\s\S])*?<\/p:sp>/g, (sp) => (!/<a:t>/.test(sp) && /prst="roundRect"/.test(sp) && /<a:ln\b/.test(sp) && !/<a:solidFill>(?:(?!<\/a:solidFill>)[\s\S])*<\/a:solidFill>\s*<a:ln/.test(sp) ? '' : sp));
       xml = clean.replace('</p:spTree>', `${boxes}${k.add ? addedSp(k.add, f) : ''}</p:spTree>`);
       rels = reuse.rels.replace(/<Relationship\b[^>]*(notesSlide|comments|commentAuthors|tags)[^>]*\/>/g, '');
-      // The logos on the template's own cover: pictures of their own, top right.
+      // The logos on the template's own cover: pictures of their own (a dark one on a white plate).
       for (const [j, b] of (k.logos ?? []).entries()) {
         const to = `klogo${++media}.${b.logo.ext === 'png' ? 'png' : 'jpeg'}`;
         zip.file(`ppt/media/${to}`, b.logo.buf ?? Buffer.from(b.logo.data.split(',')[1], 'base64'));
         const rid = `rIdKLogo${j + 1}`;
         rels = rels.replace('</Relationships>', `<Relationship Id="${rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/${to}"/></Relationships>`);
-        xml = xml.replace('</p:spTree>', `${addedPic(b, rid, f, 8900 + j)}</p:spTree>`);
+        xml = xml.replace('</p:spTree>', `${b.plate ? addedPlate(b.plate, f, 8950 + j) : ''}${addedPic(b, rid, f, 8900 + j)}</p:spTree>`);
       }
       // A screenshot slide: its picture is this POV's screenshot.
       if (k.image) {
@@ -1510,6 +1555,18 @@ export async function intoTemplate(templateBuf, deckBuf, kinds) {
             zip.file(`ppt/charts/_rels/${to}.rels`, r);
           }
         }
+      }
+    }
+    // The small Checkmarx logo on the template's own slides too (Kendra's carry theirs), and the template's
+    // "Checkmarx" name in its place goes.
+    if (mark) {
+      // (Only on the template's own slides: Kendra's may say "Checkmarx" in a table.)
+      if (reuse || (kind === 'closing' && closingXml)) xml = dropNameText(xml);
+      if (kind !== 'cover' && (kind === 'closing' ? closingXml : reuse && !k.overlay)) {
+        const to = `kmark${++media}.${mark.logo.ext === 'png' ? 'png' : 'jpeg'}`;
+        zip.file(`ppt/media/${to}`, mark.logo.buf ?? Buffer.from(mark.logo.data.split(',')[1], 'base64'));
+        rels = rels.replace('</Relationships>', `<Relationship Id="rIdKMark" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/${to}"/></Relationships>`);
+        xml = xml.replace('</p:spTree>', `${addedPic(mark, 'rIdKMark', f, 8990)}</p:spTree>`);
       }
     }
     zip.file(`ppt/slides/slide${n}.xml`, xml);

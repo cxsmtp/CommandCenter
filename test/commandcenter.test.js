@@ -1012,6 +1012,21 @@ test('the POV WIP deck: toolchain, plan, meetings, the APMA report read from its
   const filled = await get();
   assert.ok(hasBoth(await coverPics(filled)), 'both logos on the team template’s cover');
   const z = await JSZip.loadAsync(filled);
+  {
+    // The small Checkmarx logo bottom left of every slide but the cover (the template's own slides too).
+    const pres0 = await z.file('ppt/presentation.xml').async('string');
+    const rels0 = await z.file('ppt/_rels/presentation.xml.rels').async('string');
+    const order = [...pres0.matchAll(/<p:sldId\b[^>]*r:id="([^"]+)"/g)].map((m) => new RegExp(`<Relationship\\b[^>]*Id="${m[1]}"[^>]*>`).exec(rels0)[0]).map((r) => /Target="([^"]+)"/.exec(r)[1]);
+    const xmls = await Promise.all(order.map((t) => z.file(`ppt/${t}`).async('string')));
+    const bare = xmls.map((x, i) => [i, order[i], (/<a:t>([^<]{0,60})/.exec(x) ?? [])[1]]).filter(([i]) => i > 0 && !/<p:pic>/.test(xmls[i]));
+    assert.deepEqual(bare, [], 'a logo on every slide after the cover');
+    assert.ok(xmls.some((x) => /name="Kendra logo 8990"/.test(x)), 'on the template’s own slides as well');
+    for (const name of Object.keys(z.files).filter((x) => /^ppt\/(slideLayouts|slideMasters)\/[^/]+\.xml$/.test(x))) {
+      const { dropNameText } = await import('../src/wip.js');
+      const xml = await z.file(name).async('string');
+      assert.equal(dropNameText(xml), xml, `no "Checkmarx" name left in ${name}`);
+    }
+  }
   const pres = await z.file('ppt/presentation.xml').async('string');
   const count = [...pres.matchAll(/<p:sldId /g)].length;
   // One slide for each, the closing one from the template; a template environment slide also brings the full one to the appendix.

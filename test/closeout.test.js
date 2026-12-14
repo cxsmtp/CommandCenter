@@ -53,3 +53,45 @@ test('slides added later join older saved orders, and stay out of orders saved s
   assert.deepEqual(chosen.results, old.results, 'taken out by a person: kept out');
   assert.deepEqual(withNewSlides(now), now, 'never twice');
 });
+
+test('cover logos: Checkmarx top left, a dark customer logo on a white plate; the small logo replaces the name', async () => {
+  const { logoBoxes, markBox, dropNameText } = await import('../src/wip.js');
+  const { pngTone } = await import('../src/logo-tone.js');
+  const zlib = await import('node:zlib');
+  // A 4×2 RGBA PNG of one colour.
+  const png = (r, g, b) => {
+    const crc = (buf) => {
+      let c = ~0;
+      for (const x of buf) {
+        c ^= x;
+        for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1;
+      }
+      return ~c >>> 0;
+    };
+    const chunk = (name, data) => {
+      const len = Buffer.alloc(4);
+      len.writeUInt32BE(data.length);
+      const body = Buffer.concat([Buffer.from(name, 'latin1'), data]);
+      const c = Buffer.alloc(4);
+      c.writeUInt32BE(crc(body));
+      return Buffer.concat([len, body, c]);
+    };
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(4, 0);
+    ihdr.writeUInt32BE(2, 4);
+    ihdr[8] = 8;
+    ihdr[9] = 6;
+    const row = Buffer.concat([Buffer.from([0]), ...Array(4).fill(Buffer.from([r, g, b, 255]))]);
+    return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(Buffer.concat([row, row]))), chunk('IEND', Buffer.alloc(0))]);
+  };
+  const pic = (buf) => ({ buf, ext: 'png', data: `image/png;base64,${buf.toString('base64')}`, w: 400, h: 100 });
+  assert.ok(pngTone(png(255, 255, 255)) > 0.95);
+  assert.ok(pngTone(png(18, 58, 51)) < 0.3);
+  const [cx, dark] = logoBoxes({ cx: pic(png(255, 255, 255)), customer: pic(png(18, 58, 51)) });
+  assert.ok(cx.x < 1 && !cx.plate, 'Checkmarx top left');
+  assert.ok(dark.x > 10 && dark.plate, 'a dark customer logo top right, on a plate');
+  assert.ok(!logoBoxes({ customer: pic(png(250, 250, 250)) })[0].plate, 'a light one without');
+  const m = markBox(pic(png(255, 255, 255)));
+  assert.ok(m.x < 1 && m.y > 6.9 && m.h <= 0.26);
+  assert.equal(dropNameText('<p:spTree><p:sp><a:t>Checkmarx</a:t></p:sp><p:sp><a:t>Checkmarx One</a:t></p:sp></p:spTree>'), '<p:spTree><p:sp><a:t>Checkmarx One</a:t></p:sp></p:spTree>');
+});
