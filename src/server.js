@@ -202,10 +202,12 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         const body = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(body.error || `The FTR command center answered ${r.status}.`);
         const items = body.items && typeof body.items === 'object' ? body.items : {};
-        db.write('ftrProjections', { at: new Date().toISOString(), ok: true, items });
+        const before = db.read('ftrProjections', {});
+        db.write('ftrProjections', { at: new Date().toISOString(), ok: true, items, asked: ids.join(',') });
         rowCache.clear();
         overviewCache.clear();
-        audit.record(by, 'opportunity', `Credit projections from the FTR command center: ${Object.keys(items).length} of ${ids.length} opportunities`);
+        // Recorded when what the FTR command center says changed (it is read every few minutes).
+        if (JSON.stringify(before.items ?? {}) !== JSON.stringify(items) || !before.ok) audit.record(by, 'opportunity', `Credit projections from the FTR command center: ${Object.keys(items).length} of ${ids.length} opportunities`);
       } catch (error) {
         const prev = db.read('ftrProjections', {});
         db.write('ftrProjections', { ...prev, at: new Date().toISOString(), ok: false, error: String(error.message).slice(0, 200) });
@@ -219,7 +221,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   const projectionOf = (opp) => {
     const id = sfOppIdOf(opp);
     const p = id ? db.read('ftrProjections', {}).items?.[id] : null;
-    return p ? { total: Number(p.total) >= 0 && p.total !== null ? Number(p.total) : null, sold: Number(p.sold) || 0, account: String(p.account ?? '').slice(0, 120), how: String(p.how ?? '') } : null;
+    return p ? { total: Number(p.total) >= 0 && p.total !== null ? Number(p.total) : null, sold: Number(p.sold) || 0, account: String(p.account ?? '').slice(0, 120), how: String(p.how ?? ''), at: typeof p.at === 'string' ? p.at.slice(0, 40) : null } : null;
   };
   // Insights: one reading of every POV a day (score, critical gaps, amount), 120 days kept, to show what moved.
   const recordReading = () => {
@@ -1850,8 +1852,15 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
 
     // Dashboards
     if (route === 'GET /overview') {
-      // The FTR command center's projections, read again in the background when the last read is 15 minutes old.
-      if (linkReady() && Date.now() - Date.parse(db.read('ftrProjections', {}).at ?? 0) > 15 * 60_000) syncProjections(user).catch(() => {});
+      // The FTR command center's projections, read again when the last read is 2 minutes old or an opportunity link
+      // changed: a report just made there shows here on this load (waited for a few seconds at most).
+      if (linkReady()) {
+        const last = db.read('ftrProjections', {});
+        const asked = [...new Set(opps.raw().map(sfOppIdOf).filter(Boolean))].join(',');
+        if (Date.now() - Date.parse(last.at ?? 0) > 2 * 60_000 || (last.asked !== undefined && last.asked !== asked)) {
+          await Promise.race([syncProjections(user).catch(() => {}), new Promise((r) => setTimeout(r, 4000))]);
+        }
+      }
       // The same scope (the people one can see) and filters give the same answer for a few seconds: worked out
       // and compressed once, served to everyone looking at it.
       const scope = [...users.visibleIds(user)].sort().join(',');
@@ -2012,6 +2021,18 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         const opp = opps.removeTenant(user, id, s);
         monitor.forget(id);
         return done(opp);
+      }
+      // The tenant tab over a longer range: 30 days (the default), 60, 90 or the tenant's whole history.
+      if (sub === 'tenant-range' && m === 'GET') {
+        const opp = viewOpp(user, id);
+        if (!opp.tenant) throw fail(400, 'Connect a Checkmarx One tenant first.');
+        const range = String(url.searchParams.get('range') ?? '30');
+        if (!['30', '60', '90', 'all'].includes(range)) throw fail(400, 'The range is 30, 60 or 90 days, or all.');
+        try {
+          return send(res, 200, await monitor.range(id, range, { povId: id, fresh: url.searchParams.get('fresh') === '1' }));
+        } catch (error) {
+          throw fail(502, `Checkmarx One did not answer for that range: ${String(error.message).slice(0, 200)}`);
+        }
       }
       if (sub === 'refresh' && m === 'POST') {
         const opp = viewOpp(user, id);

@@ -10,7 +10,7 @@ import { deriveConnection } from '../src/cxone/endpoints.js';
 import { evaluate, tenantFacts, DEFAULT_CATALOG } from '../src/catalog.js';
 import { draft } from '../src/mail.js';
 
-let mock, app, base, dataDir;
+let mock, app, base, dataDir, tenantsRef;
 const jar = new Map();
 const H = { 'X-Requested-With': 'Kendra', 'Content-Type': 'application/json' };
 async function call(who, p, { method = 'GET', body, raw = false } = {}) {
@@ -47,6 +47,7 @@ before(async () => {
   const tenants = { alpha: seedTenant('alpha', { projects: 6, scans: 15, seed: 5 }), beta: seedTenant('beta', { projects: 3, scans: 4, seed: 9 }), revoked: seedTenant('revoked') };
   tenants.alpha.active.push({ id: 'alpha-run', projectId: 'alpha-p1', projectName: 'alpha/web-portal', status: 'Running', branch: 'main', createdAt: new Date().toISOString(), engines: ['sast'] });
   tenants.alpha.scans[0] = { ...tenants.alpha.scans[0], status: 'Completed', sourceOrigin: 'Jenkins', engines: ['sast', 'sca', 'ai'], metadata: { configs: [{ type: 'ai', value: { fusionEnabled: 'true' } }] } };
+  tenantsRef = tenants;
   mock = await startMock({ tenants, rejectTenants: ['revoked'] });
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-test-'));
   process.env.CC_ADMIN_PASSWORD = 'admin-password-123';
@@ -1428,4 +1429,31 @@ test('Insights, deeper: forecast categories, outcomes, SE workload, capabilities
   assert.deepEqual(m.movers.map((x) => [x.id, x.delta]), [['a', 22], ['b', -15]], 'small moves are not news');
   assert.equal(m.movers[1].why, 'No scans for 6 days');
   assert.deepEqual(Object.keys(dayReading(rows)).sort(), ['a', 'b', 'c'], 'won and lost are not read');
+});
+
+test('the tenant tab shows 30 days by default, and 60, 90 or the whole history on request', async () => {
+  const day = 86_400e3;
+  const alpha = tenantsRef.alpha;
+  const base0 = alpha.scans[0];
+  const old = (id, days, extra = {}) => ({ ...base0, id, status: 'Completed', initiator: 'old.timer@northwind.example', sourceOrigin: 'GitHub Actions', engines: ['sast'], createdAt: new Date(Date.now() - days * day).toISOString(), updatedAt: new Date(Date.now() - days * day + 600e3).toISOString(), ...extra });
+  alpha.scans.push(old('alpha-old-20', 20), old('alpha-old-45', 45), old('alpha-old-75', 75, { engines: ['iac'] }), old('alpha-old-150', 150));
+  const recent = [...alpha.active, ...alpha.scans].filter((s) => Date.now() - Date.parse(s.createdAt) <= 7 * day).length;
+  const get = (range) => call('se1', `/api/opportunities/${ids.alpha}/tenant-range?range=${range}&fresh=1`);
+  const r30 = await get('30');
+  assert.equal(r30.status, 200);
+  assert.equal(r30.body.total, recent + 1, 'the week, and the scan of 20 days ago');
+  assert.ok(r30.body.scans.some((s) => s.id === 'alpha-old-20'));
+  assert.ok(r30.body.origins.some((o) => o.name === 'GitHub Actions'));
+  assert.equal(r30.body.people['old.timer@northwind.example'].scans, 1);
+  assert.ok(r30.body.events.some((e) => e.scanId === 'alpha-old-20'));
+  assert.equal((await get('60')).body.total, recent + 2);
+  const r90 = await get('90');
+  assert.equal(r90.body.total, recent + 3);
+  assert.ok(r90.body.engines.includes('kics'));
+  const all = await get('all');
+  assert.equal(all.body.total, recent + 4, 'from the beginning');
+  assert.equal(all.body.from.slice(0, 10), new Date(Date.now() - 150 * day).toISOString().slice(0, 10), 'it starts at the oldest scan');
+  assert.equal((await get('7')).status, 400);
+  assert.equal((await call('se1', `/api/opportunities/${ids.alpha}`)).body.tenant.scans.length, recent, 'the regular read still holds the week');
+  alpha.scans = alpha.scans.filter((s) => !s.id.startsWith('alpha-old-'));
 });

@@ -16,7 +16,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
-import { collect, summarize, healthOf } from './collector.js';
+import { collect, summarize, healthOf, scansSince, rangeView, rangeFrom, RANGES } from './collector.js';
 import { CxClient } from './cxone/client.js';
 import { Vault } from './vault.js';
 import { mergeProof, historyFrom, proofScans } from './proof.js';
@@ -60,6 +60,7 @@ export class Monitor extends EventEmitter {
   #state = new Map();
   #lanes;
   #clients = new Map(); // id → { key, client }: the sign-in token is reused between reads
+  #ranges = new Map(); // `${id}|${range}` → { at, key, view | promise }: the tenant tab's longer ranges, for a few minutes
   #vault;
   stats = { reads: 0, failures: 0, lastReadMs: 0, startedAt: new Date().toISOString() };
 
@@ -268,5 +269,28 @@ export class Monitor extends EventEmitter {
 
   history(id) {
     return this.#entry(id).history;
+  }
+
+  /**
+   * The tenant tab over 30, 60 or 90 days or the tenant's whole history: its scans read from the tenant (a read on its
+   * own, not the regular one), kept for 5 minutes or until the next regular read.
+   */
+  async range(id, range, { povId = id, now = Date.now(), fresh = false } = {}) {
+    if (!(range in RANGES)) range = '30';
+    const entry = this.#entry(id);
+    const connection = this.#source.connection(id);
+    const key = `${connection.tenant}|${connection.baseUrl}|${entry.snapshot?.at ?? ''}`;
+    const slot = `${id}|${range}`;
+    const hit = this.#ranges.get(slot);
+    if (!fresh && hit?.key === key && now - hit.at < 5 * 60_000) return hit.promise;
+    const from = rangeFrom(range, now);
+    const max = range === 'all' || range === '90' ? 20_000 : 5_000;
+    const promise = this.#lanes
+      .run(() => scansSince(this.#clientFor(id, connection), from, max), { high: true })
+      .then((scans) => rangeView(entry.snapshot, scans, { range, from, povId, now, capped: scans.length >= max }));
+    this.#ranges.set(slot, { at: now, key, promise });
+    promise.catch(() => this.#ranges.delete(slot));
+    for (const [k, v] of this.#ranges) if (now - v.at > 10 * 60_000) this.#ranges.delete(k);
+    return promise;
   }
 }

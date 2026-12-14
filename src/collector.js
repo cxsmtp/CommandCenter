@@ -199,7 +199,7 @@ export function severityOf(summary) {
   return sev;
 }
 
-async function scansSince(client, since, max = MAX_SCANS) {
+export async function scansSince(client, since, max = MAX_SCANS) {
   const out = [];
   for await (const scan of client.paginate('/api/scans', { query: { 'from-date': since, sort: '-created_at' }, itemsKey: 'scans', limit: 100, maxItems: max })) {
     if (scan?.id && timeOf(scan.createdAt) >= timeOf(since)) out.push(slimScan(scan));
@@ -967,7 +967,7 @@ export function healthOf(summary, error, now = Date.now()) {
  * The activity feed: scans started, finished, failed and projects created, newest first. Built from the snapshot
  * itself, so it is right from the first read; `since` marks what is new since a given time.
  */
-export function eventsOf(snapshot, { povId = '', since = 0 } = {}) {
+export function eventsOf(snapshot, { povId = '', since = 0, from = null } = {}) {
   const events = [];
   for (const s of [...(snapshot?.active ?? []), ...(snapshot?.scans ?? [])]) {
     const running = /queued|running/i.test(s.status);
@@ -976,11 +976,51 @@ export function eventsOf(snapshot, { povId = '', since = 0 } = {}) {
     events.push({ id: `scan:${s.id}:${kind}`, povId, kind, at, scanId: s.id, projectId: s.projectId, project: s.projectName, branch: s.branch, initiator: s.initiator, origin: s.origin, engines: s.engines, scanType: s.scanType, reason: s.reason });
   }
   for (const p of snapshot?.projects?.list ?? []) {
-    if (Date.parse(snapshot.at) - timeOf(p.createdAt) <= SCAN_WINDOW_DAYS * DAY) events.push({ id: `project:${p.id}`, povId, kind: 'project', at: p.createdAt, projectId: p.id, project: p.name });
+    if (from ? timeOf(p.createdAt) >= timeOf(from) : Date.parse(snapshot.at) - timeOf(p.createdAt) <= SCAN_WINDOW_DAYS * DAY) events.push({ id: `project:${p.id}`, povId, kind: 'project', at: p.createdAt, projectId: p.id, project: p.name });
   }
   const seen = new Set();
   return events
     .filter((e) => e.at && !seen.has(e.id) && seen.add(e.id))
     .map((e) => ({ ...e, fresh: since > 0 && timeOf(e.at) > since }))
     .sort((a, b) => timeOf(b.at) - timeOf(a.at));
+}
+
+/** The ranges the tenant tab offers: days back, or the tenant's whole history. */
+export const RANGES = { 30: 30, 60: 60, 90: 90, all: null };
+export const BEGINNING = '2000-01-01T00:00:00.000Z';
+
+/** Where a range starts: `days` back from now, or the beginning of the tenant. */
+export function rangeFrom(range, now = Date.now()) {
+  const days = RANGES[range];
+  return days ? new Date(now - days * DAY).toISOString() : BEGINNING;
+}
+
+/**
+ * What the tenant tab shows for a longer range than the latest read's week: the scans of the range (read from the
+ * tenant), with their count, where they came from, the engines used, the activity, each person's scans and each
+ * project's last scan. The rest (projects, findings, credits, sign-ins) stays the latest read's.
+ */
+export function rangeView(snapshot, scans, { range = '30', from = rangeFrom(range), povId = '', now = Date.now(), capped = false, shown = 200 } = {}) {
+  const list = [...scans].filter((s) => timeOf(s.createdAt) >= timeOf(from)).sort((a, b) => timeOf(b.createdAt) - timeOf(a.createdAt));
+  const at = snapshot?.at ?? new Date(now).toISOString();
+  const view = { ...(snapshot ?? {}), at, scans: list };
+  const lastScan = {};
+  for (const s of list) if (s.projectId && !lastScan[s.projectId]) lastScan[s.projectId] = { status: s.status, scanType: s.scanType, createdAt: s.createdAt, updatedAt: s.updatedAt ?? null };
+  const people = peopleActivity(view, now);
+  const oldest = list.length ? list[list.length - 1].createdAt : null;
+  return {
+    range: String(range),
+    from: range === 'all' ? oldest : from,
+    total: list.length,
+    capped,
+    fusion: list.filter((x) => x.scanType === 'fusion').length,
+    last: list.filter((x) => x.scanType === 'last').length,
+    failed: list.filter((x) => /^failed$/i.test(x.status)).length,
+    origins: [...list.reduce((m, x) => (x.origin ? m.set(x.origin, (m.get(x.origin) ?? 0) + 1) : m), new Map())].sort((a, b) => b[1] - a[1]).map(([name, count]) => ({ name, count })),
+    engines: [...new Set(list.filter((x) => /completed|partial/i.test(x.status)).flatMap((x) => x.engines ?? []))],
+    scans: list.slice(0, shown),
+    events: eventsOf(view, { povId, from: range === 'all' ? BEGINNING : from }).slice(0, 1000),
+    people: Object.fromEntries(people.users.map((u) => [String(u.email || u.username || '').toLowerCase(), { scans: u.scans7d, lastScanAt: u.lastScanAt }]).filter(([k]) => k)),
+    lastScan,
+  };
 }

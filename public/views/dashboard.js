@@ -200,13 +200,17 @@ function ftrCell(r) {
   if (f.state === 'none') return `<b class="bad-t" title="${esc(`${asked}. None completed yet`)}">✕</b>`;
   return `<span class="muted" title="${esc(asked)}">NA</span>`;
 }
-/** Credits used / given on the POV's tenant, and the FTR command center's projection for its opportunity. */
-function creditsCell(r) {
+/** Credits used / given on the POV's tenant. */
+function povCreditsCell(r) {
   const c = r.creditUse;
+  return c?.total ? `<span title="Credits consumed / given on the POV tenant">${fmt(c.used ?? 0)}/${fmt(c.total)}</span>` : '—';
+}
+/** The credit projection the FTR command center holds for the POV's Salesforce opportunity (its report). */
+function projectionCell(r) {
   const p = r.projection;
-  const use = c?.total ? `${fmt(c.used ?? 0)}/${fmt(c.total)}` : '—';
-  const proj = p ? (p.total !== null ? `<div class="small muted" title="${esc(`${p.account}: ${p.how === 'marked' ? 'the projection marked primary' : 'the latest projection'} in the FTR command center${p.sold ? `, ${fmt(p.sold)} sold` : ''}`)}">projected ${fmt(p.total)}</div>` : '<div class="small muted">no projection yet</div>') : r.sfId ? '' : '<div class="small muted" title="Add the Salesforce opportunity link to read its projection">no opportunity link</div>';
-  return `<span title="Credits consumed / given on the tenant">${use}</span>${proj}`;
+  if (p?.total != null) return `<b title="${esc(`${p.account}: ${p.how === 'marked' ? 'the report marked primary' : 'the latest report'} in the FTR command center${p.at ? `, made ${day(p.at)}` : ''}${p.sold ? `, ${fmt(p.sold)} sold` : ''}`)}">${fmt(p.total)}</b>${p.sold ? `<div class="small muted">${fmt(p.sold)} sold</div>` : ''}`;
+  if (p) return `<span class="small muted" title="${esc(`${p.account} in the FTR command center has no report yet`)}">no report yet</span>`;
+  return r.sfId ? '<span class="small muted" title="No account in the FTR command center is on this Salesforce opportunity">not in FTR</span>' : '<span class="small muted" title="Add the Salesforce opportunity link to read its projection">no opportunity link</span>';
 }
 
 const COLS = [
@@ -235,7 +239,8 @@ const COLS = [
   { key: 'credits', label: 'Credits used', on: false, num: true, filter: 'num', v: (r) => n0(r.live?.summary?.credits?.used) },
   { key: 'saved', label: 'AI saved (h)', on: false, num: true, filter: 'num', v: (r) => (r.value?.hours ? Math.round(r.value.hours) : null) },
   { key: 'ftr', label: 'FTR', on: true, filter: 'select', v: (r) => (r.ftr?.state === 'done' ? r.ftr.letters : r.ftr?.state === 'none' ? '✕' : 'NA'), sortV: (r) => (r.ftr?.state === 'done' ? r.ftr.letters.length : r.ftr?.state === 'none' ? 0 : -1), html: ftrCell },
-  { key: 'ftrCredits', label: 'FTR credit projections', on: true, num: true, filter: 'num', v: (r) => (r.creditUse?.total ? Math.round((100 * (r.creditUse.used ?? 0)) / r.creditUse.total) : null), html: creditsCell },
+  { key: 'povCredits', label: 'POV credits', on: true, num: true, filter: 'num', v: (r) => r.creditUse?.used ?? null, html: povCreditsCell },
+  { key: 'ftrCredits', label: 'Credit projection (FTR command center)', on: true, num: true, filter: 'num', v: (r) => r.projection?.total ?? null, html: projectionCell },
   { key: 'outlook', label: 'Outlook', on: true, num: true, filter: 'num', v: (r) => n0(r.prediction?.score), html: (r) => { const sc = r.prediction?.score; return sc == null ? '—' : `<span class="score ${sc >= 70 ? 'ok' : sc >= 40 ? 'warn' : 'bad'}" title="${esc(r.prediction?.label ?? '')}">${sc}</span>`; } },
   { key: 'health', label: 'Health', on: false, filter: 'select', v: (r) => healthOf(r), html: (r) => { const h = healthOf(r); return `<span class="badge ${h === 'Needs you' ? 'bad' : h === 'Watch' ? 'warn' : h === 'On track' ? 'ok' : ''}">${h}</span>`; } },
   { key: 'status', label: 'Needs', on: true, filter: 'text', v: (r) => `${healthOf(r)} ${why(r)[1]}`, sortV: (r) => ({ 'Needs you': 0, Watch: 1, 'On track': 2, 'Before the POV': 3, Closed: 4 })[healthOf(r)] ?? 5, html: (r) => { const h = healthOf(r); const [t, x] = why(r); return `<span class="badge ${h === 'Needs you' ? 'bad' : h === 'Watch' ? 'warn' : h === 'On track' ? 'ok' : ''}">${h}</span><div class="small ${t ? `${t}-t` : 'muted'} pt-why">${esc(x)}</div>`; } },
@@ -315,7 +320,8 @@ const STAGE_GROUPS = [
 ];
 function tableHtml(rows, everything = rows.length) {
   // A column empty in every row says nothing: left out (it comes back when it has something).
-  const cols = shownCols().filter((c) => c.key === 'pov' || c.key === 'customer' || rows.some((r) => { const v = c.v(r); return v !== null && v !== undefined && v !== '' && v !== 'none'; }));
+  // The projection column stays while a POV has a Salesforce opportunity, to say why it has none.
+  const cols = shownCols().filter((c) => c.key === 'pov' || c.key === 'customer' || (c.key === 'ftrCredits' && rows.some((r) => r.sfId || r.projection)) || rows.some((r) => { const v = c.v(r); return v !== null && v !== undefined && v !== '' && v !== 'none'; }));
   const f = ui.colFilter ?? {};
   const list = tableRows(rows);
   const opts = (c) => [...new Set(rows.map((r) => String(c.v(r) ?? '')).filter(Boolean))].sort();

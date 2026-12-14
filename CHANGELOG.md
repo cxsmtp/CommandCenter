@@ -2,6 +2,15 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.132 · 2026-12-14
+
+**Tenant tab: 30 days by default, 60, 90 or from the beginning; credit projection from the FTR command center in its own column**
+
+The tenant tab reads the scans of the chosen range from the tenant (kept 5 minutes), and its count, sources, engines,
+activity, scans, people and projects' last scan follow it. The Portfolio splits POV credits (used / given on the
+tenant) from the credit projection read from the FTR command center, which is read again every 2 minutes and when an
+opportunity link changes, so a new report there shows on the next load.
+
 ## 1.0.131 · 2026-12-14
 
 **Completing a POV: every open criterion gets its evidence or says why it was not completed; the final presentation shows what was achieved (the SE's screenshots, else drawn from the tenant) and what was not**

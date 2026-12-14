@@ -240,12 +240,42 @@ function overview(d) {
 }
 
 // ——— Live tenant ———
+// The tab's range: 30 days unless the viewer chose another (kept in their browser). Its data is read on its own.
+const RANGE_LABEL = { 30: 'last 30 days', 60: 'last 60 days', 90: 'last 90 days', all: 'since the beginning' };
+const rangeData = new Map(); // `${oppId}|${range}` → the server's answer, or { error }
+function tenantRange() {
+  try {
+    const v = localStorage.getItem('cc.tenantRange');
+    if (v in RANGE_LABEL) return v;
+  } catch {}
+  return '30';
+}
+function rangePicker(range) {
+  return `<div class="seg" role="group" aria-label="Range" style="width:auto">${Object.keys(RANGE_LABEL).map((k) => `<button type="button" data-range="${k}" aria-pressed="${k === range}">${k === 'all' ? 'From the beginning' : `${k} days`}</button>`).join('')}</div>`;
+}
+
 function tenant(d) {
   const o = d.opportunity;
   if (!o.tenant) return `<div class="hero-empty"><h2>No Checkmarx One tenant yet</h2><p>Paste the POV tenant's API key. Its scans, failures, Fusion and LAST scans, credits and the integrations used are then read every ${state.overview?.intervalMinutes ?? 10} minutes, and the success criteria pick up the evidence.</p>${current.canEdit ? '<button class="btn primary" data-act="connect">Connect a tenant</button>' : ''}</div>`;
   const r = d.row;
   const s = r.live?.summary;
-  const t = d.tenant;
+  const range = tenantRange();
+  const R = rangeData.get(`${o.id}|${range}`);
+  const ready = R && !R.error;
+  // Until the range is read: the latest read's week, said so.
+  const span = ready ? RANGE_LABEL[range] : 'last 7 days';
+  const status = ready ? (R.capped ? ` · the newest ${fmt(R.total)} scans` : '') : R?.error ? ` · ${RANGE_LABEL[range]} could not be read: ${R.error}` : ` · reading the ${RANGE_LABEL[range]}…`;
+  const t0 = d.tenant;
+  const t = ready
+    ? {
+        ...t0,
+        scans: R.scans,
+        events: R.events,
+        projects: (t0?.projects ?? []).map((p) => ({ ...p, lastScan: R.lastScan[p.id] ?? null })),
+        people: t0?.people ? { ...t0.people, users: t0.people.users.map((u) => ({ ...u, scans7d: R.people[String(u.email || u.username || '').toLowerCase()]?.scans ?? 0 })) } : t0?.people,
+      }
+    : t0;
+  const scanTotal = ready ? R.total : (t?.scans ?? []).length;
   const muteUntil = o.mute?.until;
   const scanCols = [
     { label: 'Started', key: (x) => Date.parse(x.createdAt) || 0, html: (x) => `<span title="${esc(when(x.createdAt))}">${ago(x.createdAt)}</span>` },
@@ -261,7 +291,7 @@ function tenant(d) {
   ];
   const projCols = [
     { label: 'Project', key: (p) => p.name, html: (p) => `${esc(p.name)}${p.repoUrl ? `<div class="small muted">${esc(p.repoUrl)}</div>` : ''}` },
-    { label: 'Last scan (7d)', key: (p) => p.lastScan?.status ?? '', html: (p) => (p.lastScan ? `<span class="status ${esc(p.lastScan.status)}">${esc(p.lastScan.status)}</span> ${scanTypeBadge(p.lastScan.scanType)} <span class="small muted">${ago(p.lastScan.updatedAt ?? p.lastScan.createdAt)}</span>` : '<span class="muted">—</span>') },
+    { label: ready ? 'Last scan' : 'Last scan (7d)', key: (p) => p.lastScan?.status ?? '', html: (p) => (p.lastScan ? `<span class="status ${esc(p.lastScan.status)}">${esc(p.lastScan.status)}</span> ${scanTypeBadge(p.lastScan.scanType)} <span class="small muted">${ago(p.lastScan.updatedAt ?? p.lastScan.createdAt)}</span>` : '<span class="muted">—</span>') },
     { label: 'Critical', n: true, key: (p) => p.findings?.critical ?? -1, html: (p) => fmt(p.findings?.critical) },
     { label: 'High', n: true, key: (p) => p.findings?.high ?? -1, html: (p) => fmt(p.findings?.high) },
     { label: 'Medium', n: true, key: (p) => p.findings?.medium ?? -1, html: (p) => fmt(p.findings?.medium) },
@@ -276,15 +306,16 @@ function tenant(d) {
   return `
     <div class="crit-top">
       <div><span class="health"><span class="dot ${r.live.refreshing ? 'loading' : r.live.health}"></span>${esc(r.live.refreshing ? 'Reading…' : HEALTH[r.live.health])}${s ? ` · read ${ago(s.at)}` : ''}</span>
-        <div class="small muted">${esc(o.tenant.tenant)} · ${esc(o.tenant.regionLabel)}${o.tenant.keyExpiresAt ? ` · key expires ${day(o.tenant.keyExpiresAt)}` : ''}${muteUntil ? ` · alerts muted` : ''}</div></div>
+        <div class="small muted">${esc(o.tenant.tenant)} · ${esc(o.tenant.regionLabel)}${o.tenant.keyExpiresAt ? ` · key expires ${day(o.tenant.keyExpiresAt)}` : ''}${muteUntil ? ` · alerts muted` : ''}</div><div class="small muted" id="rangeState">Showing: ${esc(span)}${esc(status)}</div></div>
       <span class="spacer"></span>
+      ${rangePicker(range)}
       <button class="btn" data-act="refresh">Refresh now</button>
       <button class="btn ghost" data-act="tenant-tools" aria-label="More">•••</button>
     </div>
     ${r.live.error && r.live.health === 'failed' ? `<div class="panel body bad-t" style="margin-bottom:14px">Last read failed ${ago(r.live.error.at)}: ${esc(r.live.error.message)}</div>` : ''}
     ${t?.errors?.length ? `<div class="panel body small muted" style="margin-bottom:14px">Partly read: ${esc(t.errors.map((e) => `${e.part}: ${e.message}`).join(' · '))}</div>` : ''}
     <div class="headline headline-4">
-      <div><b>${fmt(s?.scans7d)}</b><span>scans this week</span></div>
+      <div><b>${fmt(ready ? R.total : s?.scans7d)}</b><span>scans, ${esc(span)}</span></div>
       <div class="${s?.failed24h ? 'bad' : ''}"><b>${fmt(s?.failed24h)}</b><span>failed today</span></div>
       <div><b>${fmt(s ? s.running + s.queued : null)}</b><span>running now</span></div>
       <div class="${s?.findings?.critical ? 'bad' : ''}"><b>${fmt(s?.findings?.critical)}<small class="muted"> / ${fmt(s?.findings?.high)}</small></b><span>critical / high</span></div>
@@ -295,18 +326,18 @@ function tenant(d) {
         ${c.total ? `<div class="progress" style="margin:10px 0"><span style="width:${Math.min(100, (100 * (c.used ?? 0)) / c.total)}%"></span></div>` : ''}
         <div class="small muted">AI actions in 30 days: ${fmt(c.actions?.triage)} triage · ${fmt(c.actions?.remediation)} remediation${c.actions?.other ? ` · ${fmt(c.actions.other)} other` : ''}${c.state ? ` · enforcement ${esc(c.state)}` : ''}</div>` : '<span class="muted">This tenant does not report credits (no AI licence, or the key lacks the permission).</span>'}
       </div></section>
-      <section class="panel"><div class="head"><h3>Integrations & engines seen</h3><span class="small muted">last 7 days</span></div><div class="body stack" style="gap:8px">
-        <div><span class="small muted">Scans came from</span><div class="row small">${(s?.origins ?? []).map((x) => `<span class="badge">${esc(x.name)} · ${x.count}</span>`).join('') || '<span class="muted">—</span>'}</div></div>
-        <div><span class="small muted">Engines in completed scans</span><div class="row small">${(s?.engines ?? []).map((e) => `<span class="badge">${esc(e)}</span>`).join('') || '<span class="muted">—</span>'}</div></div>
+      <section class="panel"><div class="head"><h3>Integrations & engines seen</h3><span class="small muted">${esc(span)}</span></div><div class="body stack" style="gap:8px">
+        <div><span class="small muted">Scans came from</span><div class="row small">${((ready ? R.origins : s?.origins) ?? []).map((x) => `<span class="badge">${esc(x.name)} · ${x.count}</span>`).join('') || '<span class="muted">—</span>'}</div></div>
+        <div><span class="small muted">Engines in completed scans</span><div class="row small">${((ready ? R.engines : s?.engines) ?? []).map((e) => `<span class="badge">${esc(e)}</span>`).join('') || '<span class="muted">—</span>'}</div></div>
         <div><span class="small muted">Code hosts of projects</span><div class="row small">${hosts.map((h) => `<span class="badge">${esc(h)}</span>`).join('') || '<span class="muted">—</span>'}</div></div>
         <div><span class="small muted">AI settings</span><div class="row small">${ai ? `<span class="badge ${ai.fusionEnabled ? 'fusion' : ''}">Fusion ${ai.fusionEnabled === null ? 'not set' : ai.fusionEnabled ? 'on' : 'off'}</span><span class="badge ${ai.llmBased ? 'last' : ''}">LLM-based scanning ${ai.llmBased === null ? 'not set' : ai.llmBased ? 'on' : 'off'}</span>${ai.model ? `<span class="badge">Model ${esc(ai.model)}</span>` : ''}` : '<span class="muted">Not readable with this key</span>'}</div></div>
       </div></section>
     </div>
-    <details class="panel fold-panel"><summary><h3>Activity</h3><span class="small muted">${(t?.events ?? []).length} events, last 7 days</span></summary>${feed(t?.events ?? [], [d.row], { showOpp: false })}</details>
-    ${t?.people ? `<details class="panel fold-panel"><summary><h3>People</h3><span class="small muted">${t.people.users?.length ?? 0} in the tenant</span></summary>${peopleSection(t.people)}</details>` : ''}
+    <details class="panel fold-panel"><summary><h3>Activity</h3><span class="small muted">${(t?.events ?? []).length} events, ${esc(span)}</span></summary>${feed(t?.events ?? [], [d.row], { showOpp: false })}</details>
+    ${t?.people ? `<details class="panel fold-panel"><summary><h3>People</h3><span class="small muted">${t.people.users?.length ?? 0} in the tenant</span></summary>${peopleSection(t.people, ready ? span : 'last 7 days')}</details>` : ''}
     <div class="stack">
       ${t?.active?.length ? `<section class="panel"><div class="head"><h3>Running and queued</h3></div>${table('t-active', scanCols.slice(0, 8), t.active)}</section>` : ''}
-      <details class="panel fold-panel"><summary><h3>Scans</h3><span class="small muted">${(t?.scans ?? []).length} in the last 7 days${(t?.scans ?? []).length > 20 ? ' · newest 20' : ''}</span></summary>${table('t-scans', scanCols, (t?.scans ?? []).slice(0, 20))}</details>
+      <details class="panel fold-panel"><summary><h3>Scans</h3><span class="small muted">${fmt(scanTotal)}, ${esc(span)}${(t?.scans ?? []).length > 50 ? ' · newest 50' : ''}</span></summary>${table('t-scans', scanCols, (t?.scans ?? []).slice(0, 50))}</details>
       <details class="panel fold-panel"><summary><h3>Projects</h3><span class="small muted">${(t?.projects ?? []).length}</span></summary><div class="body" style="padding-bottom:0"><input type="search" id="projQ" placeholder="Find a project" style="width:100%"></div><div id="projTable">${table('t-projects', projCols, t?.projects ?? [])}</div></details>
       ${c?.byProject?.length ? `<details class="panel fold-panel"><summary><h3>Credits by project</h3><span class="small muted">last 30 days</span></summary>${table('t-credits', [
         { label: 'Project', key: (x) => x.name, html: (x) => esc(x.name) },
@@ -320,13 +351,13 @@ function tenant(d) {
 
 // ——— People in the tenant (IAM) ———
 const PEOPLE_STATUS = { active: ['Active', 'ok'], quiet: ['This week', 'warn'], inactive: ['Inactive', 'bad'], never: ['Never signed in', 'bad'], unknown: ['Not known', ''] };
-function peopleSection(p) {
+function peopleSection(p, span = 'last 7 days') {
   if (!p) return '';
   const cols = [
     { label: 'Person', key: (u) => u.name || u.email || u.username, html: (u) => `<b>${esc(u.name || u.email || u.username)}</b>${u.name && (u.email || u.username) ? `<div class="small muted">${esc(u.email || u.username)}</div>` : ''}${u.inIam ? '' : '<div class="small muted">not in IAM (service or CI account)</div>'}` },
     { label: 'Status', key: (u) => ['active', 'quiet', 'inactive', 'unknown', 'never'].indexOf(u.status), html: (u) => `<span class="badge ${PEOPLE_STATUS[u.status][1]}">${PEOPLE_STATUS[u.status][0]}</span>${u.enabled === false ? ' <span class="badge">disabled</span>' : ''}` },
     { label: 'Sign-ins 7d', n: true, key: (u) => u.logins7d ?? -1, html: (u) => (u.logins7d === null ? '—' : fmt(u.logins7d)) },
-    { label: 'Scans 7d', n: true, key: (u) => u.scans7d, html: (u) => fmt(u.scans7d) },
+    { label: span === 'last 7 days' ? 'Scans 7d' : `Scans, ${span}`, n: true, key: (u) => u.scans7d, html: (u) => fmt(u.scans7d) },
     { label: 'Last active', key: (u) => Date.parse(u.lastActiveAt) || 0, html: (u) => (u.lastActiveAt ? `<span title="${esc(when(u.lastActiveAt))}">${ago(u.lastActiveAt)}</span>` : '—') },
     { label: 'Account since', key: (u) => Date.parse(u.createdAt) || 0, html: (u) => (u.createdAt ? day(u.createdAt) : '—') },
   ];
@@ -1129,8 +1160,37 @@ const WIRES = {
   },
   tenant(main, d) {
     on(main, '[data-act="connect"]', connectTenant);
+    const redraw = () => {
+      const body = $('#tabBody');
+      if (!body || current !== d) return;
+      body.innerHTML = tenant(d);
+      WIRES.tenant(body, d);
+    };
+    const loadRange = async (fresh = false) => {
+      const range = tenantRange();
+      const k = `${d.opportunity.id}|${range}`;
+      if (!d.opportunity.tenant || (!fresh && rangeData.has(k))) return;
+      rangeData.set(k, null);
+      try {
+        rangeData.set(k, await api(`/opportunities/${oid()}/tenant-range?range=${range}${fresh ? '&fresh=1' : ''}`));
+      } catch (e) {
+        rangeData.set(k, { error: e.message });
+      }
+      if (tenantRange() === range) redraw();
+    };
+    if (!rangeData.get(`${d.opportunity.id}|${tenantRange()}`)) loadRange();
+    on(main, '[data-range]', (b) => {
+      try {
+        localStorage.setItem('cc.tenantRange', b.dataset.range);
+      } catch {}
+      redraw();
+      loadRange();
+    });
     on(main, '[data-act="refresh"]', async () => {
-      if (await attempt(() => api(`/opportunities/${oid()}/refresh`, { method: 'POST' }), 'Reading the tenant…')) setTimeout(rerender, 400);
+      if (await attempt(() => api(`/opportunities/${oid()}/refresh`, { method: 'POST' }), 'Reading the tenant…')) {
+        for (const k of [...rangeData.keys()]) if (k.startsWith(`${d.opportunity.id}|`)) rangeData.delete(k);
+        setTimeout(rerender, 400);
+      }
     });
     on(main, '[data-act="disconnect"]', async () => {
       if (!(await ask('Disconnect this tenant and delete its stored API key? Nothing changes in Checkmarx One.', { ok: 'Disconnect', danger: true }))) return;
