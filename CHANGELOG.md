@@ -2,6 +2,13 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.135 · 2026-12-14
+
+**Decks: the small Checkmarx logo on the DevSecOps slide too, and 30% smaller**
+
+The DevSecOps slide asked for the template's own slide even when there is none, so it carried neither the logo nor
+the template's; it now gets the logo like every other slide.
+
 ## 1.0.134 · 2026-12-14
 
 **Decks: Checkmarx logo top left of the cover and small at the bottom left of every slide; dark customer logos on a white plate**

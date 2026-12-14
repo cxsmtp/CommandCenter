@@ -75,10 +75,10 @@ export function logoBoxes(logos = {}) {
 /** The small Checkmarx logo at the bottom left of every slide but the cover. */
 export function markBox(cx) {
   if (!cx?.w || !cx?.h) return null;
-  const h = 0.26;
-  const w = Math.min(1.5, (cx.w / cx.h) * h);
+  const h = 0.18;
+  const w = Math.min(1.05, (cx.w / cx.h) * h);
   const hh = (cx.h / cx.w) * w;
-  return { logo: cx, x: 0.4, y: 7.06 + (h - hh) / 2, w, h: hh };
+  return { logo: cx, x: 0.4, y: 7.1 + (h - hh) / 2, w, h: hh };
 }
 /** A slide, layout or master without its "Checkmarx" name text box (the small logo takes its place). */
 export function dropNameText(xml) {
@@ -196,7 +196,8 @@ export async function wipDeck(opp, { story, owner, catalog, template = null, mod
     // Every slide but the cover: the small Checkmarx logo bottom left (Settings → Branding), else the name.
     const k0 = typeof kind === 'string' ? kind : kind?.kind;
     if (k0 !== 'cover') {
-      if (mark && !(typeof kind === 'object' && kind?.reuse && !kind.overlay)) s.addImage({ data: mark.logo.data, x: mark.x, y: mark.y, w: mark.w, h: mark.h });
+      // (A slide that will be the template's own gets it there; one the template does not have is drawn here.)
+      if (mark && !(typeof kind === 'object' && kind?.reuse && tinfo?.[kind.reuse] && !kind.overlay)) s.addImage({ data: mark.logo.data, x: mark.x, y: mark.y, w: mark.w, h: mark.h });
       else if (!templated) s.addText('Checkmarx', { x: 0.35, y: 7.08, w: 2, h: 0.3, fontFace: FONT, fontSize: 9, bold: true, color: WHITE, margin: 0 });
     }
     return s;

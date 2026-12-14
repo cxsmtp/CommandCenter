@@ -92,6 +92,6 @@ test('cover logos: Checkmarx top left, a dark customer logo on a white plate; th
   assert.ok(dark.x > 10 && dark.plate, 'a dark customer logo top right, on a plate');
   assert.ok(!logoBoxes({ customer: pic(png(250, 250, 250)) })[0].plate, 'a light one without');
   const m = markBox(pic(png(255, 255, 255)));
-  assert.ok(m.x < 1 && m.y > 6.9 && m.h <= 0.26);
+  assert.ok(m.x < 1 && m.y > 6.9 && m.h <= 0.18 && m.w <= 1.05);
   assert.equal(dropNameText('<p:spTree><p:sp><a:t>Checkmarx</a:t></p:sp><p:sp><a:t>Checkmarx One</a:t></p:sp></p:spTree>'), '<p:spTree><p:sp><a:t>Checkmarx One</a:t></p:sp></p:spTree>');
 });
