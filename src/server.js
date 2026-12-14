@@ -122,7 +122,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   };
   const brand = () => {
     const b = db.read('brand', {});
-    return { tagline: b.tagline ?? 'One line of sight', logoAt: b.logo?.at ?? null, iconAt: b.icon?.at ?? null };
+    return { tagline: b.tagline ?? 'One line of sight', logoAt: b.logo?.at ?? null, iconAt: b.icon?.at ?? null, deckLogoAt: b.deckLogo?.at ?? null };
   };
   // What the page may see of the settings: never the email server's or the proxy's secrets.
   const settings = () => {
@@ -844,7 +844,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       return send(res, 200, { user, expiresAt: users.expiresAt(token) }, { 'Set-Cookie': sessionCookie(token, 30 * 86400) });
     }
     // ——— Self-service, before signing in: forgotten passwords and joining with a work address ———
-    if (m === 'GET' && (route === 'GET /brand/logo' || route === 'GET /brand/icon')) {
+    if (m === 'GET' && (route === 'GET /brand/logo' || route === 'GET /brand/icon' || route === 'GET /brand/deckLogo')) {
       const img = db.read('brand', {})[parts[1]];
       if (!img) return send(res, 404, { error: 'Not set.' });
       return send(res, 200, Buffer.from(img.b64, 'base64'), { 'Content-Type': img.type, 'Cache-Control': 'no-cache', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'", 'X-Content-Type-Options': 'nosniff' });
@@ -1191,9 +1191,13 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const all = fullSettings();
       if ('orgName' in b) all.orgName = text(b.orgName, 80) || DEFAULT_SETTINGS.orgName;
       if ('tagline' in b) cur.tagline = text(b.tagline, 60);
-      for (const k of ['logo', 'icon']) {
+      for (const k of ['logo', 'icon', 'deckLogo']) {
         if (b[k] === null) delete cur[k];
-        else if (b[k]) cur[k] = imageFrom(b[k]);
+        else if (b[k]) {
+          // The presentations' Checkmarx logo goes into PowerPoint: a PNG or JPEG picture.
+          if (k === 'deckLogo' && !/^data:image\/(png|jpeg);/.test(b[k])) throw fail(400, 'For presentations, choose a PNG or JPEG picture.');
+          cur[k] = imageFrom(b[k]);
+        }
       }
       if (['auto', 'light', 'dark'].includes(b.defaultMode)) all.defaultMode = b.defaultMode;
       if (THEMES.includes(b.defaultTheme)) all.defaultTheme = b.defaultTheme;
@@ -1696,7 +1700,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const designFile = designFileOf(tpl);
       const demo = demoOpportunity({ opps, actor: user, settings: fullSettings() });
       const shots = [demoScreenshot('Analytics and Dashboard'), demoScreenshot('Total scans by integration')];
-      const make = () => wipDeck(placed(demo), { story: resultsData(demo), owner: user, catalog, screenshots: shots, template: designFile, mode: deck, layout, texts, variants });
+      const make = () => wipDeck(placed(demo), { story: resultsData(demo), owner: user, catalog, screenshots: shots, logos: logosOf(demo), template: designFile, mode: deck, layout, texts, variants });
       if (tpl.classic && deck === 'results') throw fail(400, 'The Classic presentation is Kendra’s fixed design: it has no slides to arrange.');
       if (parts[2] === 'demo') {
         const buf = await make();
@@ -1704,7 +1708,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       }
       if (!(await canPreview())) return send(res, 200, { available: false });
       // Drawn once for the same template file, order, designs, titles and Kendra version (the demo's dates aside).
-      const key = fingerprint(VERSION, tpl.id, tpl.design?.at ?? '', deck, layout, variants, texts.titles, texts.adds, new Date().toISOString().slice(0, 10));
+      const key = fingerprint(VERSION, tpl.id, tpl.design?.at ?? '', deck, layout, variants, texts.titles, texts.adds, new Date().toISOString().slice(0, 10), db.read('brand', {}).deckLogo?.at ?? '');
       const buf = fs.existsSync(path.join(PREVIEWS, key, 'done.json')) ? null : await make();
       const keys = buf?.slideKeys ?? JSON.parse(fs.existsSync(path.join(PREVIEWS, key, 'keys.json')) ? fs.readFileSync(path.join(PREVIEWS, key, 'keys.json'), 'utf8') : '[]');
       const names = await previewDeck(buf, PREVIEWS, key);
@@ -2080,6 +2084,37 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         });
         return done();
       }
+      // The customer's logo, on the cover of every presentation of this POV.
+      if (sub === 'logo') {
+        const opp = viewOpp(user, id);
+        if (m === 'GET') {
+          if (!opp.logo) throw fail(404, 'No logo yet.');
+          return send(res, 200, db.vault.readFile(logoPath(opp.id)), { 'Content-Type': opp.logo.type, 'Cache-Control': 'private, max-age=300', 'X-Content-Type-Options': 'nosniff' });
+        }
+        if (!opps.canEdit(user, opps.get(id), s)) throw fail(403, 'You can view this POV but not change its logo.');
+        if (m === 'POST') {
+          const buf = await readRaw(req, 2 * 1048576);
+          const info = imageInfo(buf);
+          if (!info) throw fail(400, 'A logo is a PNG or JPEG picture.');
+          fs.mkdirSync(path.dirname(logoPath(opp.id)), { recursive: true });
+          db.vault.writeFile(logoPath(opp.id), buf, { keepPrevious: false });
+          opps.mutate(user, id, s, (o) => {
+            o.logo = { ...info, at: new Date().toISOString() };
+            (o.history ??= []).push({ at: new Date().toISOString(), by: user.id, what: 'Added the customer logo' });
+          });
+          audit.record(user, 'opportunity', `${opp.customer}: customer logo added`, { oppId: id });
+          return done();
+        }
+        if (m === 'DELETE') {
+          fs.rmSync(logoPath(opp.id), { force: true });
+          opps.mutate(user, id, s, (o) => {
+            delete o.logo;
+            (o.history ??= []).push({ at: new Date().toISOString(), by: user.id, what: 'Removed the customer logo' });
+          });
+          audit.record(user, 'opportunity', `${opp.customer}: customer logo removed`, { oppId: id });
+          return done();
+        }
+      }
       if (sub === 'screenshots') {
         const opp = viewOpp(user, id);
         const shot = parts[3] ? (opp.screenshots ?? []).find((x) => x.id === parts[3]) : null;
@@ -2257,7 +2292,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       if (sub === 'wip' && m === 'GET') {
         const opp = viewOpp(user, id);
         const { tpl, file: design } = deckFor(opp, url.searchParams.get('template'));
-        const buf = await wipDeck(placed(opp), { story: resultsData(opp), owner: users.get(opp.ownerId), catalog, screenshots: shotsOf(opp), template: design, layout: tpl?.layout, texts: tpl?.texts ?? {}, variants: tpl?.variants });
+        const buf = await wipDeck(placed(opp), { story: resultsData(opp), owner: users.get(opp.ownerId), catalog, screenshots: shotsOf(opp), logos: logosOf(opp), template: design, layout: tpl?.layout, texts: tpl?.texts ?? {}, variants: tpl?.variants });
         // Made new on every click; the name says when, in the downloader's time zone, so copies never get mixed up.
         return file(res, `${opp.customer} - POV WIP ${stampOf(new Date(), url.searchParams.get('tz'))}.pptx`, 'application/vnd.openxmlformats-officedocument.presentationml.presentation', buf, { 'Cache-Control': 'no-store' });
       }
@@ -2294,7 +2329,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         const PPTX = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
         if (want.has('wip')) {
           const tpl = fs.existsSync(WIP_TEMPLATE) ? db.vault.readFile(WIP_TEMPLATE) : null;
-          files.push({ name: `${opp.customer} - POV WIP ${stamp}.pptx`, type: PPTX, data: await wipDeck(placed(opp), { story: resultsData(opp), owner: users.get(opp.ownerId), catalog, screenshots: shotsOf(opp), template: tpl }) });
+          files.push({ name: `${opp.customer} - POV WIP ${stamp}.pptx`, type: PPTX, data: await wipDeck(placed(opp), { story: resultsData(opp), owner: users.get(opp.ownerId), catalog, screenshots: shotsOf(opp), logos: logosOf(opp), template: tpl }) });
         }
         if (want.has('deck')) files.push({ name: `${opp.customer} - POV results ${stamp}.pptx`, type: PPTX, data: await deckOf(opp) });
         if (want.has('results')) files.push({ name: `${opp.customer} - POV results ${stamp}.html`, type: 'text/html', data: Buffer.from(resultsPage(resultsData(opp))) });
@@ -2564,7 +2599,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     const orgId = db.read('deckDefaults', { org: null }).org;
     const pick = style === 'classic' ? 'builtin-classic' : style === 'team' ? (own.find((t) => t.id === orgId) ?? own[0])?.id ?? 'builtin-meridian' : style;
     const { tpl, file: design } = deckFor(opp, pick);
-    if (!tpl?.classic) return wipDeck(placed(opp), { story: resultsData(opp), owner: users.get(opp.ownerId), catalog, screenshots: shotsOf(opp), template: design, mode: 'results', live: opp.tenant ? monitor.live(opp.id) : null, layout: tpl?.layout, texts: tpl?.texts ?? {}, variants: tpl?.variants });
+    if (!tpl?.classic) return wipDeck(placed(opp), { story: resultsData(opp), owner: users.get(opp.ownerId), catalog, screenshots: shotsOf(opp), logos: logosOf(opp), template: design, mode: 'results', live: opp.tenant ? monitor.live(opp.id) : null, layout: tpl?.layout, texts: tpl?.texts ?? {}, variants: tpl?.variants });
     const snap = opp.tenant ? monitor.snapshot(opp.id) : null;
     return finalDeck(opp, { owner: users.get(opp.ownerId), live: opp.tenant ? monitor.live(opp.id) : null, people: snap ? peopleActivity(snap) : null, evidence: evidenceOf(opp), categories: catalog.categories(), org: settings().orgName, catalog, flow: flowView(placed(opp), catalog, opp.tenant ? monitor.provingSnapshot(opp.id) : null, opp.tenant ? monitor.live(opp.id).summary : null), story: resultsData(opp) });
   }
@@ -2854,6 +2889,21 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     return null;
   }
   /** The POV's screenshots with their pictures, for the decks. */
+  // The two logos on every presentation's cover: Checkmarx's (Settings → Branding) and the customer's (the POV's
+  // Customer tab), each as a picture with its size, or null.
+  function logosOf(opp) {
+    const pic = (buf) => {
+      const info = buf && imageInfo(buf);
+      return info ? { data: `${info.type};base64,${buf.toString('base64')}`, ext: info.type === 'image/png' ? 'png' : 'jpeg', buf, w: info.w, h: info.h } : null;
+    };
+    const cx = db.read('brand', {}).deckLogo;
+    let customer = null;
+    try {
+      if (opp.logo) customer = pic(db.vault.readFile(logoPath(opp.id)));
+    } catch {}
+    return { cx: cx ? pic(Buffer.from(cx.b64, 'base64')) : null, customer };
+  }
+  const logoPath = (oppId) => path.join(dataDir, 'logos', `${oppId.replace(/[^0-9a-f-]/gi, '')}.img`);
   function shotsOf(opp) {
     return (opp.screenshots ?? [])
       .map((x) => {

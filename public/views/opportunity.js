@@ -874,7 +874,10 @@ function email(d) {
     { label: 'In the deck', key: (p) => (p.inDeck !== false ? 'yes' : 'no'), html: (p) => (p.inDeck !== false ? '✓' : '<span class="muted">Not shown</span>') },
     { label: '', html: (p) => (!current.canEdit ? '' : p.owner ? (can('opps.reassign') ? '<button class="btn sm" data-act="change-se">Change</button>' : '') : `<button class="btn sm" data-edit-person="${esc(p.id)}">Edit</button> <button class="btn sm ghost danger" data-del-person="${esc(p.id)}">Remove</button>`) },
   ];
-  return `<section class="panel" style="margin-bottom:16px"><div class="head"><h3>Stakeholders &amp; POV team</h3>${current.canEdit ? `<span class="row"><button class="btn sm" data-team="am">Add AM</button><button class="btn sm" data-team="se">Add SE</button>${d.tenant?.people?.users?.length ? '<button class="btn sm" data-act="add-from-tenant">Add from Checkmarx One</button>' : ''}<button class="btn sm" data-act="add-person">Stakeholder</button><button class="btn sm" data-act="add-extra" title="A manager or anyone else who should be on the meeting invites and notes, without being named in the slide deck">Other person</button></span>` : ''}</div>${table('people', cols, rows, { empty: 'Add the customer’s champion, decision makers and your account team.' })}</section>
+  const lo = d.opportunity;
+  const logo = `<section class="panel" style="margin-bottom:16px"><div class="head"><h3>Customer logo</h3>${current.canEdit ? `<span class="row"><button class="btn sm" data-act="logo-add">${lo.logo ? 'Change' : 'Upload'}</button>${lo.logo ? '<button class="btn sm ghost danger" data-act="logo-rm">Remove</button>' : ''}<input type="file" id="logoFile" accept="image/png,image/jpeg" hidden></span>` : ''}</div>
+    <div class="row" style="align-items:center;gap:16px">${lo.logo ? `<img src="/api/opportunities/${esc(lo.id)}/logo?v=${encodeURIComponent(lo.logo.at)}" alt="${esc(lo.customer)} logo" style="max-height:48px;max-width:200px">` : ''}<span class="small muted">${lo.logo ? 'On the cover of every presentation of this POV, next to the Checkmarx logo.' : 'A PNG or JPEG: it goes on the cover of every presentation of this POV, next to the Checkmarx logo (Settings → Branding).'}</span></div></section>`;
+  return `${logo}<section class="panel" style="margin-bottom:16px"><div class="head"><h3>Stakeholders &amp; POV team</h3>${current.canEdit ? `<span class="row"><button class="btn sm" data-team="am">Add AM</button><button class="btn sm" data-team="se">Add SE</button>${d.tenant?.people?.users?.length ? '<button class="btn sm" data-act="add-from-tenant">Add from Checkmarx One</button>' : ''}<button class="btn sm" data-act="add-person">Stakeholder</button><button class="btn sm" data-act="add-extra" title="A manager or anyone else who should be on the meeting invites and notes, without being named in the slide deck">Other person</button></span>` : ''}</div>${table('people', cols, rows, { empty: 'Add the customer’s champion, decision makers and your account team.' })}</section>
   <div class="layout"><section class="panel"><div class="head"><h3>Write an email</h3></div><div class="body"><p class="small muted" style="margin:0 0 8px">Pick one: Kendra writes it from the POV, with the stakeholders filled in.</p><div class="row center">${Object.entries(state.meta.templates).map(([k, l]) => `<button class="btn sm" data-template="${k}">${esc(l)}</button>`).join('')}</div></div>
     <form id="mailForm" class="body stack" style="gap:8px" ${wants('completion') ? '' : 'hidden'}>
       <input type="hidden" name="template">
@@ -1264,6 +1267,21 @@ const WIRES = {
     });
     on(main, '[data-act="add-person"]', () => editPerson(null));
     on(main, '[data-act="add-extra"]', () => editPerson(null, { extra: true }));
+    const logoIn = main.querySelector('#logoFile');
+    on(main, '[data-act="logo-add"]', () => logoIn?.click());
+    logoIn?.addEventListener('change', async () => {
+      const f = logoIn.files[0];
+      if (!f) return;
+      const r = await fetch(`/api/opportunities/${oid()}/logo`, { method: 'POST', headers: { 'X-Requested-With': 'Kendra', 'Content-Type': f.type || 'application/octet-stream' }, body: f });
+      if (!r.ok) toast((await r.json().catch(() => ({}))).error ?? 'The logo could not be added', { bad: true });
+      else toast('Logo saved');
+      logoIn.value = '';
+      rerender();
+    });
+    on(main, '[data-act="logo-rm"]', async () => {
+      if (!(await ask('Remove the customer logo? The presentations will show the Checkmarx logo only.', { ok: 'Remove', danger: true }))) return;
+      if (await attempt(() => api(`/opportunities/${oid()}/logo`, { method: 'DELETE' }), 'Logo removed')) rerender();
+    });
     on(main, '[data-team]', (b) => addTeamMember(b.dataset.team));
     on(main, '[data-act="change-se"]', () => editDetails());
     on(main, '[data-act="add-from-tenant"]', () => addFromTenant(d));

@@ -2,6 +2,10 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.129 · 2026-12-14
+
+**Presentations: the Checkmarx logo (Settings → Branding) and the customer's logo (Customer tab) on every cover, team templates included**
+
 ## 1.0.128 · 2026-12-14
 
 **Calendar invites: the POV's meetings as one series invite (accept once, every meeting) or one file per meeting**

@@ -40,6 +40,31 @@ export function fitAdded(text, box, min = 7) {
   }
   return min;
 }
+/**
+ * Where the logos go on a cover: top right, the customer's then Checkmarx's, each fitted in its box with its own shape
+ * kept (never stretched). Inches on a wide slide.
+ */
+export function logoBoxes(logos = {}) {
+  const list = [logos.customer, logos.cx].filter((l) => l?.w && l?.h);
+  const BW = 2.4;
+  const BH = 0.7;
+  const GAP = 0.45;
+  let right = 12.85;
+  const out = [];
+  for (const l of list.reverse()) {
+    const k = Math.min(BW / l.w, BH / l.h);
+    const w = l.w * k;
+    const h = l.h * k;
+    out.unshift({ logo: l, x: right - w, y: 0.45 + (BH - h) / 2, w, h });
+    right -= w + GAP;
+  }
+  return out;
+}
+/** A picture for a slide that comes from the template's own XML. */
+function addedPic({ x, y, w, h }, rid, f, id) {
+  const E = (v) => Math.round(v * 914400 * f);
+  return `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="Kendra logo ${id}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="${E(x)}" y="${E(y)}"/><a:ext cx="${E(w)}" cy="${E(h)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`;
+}
 const xmlEsc = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 /** The added text as a PowerPoint text box, for a slide that comes from the template's own XML. */
 function addedSp({ text, box, size }, f, id = 8801) {
@@ -89,7 +114,7 @@ function contentOf(opp, story, { owner, catalog }) {
   return { caps, engines, people, am, se: owner, ses };
 }
 
-export async function wipDeck(opp, { story, owner, catalog, template = null, mode = 'wip', live = null, layout = null, texts = {}, screenshots = [], variants = {} }) {
+export async function wipDeck(opp, { story, owner, catalog, template = null, mode = 'wip', live = null, layout = null, texts = {}, screenshots = [], variants = {}, logos = {} }) {
   // The same deck, two moments: 'wip' while the POV runs, 'results' for the final readout in the team's template.
   const results = mode === 'results';
   const pptx = new PptxGenJS();
@@ -164,9 +189,12 @@ export async function wipDeck(opp, { story, owner, catalog, template = null, mod
   // 1 — Cover
   {
     const coverFill = { customer: C, results, people: [c.am, ...c.ses].filter(Boolean), date: longDay(today()) };
-    const s = add(use.cover ? { kind: 'cover', reuse: 'cover', fill: coverFill } : tinfo?.coverT ? { kind: 'cover', reuse: 'coverT', fill: coverFill } : 'cover');
+    const boxes = logoBoxes(logos);
+    const s = add(use.cover ? { kind: 'cover', reuse: 'cover', fill: coverFill, logos: boxes } : tinfo?.coverT ? { kind: 'cover', reuse: 'coverT', fill: coverFill, logos: boxes } : 'cover');
     const logo = coverLogoData();
     if (logo) s.addImage({ data: logo, x: 0, y: 0, w: 13.333, h: 7.5 });
+    // The Checkmarx logo (Settings → Branding) and the customer's (the POV's Customer tab), top right.
+    for (const b of boxes) s.addImage({ data: b.logo.data, x: b.x, y: b.y, w: b.w, h: b.h });
     s.addText(C.toUpperCase(), { x: 0.5, y: 2.6, w: 9, h: 0.8, fontFace: FONT, fontSize: 38, bold: true, color: WHITE, margin: 0 });
     s.addText(results ? 'CxOne Platform: Proof of Value Results' : 'CxOne Platform: Proof of Value Guide', { x: 0.5, y: 3.35, w: 9, h: 0.6, fontFace: FONT, fontSize: 26, color: ORANGE, margin: 0 });
     const who = [c.am, ...c.ses].filter(Boolean);
@@ -1302,6 +1330,14 @@ export async function intoTemplate(templateBuf, deckBuf, kinds) {
       const clean = source.replace(/<p:sp>(?:(?!<\/p:sp>)[\s\S])*?<\/p:sp>/g, (sp) => (!/<a:t>/.test(sp) && /prst="roundRect"/.test(sp) && /<a:ln\b/.test(sp) && !/<a:solidFill>(?:(?!<\/a:solidFill>)[\s\S])*<\/a:solidFill>\s*<a:ln/.test(sp) ? '' : sp));
       xml = clean.replace('</p:spTree>', `${boxes}${k.add ? addedSp(k.add, f) : ''}</p:spTree>`);
       rels = reuse.rels.replace(/<Relationship\b[^>]*(notesSlide|comments|commentAuthors|tags)[^>]*\/>/g, '');
+      // The logos on the template's own cover: pictures of their own, top right.
+      for (const [j, b] of (k.logos ?? []).entries()) {
+        const to = `klogo${++media}.${b.logo.ext === 'png' ? 'png' : 'jpeg'}`;
+        zip.file(`ppt/media/${to}`, b.logo.buf ?? Buffer.from(b.logo.data.split(',')[1], 'base64'));
+        const rid = `rIdKLogo${j + 1}`;
+        rels = rels.replace('</Relationships>', `<Relationship Id="${rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/${to}"/></Relationships>`);
+        xml = xml.replace('</p:spTree>', `${addedPic(b, rid, f, 8900 + j)}</p:spTree>`);
+      }
       // A screenshot slide: its picture is this POV's screenshot.
       if (k.image) {
         const rid = picRelOf(xml);

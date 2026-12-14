@@ -952,6 +952,33 @@ test('the POV WIP deck: toolchain, plan, meetings, the APMA report read from its
   assert.ok(!texts.includes('Morgan Boss'), 'someone kept out of the deck is not in it');
   for (const t of ['INITECH WIP', 'Executive Overview', 'Tailored to Your DevSecOps', 'APMA Assessment', 'Pat Doe', 'POV Plan &amp; Timeline', 'POV Environment Details', 'Bitbucket', 'add plugins', 'Production', 'Test Plan Overview', 'Meeting Notes', 'Onboarding complete', 'Internal testing']) assert.ok(texts.includes(t), `the deck has “${t}”`);
 
+  // The two logos: Checkmarx's from Settings → Branding (an Admin), the customer's from the POV (its SE).
+  const png = (w, h) => {
+    const b = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    b.writeUInt32BE(w, 16);
+    b.writeUInt32BE(h, 20);
+    return b;
+  };
+  const cxLogo = png(400, 100);
+  const custLogo = png(100, 100);
+  assert.equal((await call('se1', '/api/settings/brand', { method: 'PUT', body: { deckLogo: `data:image/png;base64,${cxLogo.toString('base64')}` } })).status, 403);
+  assert.equal((await call('admin', '/api/settings/brand', { method: 'PUT', body: { deckLogo: `data:image/png;base64,${cxLogo.toString('base64')}` } })).status, 200);
+  assert.equal((await call('admin', '/api/settings/brand', { method: 'PUT', body: { deckLogo: 'data:image/svg+xml;base64,PHN2Zy8+' } })).status, 400, 'a deck logo is a PNG or JPEG');
+  const logoUp = await fetch(`${base}/api/opportunities/${opp.id}/logo`, { method: 'POST', headers: { 'X-Requested-With': 'Kendra', Cookie: jar.get('se1'), 'Content-Type': 'image/png' }, body: custLogo });
+  assert.equal(logoUp.status, 200);
+  const coverPics = async (buf) => {
+    const zz = await JSZip.loadAsync(buf);
+    const pres = await zz.file('ppt/presentation.xml').async('string');
+    const prels = await zz.file('ppt/_rels/presentation.xml.rels').async('string');
+    const firstId = /<p:sldId\b[^>]*r:id="([^"]+)"/.exec(pres)[1];
+    const first = `ppt/${new RegExp(`Id="${firstId}"[^>]*Target="([^"]+)"|Target="([^"]+)"[^>]*Id="${firstId}"`).exec(prels).slice(1).find(Boolean)}`;
+    const rels = await zz.file(first.replace('slides/', 'slides/_rels/') + '.rels').async('string');
+    const out = [];
+    for (const m of rels.matchAll(/Target="\.\.\/media\/([^"]+)"/g)) out.push(await zz.file(`ppt/media/${m[1]}`).async('nodebuffer'));
+    return out;
+  };
+  const hasBoth = (pics) => pics.some((b) => b.equals(cxLogo)) && pics.some((b) => b.equals(custLogo));
+  assert.ok(hasBoth(await coverPics(await get())), 'both logos on Kendra’s own cover');
   // The team's template: only those who manage settings upload it; its look is kept, its slides are not.
   const tpl = plain;
   const deny = await fetch(`${base}/api/wip-template`, { method: 'POST', headers: { 'X-Requested-With': 'Kendra', Cookie: jar.get('se1') }, body: tpl });
@@ -962,6 +989,7 @@ test('the POV WIP deck: toolchain, plan, meetings, the APMA report read from its
   const bad = await fetch(`${base}/api/wip-template`, { method: 'POST', headers: { 'X-Requested-With': 'Kendra', Cookie: jar.get('admin') }, body: Buffer.from('nope') });
   assert.equal(bad.status, 400);
   const filled = await get();
+  assert.ok(hasBoth(await coverPics(filled)), 'both logos on the team template’s cover');
   const z = await JSZip.loadAsync(filled);
   const pres = await z.file('ppt/presentation.xml').async('string');
   const count = [...pres.matchAll(/<p:sldId /g)].length;
