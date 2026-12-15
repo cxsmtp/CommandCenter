@@ -1,7 +1,7 @@
 // Success criteria, a step at a time: start from one or more templates, adjust the engines and the integrations with a
 // click each (must have → nice to have → not in this POV), review, done. Used for a new opportunity, for adding
 // criteria to one, and for making or changing a template.
-import { $, esc, api, state, can, openDialog, closeDialog, peopleOptions, reloadPeople, toast, quarterSelect } from '../core.js';
+import { $, esc, api, state, can, openDialog, closeDialog, peopleOptions, reloadPeople, toast, quarterSelect, acvInput } from '../core.js';
 import { getCatalog } from './new-opportunity.js';
 
 const ENGINE_CATS = ['code', 'supply', 'aisc', 'runtime', 'agents', 'aspm'];
@@ -73,7 +73,7 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
   const sponsor = edit ? (opp.stakeholders ?? []).find((p) => p.side === 'internal' && ['Account manager', 'Checkmarx sponsor'].includes(p.povRole)) : null;
   if (edit) {
     for (const [id, list] of existing) w.manual.set(id, list.some((c) => c.priority === 'must') ? 'must' : 'nice');
-    w.details = { customer: opp.customer ?? '', name: opp.name ?? '', salesforceUrl: opp.salesforceUrl ?? '', sfTaskUrl: opp.sfTaskUrl ?? '', closeQuarter: opp.closeQuarter ?? '', sharepointUrl: opp.sharepointUrl ?? '', startDate: opp.startDate ?? '', endDate: opp.endDate ?? '', ownerId: opp.ownerId, more: true };
+    w.details = { customer: opp.customer ?? '', name: opp.name ?? '', salesforceUrl: opp.salesforceUrl ?? '', sfTaskUrl: opp.sfTaskUrl ?? '', closeQuarter: opp.closeQuarter ?? '', acv: acvInput(opp.acv), sharepointUrl: opp.sharepointUrl ?? '', startDate: opp.startDate ?? '', endDate: opp.endDate ?? '', ownerId: opp.ownerId, more: true };
     const tc = opp.toolchain ?? {};
     for (const t of TC()) {
       const known = new Set(t.tools.map(([n]) => n));
@@ -180,6 +180,7 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
       return `<label class="field">Customer<input name="customer" required maxlength="160" value="${esc(d.customer ?? '')}" placeholder="e.g. Acme Bank" autofocus></label>
         ${edit ? '' : `<div class="field">Where it stands<div class="status-pick" role="radiogroup">${[['first_call', 'First call'], ['discovery', 'Discovery'], ['technical', 'Technical sessions'], ['pov', 'POV running']].map(([k, l]) => `<button type="button" data-pick-stage="${k}" aria-pressed="${(d.stage ?? 'pov') === k}">${l}</button>`).join('')}</div><input type="hidden" name="stage" value="${esc(d.stage ?? 'pov')}"></div>`}
         <label class="field">Salesforce opportunity link <span class="muted">(optional)</span><input name="salesforceUrl" type="url" value="${esc(d.salesforceUrl ?? '')}" placeholder="Paste it from Salesforce"></label>
+        <label class="field">ACV <span class="muted small">US dollars, for example 120K</span><input name="acv" inputmode="decimal" value="${esc(d.acv ?? '')}" placeholder="120K"></label>
         <label class="field">Closing quarter <span class="muted">(as in Salesforce)</span>${quarterSelect('closeQuarter', d.closeQuarter ?? '')}</label>
         <label class="field">SFDC task link ${state.session.user.role === 'admin' ? '<span class="muted">(optional for an Admin)</span>' : ''}<input name="sfTaskUrl" type="url" ${state.session.user.role === 'admin' ? '' : 'required'} value="${esc(d.sfTaskUrl ?? '')}" placeholder="Open the POV task in Salesforce and copy the address bar"></label>
         <details class="more-details" ${d.more ? 'open' : ''}><summary class="small">More details <span class="muted">— owner, dates, SharePoint</span></summary>

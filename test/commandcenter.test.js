@@ -181,6 +181,18 @@ test('a manager’s note on a POV: written by the SE’s manager, done by the SE
   assert.equal((await call('tl', `${base}/${id}`, { method: 'DELETE' })).status, 200);
 });
 
+test('ACV: typed in US dollars as 120K, $1.2M or 120,000, kept in dollars, on the Portfolio and in Insights', async () => {
+  const at = `/api/opportunities/${ids.alpha}`;
+  assert.equal((await call('se1', at, { method: 'PATCH', body: { acv: '120K' } })).body.opportunity.acv, 120000);
+  assert.equal((await call('se1', at, { method: 'PATCH', body: { acv: '$1.2M' } })).body.opportunity.acv, 1200000);
+  assert.equal((await call('se1', at, { method: 'PATCH', body: { acv: '85,500' } })).body.opportunity.acv, 85500);
+  assert.equal((await call('se1', at, { method: 'PATCH', body: { acv: 'lots' } })).status, 400);
+  assert.equal((await call('se1', '/api/overview')).body.rows.find((r) => r.id === ids.alpha).acv, 85500);
+  const q = (await call('tl', '/api/insights')).body.byQuarter;
+  assert.ok(q.some((g) => g.acv >= 85500));
+  assert.equal((await call('se1', at, { method: 'PATCH', body: { acv: '' } })).body.opportunity.acv, null);
+});
+
 test('Insights: each POV’s score line by line; SE effectiveness with its parts, streaks and the end-of-day emails', async () => {
   const ins = (await call('tl', '/api/insights')).body;
   assert.ok(ins.scoreRules.length >= 6 && ins.effectivenessParts.length === 5 && ins.badges.length === 6);

@@ -699,6 +699,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       salesforceUrl: opp.salesforceUrl,
       sfTaskUrl: opp.sfTaskUrl ?? '',
       closeQuarter: opp.closeQuarter ?? '',
+      acv: Number.isFinite(opp.acv) ? opp.acv : null,
       managerOpen: (opp.managerNotes ?? []).filter((n) => !n.done).length,
       apma: opp.apma ? { file: Boolean(opp.apma.file), at: opp.apma.file?.at ?? null, name: opp.apma.file?.name ?? '' } : null,
       outcome: opp.outcome ? { result: opp.outcome.result, reason: opp.outcome.reason ?? '' } : null,
@@ -1950,7 +1951,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const quarters = new Map();
       for (const r of rows.filter((x) => !['won', 'lost', 'cancelled'].includes(x.stage))) {
         const k = r.closeQuarter || '';
-        if (!quarters.has(k)) quarters.set(k, { quarter: k, povs: 0, running: 0, expected: 0, amount: 0, late: 0, likely: 0, atRisk: 0, list: [] });
+        if (!quarters.has(k)) quarters.set(k, { quarter: k, povs: 0, running: 0, expected: 0, amount: 0, acv: 0, acvWeighted: 0, late: 0, likely: 0, atRisk: 0, list: [] });
         const g = quarters.get(k);
         g.povs += 1;
         if (r.stage === 'pov') g.running += 1;
@@ -1961,10 +1962,12 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
           else if (sc >= 40) g.atRisk += 1;
         }
         g.amount += r.sf?.amount?.value ?? 0;
+        g.acv += r.acv ?? 0;
+        g.acvWeighted += ((r.acv ?? 0) * (sc ?? 0)) / 100;
         if (r.stage === 'pov' && r.daysLeft !== null && r.daysLeft < 0) g.late += 1;
-        g.list.push({ id: r.id, customer: r.customer, owner: r.owner.name, score: sc ?? null, stage: r.stage });
+        g.list.push({ id: r.id, customer: r.customer, owner: r.owner.name, score: sc ?? null, stage: r.stage, acv: r.acv ?? null });
       }
-      const byQuarter = [...quarters.values()].map((g) => ({ ...g, expected: Math.round(g.expected * 10) / 10, amount: Math.round(g.amount) })).sort((a, b) => (a.quarter || '9999').localeCompare(b.quarter || '9999'));
+      const byQuarter = [...quarters.values()].map((g) => ({ ...g, expected: Math.round(g.expected * 10) / 10, amount: Math.round(g.amount), acvWeighted: Math.round(g.acvWeighted) })).sort((a, b) => (a.quarter || '9999').localeCompare(b.quarter || '9999'));
       return send(res, 200, { at: o.at, ...rollups(rows, { teamOf, regionOf }), more, effectiveness, effectivenessParts: EFFECTIVENESS_PARTS, badges: BADGES, byQuarter, scoreRules: SCORE_RULES, regions: [...new Set(o.rows.map((r) => r.region).filter(Boolean))].sort(), tenantRegions: [...new Set(o.rows.map((r) => r.tenant?.regionLabel).filter(Boolean))].sort() });
     }
     // Notes from the SE's manager on a POV: an action for the SE; the SE marks it done and replies.

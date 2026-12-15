@@ -1,6 +1,6 @@
 // The portfolio: every opportunity the viewer can see, most urgent first, each saying in one line what is going on.
 // Three numbers to narrow it, a search, and the rest of the filters in one sheet.
-import { esc, fmt, api, state, local, openDialog, closeDialog, download, attempt, ago, when, day, KIND, scanTypeBadge, stageBadge, daysBadge, peopleOptions, can, quarterLabel, quarterOf } from '../core.js';
+import { esc, fmt, api, state, local, openDialog, closeDialog, download, attempt, ago, when, day, KIND, scanTypeBadge, stageBadge, daysBadge, peopleOptions, can, quarterLabel, quarterOf, acvText } from '../core.js';
 
 // Whole calendar days from today (UTC) to a date: 27 Nov → 18 Dec is 21, whatever the hour.
 const daysTo = (date, now = Date.now()) => Math.round((Date.parse(`${String(date).slice(0, 10)}T00:00:00Z`) - Date.parse(`${new Date(now).toISOString().slice(0, 10)}T00:00:00Z`)) / 86_400_000);
@@ -316,6 +316,7 @@ const COLS = [
   { key: 'users', label: 'Users active', on: false, num: true, filter: 'num', v: (r) => n0(r.live?.summary?.users?.active), html: (r) => (r.live?.summary?.users?.total != null ? `${r.live.summary.users.active}/${r.live.summary.users.total}` : '—') },
   { key: 'credits', label: 'Credits used', on: false, num: true, filter: 'num', v: (r) => n0(r.live?.summary?.credits?.used) },
   { key: 'saved', label: 'AI saved (h)', on: false, num: true, filter: 'num', v: (r) => (r.value?.hours ? Math.round(r.value.hours) : null) },
+  { key: 'acv', label: 'ACV', tip: 'Annual contract value in US dollars, as the SE gives it (Edit details)', on: true, num: true, filter: 'num', v: (r) => (Number.isFinite(r.acv) ? r.acv : null), sortV: (r) => (Number.isFinite(r.acv) ? r.acv : null), html: (r) => (Number.isFinite(r.acv) ? `<b class="acv">${esc(acvText(r.acv))}</b>` : '<span class="muted">—</span>') },
   { key: 'quarter', label: 'Closes', tip: 'Closing quarter, as in Salesforce (given by the SE)', on: true, filter: 'select', v: (r) => quarterLabel(r.closeQuarter) || '', sortV: (r) => r.closeQuarter || null, html: (r) => (r.closeQuarter ? `<span class="${r.closeQuarter < quarterOf() && !['won', 'lost', 'cancelled'].includes(r.stage) ? 'bad-t' : ''}">${esc(quarterLabel(r.closeQuarter))}</span>` : '<span class="muted">—</span>') },
   { key: 'ftr', label: 'FTR', on: true, filter: 'select', v: (r) => (r.ftr?.state === 'done' ? r.ftr.letters : r.ftr?.state === 'none' ? '✕' : 'NA'), sortV: (r) => (r.ftr?.state === 'done' ? r.ftr.letters.length : r.ftr?.state === 'none' ? 0 : -1), html: ftrCell },
   { key: 'povCredits', label: 'Credits', tip: 'POV credits: available / total on the POV tenant, and what the last 30 days used', on: true, num: true, filter: 'num', v: (r) => r.creditUse?.used30d ?? r.creditUse?.used ?? null, html: povCreditsCell },
@@ -439,7 +440,7 @@ function groupedBodies(list, cols) {
     const closed = (ui.closedGroups ?? []).includes(key);
     const needs = inGroup.filter((r) => healthOf(r) === 'Needs you').length;
     const lateN = inGroup.filter(late).length;
-    return `<tbody class="pt-group"><tr class="pt-ghead"><th colspan="${cols.length}"><button type="button" data-group="${esc(key)}" aria-expanded="${!closed}">${closed ? '▸' : '▾'} ${esc(name)} <span class="muted">${inGroup.length}</span>${needs ? ` <span class="bad-t small">· ${needs} need you</span>` : ''}${lateN ? ` <span class="bad-t small">· ${lateN} late</span>` : ''}</button></th></tr>${closed ? '' : inGroup.map(row).join('')}</tbody>`;
+    return `<tbody class="pt-group"><tr class="pt-ghead"><th colspan="${cols.length}"><button type="button" data-group="${esc(key)}" aria-expanded="${!closed}">${closed ? '▸' : '▾'} ${esc(name)} <span class="muted">${inGroup.length}</span>${needs ? ` <span class="bad-t small">· ${needs} need you</span>` : ''}${lateN ? ` <span class="bad-t small">· ${lateN} late</span>` : ''}${inGroup.some((r) => Number.isFinite(r.acv)) ? ` <span class="small">· ACV ${esc(acvText(inGroup.reduce((t, r) => t + (Number.isFinite(r.acv) ? r.acv : 0), 0)))}</span>` : ''}</button></th></tr>${closed ? '' : inGroup.map(row).join('')}</tbody>`;
   }).join('');
 }
 function wireTable(main, rows) {

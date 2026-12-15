@@ -2,6 +2,18 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.146 · 2026-12-15
+
+**ACV on every opportunity, in US dollars shown in K**
+
+- ACV is typed on the POV (Edit details, and the new-POV wizard) as 120K,
+  $1.2M or 120,000, and kept in dollars
+- Portfolio: an ACV column ($120K, $1,250K) that sorts and filters, and each
+  group's total ACV in its heading
+- The POV's header shows its ACV
+- Insights, by closing quarter: the ACV of each quarter and the same weighted
+  by each POV's chance of success
+
 ## 1.0.145 · 2026-12-15
 
 **Manager's notes on a POV: an action for the SE**

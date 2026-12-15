@@ -720,6 +720,8 @@ function applyFields(opp, b) {
   if ('endDate' in b) set('endDate', dateOnly(b.endDate));
   if ('closeDate' in b) set('closeDate', dateOnly(b.closeDate));
   // The quarter the deal is expected to close in, as Salesforce has it (given by the SE): "2027-Q1".
+  // ACV in US dollars, as the SE gives it: 120000, "120K", "$1.2M" or "120,000". Empty clears it.
+  if ('acv' in b) set('acv', acvOf(b.acv));
   if ('closeQuarter' in b) set('closeQuarter', /^\d{4}-Q[1-4]$/.test(String(b.closeQuarter ?? '')) ? String(b.closeQuarter) : '');
   if ('summary' in b && text(b.summary, 4000) !== opp.summary) {
     set('summary', text(b.summary, 4000));
@@ -767,6 +769,17 @@ function cleanOverrides(o) {
   const out = {};
   for (const k of ['baseUrl', 'iamUrl', 'tenant']) if (o?.[k]) out[k] = text(o[k], 300);
   return out;
+}
+
+/** An annual contract value in whole US dollars, from what people type ("120K", "$1.2M", "120,000"), or null. */
+export function acvOf(v) {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v === 'number') return Number.isFinite(v) && v >= 0 && v < 1e10 ? Math.round(v) : null;
+  const m = String(v).trim().replace(/[$,\s]|usd/gi, '').match(/^(\d+(?:\.\d+)?)([kKmM]?)$/);
+  if (!m) throw fail(400, 'Give the ACV in US dollars, for example 120K, 1.2M or 120000.');
+  const n = Number(m[1]) * ({ k: 1e3, m: 1e6 }[m[2].toLowerCase()] ?? 1);
+  if (n >= 1e10) throw fail(400, 'That ACV is too large.');
+  return Math.round(n);
 }
 
 function log(opp, actor, what, sink = null) {
