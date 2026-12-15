@@ -78,7 +78,9 @@ export function startMock({ tenants = {}, port = 0, rejectTenants = [] } = {}) {
     if (token) {
       const tenant = decodeURIComponent(token[1]);
       if (!data.has(tenant) || rejectTenants.includes(tenant)) return send(400, { error: 'invalid_grant', error_description: 'Invalid refresh token' });
-      return send(200, { access_token: fakeJwt({ tenant_name: tenant, preferred_username: `se@${tenant}`, exp: Math.floor(Date.now() / 1000) + 600 }), expires_in: 600 });
+      // A tenant seeded with a licence ({ activationDate, expirationDate }) carries it in its token, as Checkmarx One does.
+      const lic = data.get(tenant)?.license;
+      return send(200, { access_token: fakeJwt({ tenant_name: tenant, preferred_username: `se@${tenant}`, exp: Math.floor(Date.now() / 1000) + 600, ...(lic ? { 'ast-license': JSON.stringify({ LicenseData: lic }) } : {}) }), expires_in: 600 });
     }
     const auth = String(req.headers.authorization ?? '').replace(/^Bearer /, '');
     let tenant;

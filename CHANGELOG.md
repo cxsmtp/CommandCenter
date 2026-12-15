@@ -2,6 +2,20 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.147 · 2026-12-15
+
+**Tenant licence and POV dates with their total days; Admin orders the Portfolio's columns**
+
+- Portfolio: the tenant licence's start and end, its total days below, and the
+  days left (amber when it ends before the POV or within 14 days, red when it
+  expired while the POV runs)
+- Portfolio: the POV's start and end with its total days below them; the Days
+  column says what is left
+- An Admin drags a column's heading to move it; the order is everyone's (each
+  person still picks the columns they see), recorded in the audit log, and can
+  go back to the default order from Columns
+- The mock tenant can carry licence dates, as Checkmarx One does
+
 ## 1.0.146 · 2026-12-15
 
 **ACV on every opportunity, in US dollars shown in K**

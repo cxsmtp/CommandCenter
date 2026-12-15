@@ -193,6 +193,15 @@ test('ACV: typed in US dollars as 120K, $1.2M or 120,000, kept in dollars, on th
   assert.equal((await call('se1', at, { method: 'PATCH', body: { acv: '' } })).body.opportunity.acv, null);
 });
 
+test('the Portfolio’s column order: set by an Admin for everyone, back to the default when cleared', async () => {
+  assert.equal((await call('tl', '/api/settings/portfolio-columns', { method: 'PUT', body: { order: ['acv', 'pov'] } })).status, 403);
+  const r = await call('admin', '/api/settings/portfolio-columns', { method: 'PUT', body: { order: ['acv', 'pov', 'acv', 'bad key!', 7] } });
+  assert.deepEqual(r.body.order, ['acv', 'pov']);
+  assert.deepEqual((await call('se1', '/api/meta')).body.portfolioColumns, ['acv', 'pov']);
+  await call('admin', '/api/settings/portfolio-columns', { method: 'PUT', body: { order: [] } });
+  assert.deepEqual((await call('se1', '/api/meta')).body.portfolioColumns, []);
+});
+
 test('Insights: each POV’s score line by line; SE effectiveness with its parts, streaks and the end-of-day emails', async () => {
   const ins = (await call('tl', '/api/insights')).body;
   assert.ok(ins.scoreRules.length >= 6 && ins.effectivenessParts.length === 5 && ins.badges.length === 6);

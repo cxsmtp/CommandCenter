@@ -218,9 +218,14 @@ const tableDay = (d) => {
 };
 const span = (a, b) => Math.round((Date.parse(`${String(b).slice(0, 10)}T00:00:00Z`) - Date.parse(`${String(a).slice(0, 10)}T00:00:00Z`)) / 86_400_000);
 // The POV's dates, start over end, and its days in a column of their own: how many left (or over), of how many.
-const datesCell = (r) => (!r.startDate && !r.endDate ? '<span class="muted">—</span>' : `<div class="pdates"><span><i>Start</i>${r.startDate ? tableDay(r.startDate) : '—'}</span><span class="${late(r) ? 'bad-t' : ''}"><i>End</i>${r.endDate ? tableDay(r.endDate) : '—'}</span></div>`);
+// A start, an end and the days between (both counted), as short lines: the POV's and the tenant licence's.
+const dateBlock = (start, end, { endClass = '', note = '' } = {}) => {
+  if (!start && !end) return '<span class="muted">—</span>';
+  const total = start && end ? span(start, end) + 1 : null;
+  return `<div class="pdates"><span><i>Start</i>${start ? tableDay(start) : '—'}</span><span class="${endClass}"><i>End</i>${end ? tableDay(end) : '—'}</span><span class="pd-total small muted">${total !== null ? `${total} days` : ''}${note ? `${total !== null ? ' · ' : ''}${note}` : ''}</span></div>`;
+};
+const datesCell = (r) => dateBlock(r.startDate, r.endDate, { endClass: late(r) ? 'bad-t' : '' });
 const daysCell = (r) => {
-  const total = r.startDate && r.endDate ? span(r.startDate, r.endDate) + 1 : null;
   const live = ['pov', 'technical', 'discovery', 'first_call', 'on_hold'].includes(r.stage);
   const d = r.daysLeft;
   const toStart = r.startDate ? span(today(), r.startDate) : null;
@@ -229,7 +234,7 @@ const daysCell = (r) => {
     : d < 0 ? `<b class="bad-t">${-d}</b> <span class="bad-t">over</span>`
     : d === 0 ? '<b class="warn-t">ends today</b>'
     : `<b class="${d <= 7 ? 'warn-t' : ''}">${d}</b> <span class="muted">left</span>`;
-  return `<div class="pdays"><span>${top}</span>${total ? `<span class="small muted">of ${total} d</span>` : ''}</div>`;
+  return `<div class="pdays"><span>${top}</span></div>`;
 };
 const progressCell = (r) => {
   const p = r.progress;
@@ -240,8 +245,17 @@ const progressCell = (r) => {
 const licenceCell = (r) => {
   if (!r.tenant) return r.stage === 'pov' ? '<span class="warn-t small">no tenant connected</span>' : '<span class="muted">—</span>';
   if (r.live?.health === 'failed') return `<span class="bad-t small">${esc({ 'tenant-disabled': 'tenant disabled', 'tenant-gone': 'tenant gone', 'key-invalid': 'API key refused', unreachable: 'unreachable' }[r.live.error?.kind] ?? 'cannot be read')}</span>`;
-  const end = r.live?.summary?.license?.end;
-  return end ? tenantEnd(end, r.endDate) : '<span class="muted small">no licence date</span>';
+  const lic = r.live?.summary?.license;
+  if (!lic?.end && !lic?.start) return '<span class="muted small">no licence dates</span>';
+  // The tenant's licence: its start, its end and its length; red when it ended while the POV runs, amber when it
+  // ends before the POV does or within 14 days.
+  const end = lic.end ? String(lic.end).slice(0, 10) : '';
+  const left = end ? daysTo(end, Date.now()) : null;
+  const povEnd = r.endDate ? String(r.endDate).slice(0, 10) : '';
+  const expired = left !== null && left < 0 && povEnd && povEnd >= today();
+  const early = left !== null && left >= 0 && povEnd && end < povEnd;
+  const note = left === null ? '' : expired ? '<b class="bad-t">expired</b>' : left < 0 ? 'ended' : `<span class="${left <= 14 || early ? 'warn-t' : ''}">${left} left${early ? ' · before POV end' : ''}</span>`;
+  return dateBlock(lic.start ? String(lic.start).slice(0, 10) : '', end, { endClass: expired ? 'bad-t' : early ? 'warn-t' : '', note });
 };
 
 /** FTR: F, T, R for Fusion, Triage, Remediation criteria completed; a red ✕ when they were criteria and none was; NA when none was a criterion. */
@@ -293,9 +307,9 @@ document.addEventListener('keydown', (e) => {
 const COLS = [
   { key: 'pov', label: 'POV', on: true, filter: 'text', v: (r) => `${r.customer} ${r.owner.name} ${r.tenant?.tenant ?? ''}`, sortV: (r) => r.customer, html: (r) => `<b>${esc(r.customer)}</b><div class="small muted">${esc(r.owner.name)}${r.tenant ? ` · ${esc(r.tenant.tenant)}` : ''}${r.insightsOff ? ' · <span title="Insights does not count it">left out of Insights</span>' : ''}</div><div>${taskLink(r)}</div>${r.managerOpen ? `<div class="small warn-t" title="Notes from the SE’s manager not done yet">📌 ${r.managerOpen} from the manager</div>` : ""}${lateBadge(r)}` },
   { key: 'timeline', label: 'POV dates', on: true, filter: 'text', v: (r) => `${r.startDate || ''} ${r.endDate || ''}`.trim(), sortV: (r) => r.endDate || null, html: datesCell },
-  { key: 'povdays', label: 'Days', tip: 'Days left (or over) of the POV’s length; planned POVs show the days to their start', on: true, num: true, filter: 'num', v: (r) => (['pov', 'technical', 'discovery', 'first_call', 'on_hold'].includes(r.stage) ? r.daysLeft : null), html: daysCell },
+  { key: 'povdays', label: 'Days', tip: 'Days left (or over) of the POV; planned POVs show the days to their start', on: true, num: true, filter: 'num', v: (r) => (['pov', 'technical', 'discovery', 'first_call', 'on_hold'].includes(r.stage) ? r.daysLeft : null), html: daysCell },
   { key: 'progress', label: 'Criteria', on: true, num: true, filter: 'num', v: (r) => (r.progress.total ? Math.round((100 * r.progress.met) / r.progress.total) : null), html: progressCell },
-  { key: 'licence', label: 'Tenant', on: true, filter: 'text', v: (r) => r.live?.summary?.license?.end ?? (r.tenant ? '' : 'none'), html: licenceCell },
+  { key: 'licence', label: 'Tenant licence', on: true, filter: 'text', v: (r) => r.live?.summary?.license?.end ?? (r.tenant ? '' : 'none'), html: licenceCell },
   { key: 'customer', label: 'Customer', on: false, filter: 'text', v: (r) => r.customer, html: (r) => `<b>${esc(r.customer)}</b>${r.name && r.name !== r.customer ? `<div class="small muted">${esc(r.name)}</div>` : ''}` },
   { key: 'se', label: 'SE', on: false, filter: 'select', v: (r) => r.owner.name },
   { key: 'manager', label: 'Manager', on: false, filter: 'select', v: (r) => r.managers?.[0]?.name ?? '' },
@@ -350,7 +364,22 @@ if (ui.cols) {
     local.set('cc.dash', ui);
   }
 }
-const shownCols = () => COLS.filter((c) => (ui.cols ? ui.cols.includes(c.key) : c.on));
+/**
+ * The columns in the order the Admin set for everyone (dragging a heading); a column added since keeps its place
+ * after the one it follows by default. Which columns are shown stays each person's own choice.
+ */
+function orderedCols() {
+  const want = (state.meta?.portfolioColumns ?? []).filter((k) => COLS.some((c) => c.key === k));
+  if (!want.length) return COLS;
+  const out = want.map((k) => COLS.find((c) => c.key === k));
+  COLS.forEach((c, i) => {
+    if (out.includes(c)) return;
+    const before = COLS.slice(0, i).reverse().find((x) => out.includes(x));
+    out.splice(before ? out.indexOf(before) + 1 : 0, 0, c);
+  });
+  return out;
+}
+const shownCols = () => orderedCols().filter((c) => (ui.cols ? ui.cols.includes(c.key) : c.on));
 /** "> 5", "<10", "=0" or plain text: what a filter box asks for. */
 function passes(col, r, want) {
   if (!want) return true;
@@ -424,7 +453,7 @@ function tableHtml(rows, everything = rows.length) {
   const arrow = (c) => (ui.sort?.key === c.key ? (ui.sort.dir === 'desc' ? ' ▼' : ' ▲') : '');
   const any = Object.values(f).some(Boolean);
   return `<div class="panel ptable-wrap"><div class="ptable-meta small muted">${list.length} of ${everything} shown${list.length < everything ? ' · <button class="btn sm ghost" data-act="reset">Show everything</button>' : ''}${any ? ' · <button class="btn sm ghost" data-act="clear-cols">Clear column filters</button>' : ''}<span class="spacer"></span><button class="btn sm ghost" data-act="colfilters" aria-pressed="${Boolean(ui.showColFilters)}" title="A filter under each column: text, a choice, or a number like >5, <10, =0">${ui.showColFilters ? 'Hide column filters' : 'Filter by column'}</button></div>
-    <div class="ptable-scroll"><table class="ptable"><thead><tr>${cols.map((c) => `<th class="${c.num ? 'n' : ''}" aria-sort="${ui.sort?.key === c.key ? (ui.sort.dir === 'desc' ? 'descending' : 'ascending') : 'none'}"><button type="button" data-sort="${c.key}" aria-label="Sort by ${esc(c.label)}"${c.tip ? ` title="${esc(c.tip)}"` : ''}>${esc(c.label)}${arrow(c)}</button></th>`).join('')}</tr>
+    <div class="ptable-scroll"><table class="ptable${can('settings.manage') ? ' can-move' : ''}"><thead><tr>${cols.map((c) => `<th data-col="${c.key}"${can('settings.manage') ? ` draggable="true" title="Drag to move this column for everyone"` : ''} class="${c.num ? 'n' : ''}" aria-sort="${ui.sort?.key === c.key ? (ui.sort.dir === 'desc' ? 'descending' : 'ascending') : 'none'}"><button type="button" data-sort="${c.key}" aria-label="Sort by ${esc(c.label)}"${c.tip ? ` title="${esc(c.tip)}"` : ''}>${esc(c.label)}${arrow(c)}</button></th>`).join('')}</tr>
       ${ui.showColFilters || any ? `<tr class="frow">${cols.map((c) => `<th>${c.filter === 'select' ? `<select data-cf="${c.key}" aria-label="Filter ${esc(c.label)}"><option value="">All</option>${opts(c).map((o) => `<option ${f[c.key] === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>` : `<input data-cf="${c.key}" value="${esc(f[c.key] ?? '')}" placeholder="${c.filter === 'num' ? '>0' : 'Filter'}" aria-label="Filter ${esc(c.label)}"${badNum(c, f[c.key]) ? ' aria-invalid="true" title="Use a number, or >, <, = and a number: >5, <10, =0"' : ''}>`}</th>`).join('')}</tr>` : ''}</thead>
       ${groupedBodies(list, cols)}
       <tbody hidden>${[].map((r) => `<tr data-row="${esc(r.id)}" class="${ui.open === r.id ? 'selected' : ''}" tabindex="0">${cols.map((c) => `<td class="${c.num ? 'n' : ''}" title="${esc(String(c.v(r) ?? ''))}">${c.html ? c.html(r) : esc(c.v(r) ?? '—') || '—'}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${cols.length}" class="muted">Nothing matches these filters.</td></tr>`}</tbody></table></div></div>`;
@@ -444,6 +473,7 @@ function groupedBodies(list, cols) {
   }).join('');
 }
 function wireTable(main, rows) {
+  wireColumnMoves(main);
   for (const b of main.querySelectorAll('[data-group]'))
     b.addEventListener('click', () => {
       const set = new Set(ui.closedGroups ?? []);
@@ -491,12 +521,17 @@ function wireTable(main, rows) {
   main.querySelector('[data-act="cols"]')?.addEventListener('click', () => {
     const on = new Set(shownCols().map((c) => c.key));
     openDialog(
-      `<form class="dbody" id="colsForm"><h2>Columns</h2><div class="cols-pick">${COLS.map((c) => `<label class="check"><input type="checkbox" name="${c.key}" ${on.has(c.key) ? 'checked' : ''} ${c.key === 'customer' ? 'disabled checked' : ''}> ${esc(c.label)}</label>`).join('')}</div>
+      `<form class="dbody" id="colsForm"><h2>Columns</h2><div class="cols-pick">${orderedCols().map((c) => `<label class="check"><input type="checkbox" name="${c.key}" ${on.has(c.key) ? 'checked' : ''} ${c.key === 'customer' ? 'disabled checked' : ''}> ${esc(c.label)}</label>`).join('')}</div>
+        ${can('settings.manage') ? `<p class="small muted">Drag a column’s heading in the table to move it: the order is everyone’s.${state.meta?.portfolioColumns?.length ? ' <button type="button" class="btn sm ghost" data-order-reset>Back to the default order</button>' : ''}</p>` : ''}
         <div class="dialog-actions"><button type="button" class="btn ghost" data-default>Default columns</button><span class="spacer"></span><button class="btn primary">Show</button></div></form>`,
       {
         onOpen(d) {
           const form = d.querySelector('form');
           d.querySelector('[data-default]').addEventListener('click', () => ((ui.cols = null), save(), closeDialog(), rerender()));
+          d.querySelector('[data-order-reset]')?.addEventListener('click', async () => {
+            closeDialog();
+            await saveOrder([]);
+          });
           form.addEventListener('submit', (e) => {
             e.preventDefault();
             ui.cols = ['customer', ...COLS.filter((c) => c.key !== 'customer' && form[c.key].checked).map((c) => c.key)];
@@ -777,4 +812,47 @@ function pageDrop() {
     e.preventDefault();
     openSfImport(e.dataTransfer.files[0]);
   });
+}
+
+/** The Admin's order of the Portfolio's columns, for everyone: saved, then shown. */
+async function saveOrder(keys) {
+  const r = await attempt(() => api('/settings/portfolio-columns', { method: 'PUT', body: { order: keys } }), keys.length ? 'Column moved for everyone' : 'Columns back in their default order');
+  if (!r) return;
+  state.meta.portfolioColumns = r.order;
+  document.dispatchEvent(new CustomEvent('cc:rerender'));
+}
+/** Dragging a heading onto another moves it there (before it, or after it when dropped on its right half). */
+function wireColumnMoves(main) {
+  if (!can('settings.manage')) return;
+  let dragged = null;
+  for (const th of main.querySelectorAll('thead th[data-col][draggable]')) {
+    th.addEventListener('dragstart', (e) => {
+      dragged = th.dataset.col;
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', dragged);
+      th.classList.add('col-dragging');
+    });
+    th.addEventListener('dragend', () => {
+      th.classList.remove('col-dragging');
+      for (const x of main.querySelectorAll('.col-drop-before, .col-drop-after')) x.classList.remove('col-drop-before', 'col-drop-after');
+    });
+    th.addEventListener('dragover', (e) => {
+      if (!dragged || dragged === th.dataset.col) return;
+      e.preventDefault();
+      const after = e.offsetX > th.offsetWidth / 2;
+      th.classList.toggle('col-drop-after', after);
+      th.classList.toggle('col-drop-before', !after);
+    });
+    th.addEventListener('dragleave', () => th.classList.remove('col-drop-before', 'col-drop-after'));
+    th.addEventListener('drop', (e) => {
+      e.preventDefault();
+      const after = th.classList.contains('col-drop-after');
+      th.classList.remove('col-drop-before', 'col-drop-after');
+      if (!dragged || dragged === th.dataset.col) return;
+      const keys = orderedCols().map((c) => c.key).filter((k) => k !== dragged);
+      keys.splice(keys.indexOf(th.dataset.col) + (after ? 1 : 0), 0, dragged);
+      dragged = null;
+      saveOrder(keys);
+    });
+  }
 }

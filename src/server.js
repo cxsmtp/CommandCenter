@@ -1024,7 +1024,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       return send(res, 200, { ok: true }, { 'Set-Cookie': sessionCookie('', 0) });
     }
     if (route === 'GET /meta') {
-      return send(res, 200, { stages: STAGES, criterionStatus: CRITERION_STATUS, sessionTypes: SESSION_TYPES, categories: catalog.categories(), roles: Object.fromEntries(Object.entries(ROLES).map(([k, v]) => [k, v.label])), permissions: PERMISSIONS, templates: TEMPLATES, themes: THEMES, scanWindowDays: SCAN_WINDOW_DAYS, toolchain: TOOLCHAIN, povRoles: POV_ROLES, planDefaults: PLAN_DEFAULTS, devsecops: DEVSECOPS });
+      return send(res, 200, { portfolioColumns: settings().portfolioColumns ?? [], stages: STAGES, criterionStatus: CRITERION_STATUS, sessionTypes: SESSION_TYPES, categories: catalog.categories(), roles: Object.fromEntries(Object.entries(ROLES).map(([k, v]) => [k, v.label])), permissions: PERMISSIONS, templates: TEMPLATES, themes: THEMES, scanWindowDays: SCAN_WINDOW_DAYS, toolchain: TOOLCHAIN, povRoles: POV_ROLES, planDefaults: PLAN_DEFAULTS, devsecops: DEVSECOPS });
     }
     // ——— Salesforce ———
     if (route === 'GET /me/salesforce') {
@@ -2010,6 +2010,17 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       return send(res, 200, { id: se.id, name: se.name, score: t.eff.score, parts: t.eff.parts, ok: t.ok, povs: t.povs, streak: streakDays(st.streaks[se.id], tday), best: st.streaks[se.id]?.best ?? 0, badges: badgesHeld(st.streaks[se.id]), allBadges: BADGES, days, mailOn: teamMailOn(se) });
     }
     // The end-of-day emails: Kendra's settings (Admin), the supervisor's own switch for their team, a preview, and a run now.
+    // The order of the Portfolio's columns, for everyone (the Admin drags a heading). Empty: the default order.
+    if (route === 'PUT /settings/portfolio-columns') {
+      need(user, 'settings.manage');
+      const b = await readBody(req);
+      const order = Array.isArray(b.order) ? [...new Set(b.order.filter((k) => typeof k === 'string' && /^[a-zA-Z]{1,24}$/.test(k)))].slice(0, 60) : [];
+      const all = db.read('settings', {});
+      all.portfolioColumns = order;
+      db.write('settings', all);
+      audit.record(user, 'settings', order.length ? `Changed the order of the Portfolio’s columns for everyone: ${order.join(', ')}` : 'Put the Portfolio’s columns back in their default order');
+      return send(res, 200, { order });
+    }
     if (route === 'GET /daily-mail') {
       const cfg = dailyCfg();
       const mine = users.list().filter((u) => u.managerId === user.id && u.active !== false);

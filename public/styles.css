@@ -496,3 +496,11 @@ iframe.mailprev { width: 100%; height: 60vh; border: 1px solid var(--line, #e5e7
 .mnotes .mn-reply { margin: 6px 0 0; padding: 6px 10px; background: var(--hover, rgba(0,0,0,.03)); border-radius: 6px; font-size: 14px; }
 .mnotes .mn-acts { display: flex; gap: 8px; margin-top: 8px; align-items: center; flex-wrap: wrap; }
 .mnotes .mn-acts .mn-r { flex: 1; min-width: 200px; }
+
+.pdates .pd-total { padding-left: 34px; }
+
+/* Portfolio: the Admin moves a column by dragging its heading */
+.ptable.can-move thead th[draggable] { cursor: grab; }
+.ptable thead th.col-dragging { opacity: .4; }
+.ptable thead th.col-drop-before { box-shadow: inset 3px 0 0 var(--accent, #2563eb); }
+.ptable thead th.col-drop-after { box-shadow: inset -3px 0 0 var(--accent, #2563eb); }
