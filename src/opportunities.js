@@ -24,6 +24,7 @@ export const STAGES = {
   won: 'Won',
   lost: 'Lost',
   on_hold: 'On hold',
+  cancelled: 'POV cancelled',
 };
 /**
  * What makes two criteria the same: an engine picked on its own is the same as another pick of it, or as the first
@@ -255,7 +256,7 @@ export class Opportunities {
       if (opp.stage !== before.stage) {
         log(opp, actor, `Stage: ${STAGES[before.stage]} → ${STAGES[opp.stage]}`, this.onHistory);
         if (opp.stage === 'pov' && !opp.startDate) opp.startDate = new Date().toISOString().slice(0, 10);
-        if (['won', 'lost'].includes(opp.stage)) opp.outcome = { result: opp.stage, reason: text(body.outcomeReason, 1000), closedAt: new Date().toISOString() };
+        if (['won', 'lost', 'cancelled'].includes(opp.stage)) opp.outcome = { result: opp.stage, reason: text(body.outcomeReason, 1000), closedAt: new Date().toISOString() };
       }
       if (changed.includes('povResult')) log(opp, actor, opp.povResult ? `Marked the POV ${opp.povResult}` : 'Cleared the POV result', this.onHistory);
       const rest = changed.filter((k) => k !== 'povResult');
@@ -303,7 +304,7 @@ export class Opportunities {
     if (!found.length) return [];
     const all = this.#all();
     const opp = all.find((o) => o.id === id);
-    if (!opp || ['won', 'lost'].includes(opp.stage)) return [];
+    if (!opp || ['won', 'lost', 'cancelled'].includes(opp.stage)) return [];
     const now = new Date().toISOString();
     const done = [];
     for (const { criterionId, evidence, proof = null } of found) {
@@ -355,7 +356,7 @@ export class Opportunities {
   // ——— Tenant ———
   /** Another live opportunity already on this tenant, if any. */
   clash(connection, exceptId = null) {
-    return this.#all().find((o) => o.id !== exceptId && o.tenant && o.tenant.tenant === connection.tenant && o.tenant.iamUrl === connection.iamUrl && !['won', 'lost'].includes(o.stage)) ?? null;
+    return this.#all().find((o) => o.id !== exceptId && o.tenant && o.tenant.tenant === connection.tenant && o.tenant.iamUrl === connection.iamUrl && !['won', 'lost', 'cancelled'].includes(o.stage)) ?? null;
   }
 
   setTenant(actor, id, { apiKey, overrides }, settings) {

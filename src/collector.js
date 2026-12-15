@@ -1056,6 +1056,7 @@ export function summarize(snapshot, previous = null, now = Date.now()) {
     aspm: snapshot.aspm ?? null,
     // The tenant's licence dates (from the access token): when it started and when it ends.
     license: snapshot.identity?.license ?? null,
+    devAssist: snapshot.evidence?.devAssist || snapshot.identity?.license?.daSeats != null ? { users30d: snapshot.evidence?.devAssist?.users30d ?? null, fixes30d: snapshot.evidence?.devAssist?.fixes30d ?? null, detected30d: snapshot.evidence?.devAssist?.detected30d ?? null, users: snapshot.evidence?.devAssist?.users ?? null, seats: snapshot.identity?.license?.daSeats ?? null } : null,
     users: (() => {
       const p = peopleActivity(snapshot, now);
       return { iamRead: p.iamRead, eventsKnown: p.eventsKnown, total: p.total, active: p.active, quiet: p.quiet, inactive: p.inactive, top: p.users.slice(0, 3).map((u) => ({ name: u.name || u.email || u.username, status: u.status })) };

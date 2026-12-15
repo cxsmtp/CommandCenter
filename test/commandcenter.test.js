@@ -137,6 +137,18 @@ test('who sees what: associates their own, managers their whole team', async () 
   assert.ok(lead.events.length > 0);
 });
 
+test('a POV can be cancelled with a reason and reopened; cancelled counts as closed', async () => {
+  const r = await call('tl', `/api/opportunities/${ids.beta}`, { method: 'PATCH', body: { stage: 'cancelled', outcomeReason: 'Customer paused the project' } });
+  assert.equal(r.status, 200);
+  const o = (await call('tl', `/api/opportunities/${ids.beta}`)).body.opportunity;
+  assert.equal(o.stage, 'cancelled');
+  assert.equal(o.outcome.result, 'cancelled');
+  assert.equal(o.outcome.reason, 'Customer paused the project');
+  const meta = (await call('tl', '/api/meta')).body;
+  if (meta?.stages) assert.equal(meta.stages.cancelled, 'POV cancelled');
+  assert.equal((await call('tl', `/api/opportunities/${ids.beta}`, { method: 'PATCH', body: { stage: 'technical' } })).status, 200);
+});
+
 test('managers edit their team’s work; associates only their own', async () => {
   assert.equal((await call('tl', `/api/opportunities/${ids.beta}`, { method: 'PATCH', body: { stage: 'technical' } })).status, 200);
   assert.equal((await call('se1', `/api/opportunities/${ids.beta}`, { method: 'PATCH', body: { stage: 'technical' } })).status, 404);

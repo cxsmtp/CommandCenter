@@ -434,7 +434,7 @@ export function ring(p, { size = 56, label = true } = {}) {
 const FORECAST_CLASS = { 'on-track': 'ok', done: 'ok', 'at-risk': 'warn', 'no-pace': 'warn', late: 'bad', none: '' };
 export const forecastLine = (f) => (f ? `<div class="fc fc-${esc(f.state)} ${FORECAST_CLASS[f.state] ?? ''}"><span class="fc-dot"></span>${esc(f.label)}</div>` : '');
 export const scanTypeBadge = (t) => (t === 'fusion' ? '<span class="badge fusion">Fusion</span>' : t === 'last' ? '<span class="badge last">LAST</span>' : '');
-export const stageBadge = (stage) => `<span class="badge ${stage === 'pov' ? 'accent' : stage === 'won' ? 'ok' : stage === 'lost' ? 'bad' : ''}">${esc(state.meta?.stages?.[stage] ?? stage)}</span>`;
+export const stageBadge = (stage) => `<span class="badge ${stage === 'pov' ? 'accent' : stage === 'won' ? 'ok' : stage === 'lost' ? 'bad' : stage === 'cancelled' ? 'warn' : ''}">${esc(state.meta?.stages?.[stage] ?? stage)}</span>`;
 export function daysBadge(r) {
   if (r.stage !== 'pov' || r.daysLeft === null || r.daysLeft === undefined) return '';
   const d = r.daysLeft;

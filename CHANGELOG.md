@@ -2,6 +2,13 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.140 · 2026-12-15
+
+**Developer Assist on the Portfolio; cancel a POV and reopen it**
+
+- Portfolio: a Dev Assist column (developers in 30 days of the seats, fixes in 30 days); seats from the licence
+- A POV can be cancelled from its menu or the Tenant menu, with a reason, optionally disconnecting the tenant; it moves to the new stage POV cancelled, counts as closed, and can be reopened
+
 ## 1.0.139 · 2026-12-15
 
 **Credits as the tenant shows them, AI Triage results, Developer Assist; POV pages no longer redraw under the reader**

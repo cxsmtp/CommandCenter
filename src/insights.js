@@ -73,7 +73,7 @@ export function gaps(opp, row, { facts = null, people = null, catalog = null, no
   const out = [];
   const add = (level, key, text, fix) => out.push({ level, key, text, fix });
   const p = progressOf(opp);
-  const live = !['won', 'lost'].includes(opp.stage);
+  const live = !['won', 'lost', 'cancelled'].includes(opp.stage);
   if (!live) return out;
   const pov = opp.stage === 'pov';
   if (pov && !opp.tenant) add('bad', 'tenant', 'The POV is running without a Checkmarx One tenant connected', 'Connect the tenant’s API key');
@@ -87,7 +87,7 @@ export function gaps(opp, row, { facts = null, people = null, catalog = null, no
       'key-invalid': ['key-invalid', `Checkmarx One refuses the API key${since}: revoked, expired, or for another tenant`, 'Paste a new API key (Tenant → •••); Kendra retries every hour'],
       unreachable: ['unreachable', `Checkmarx One cannot be reached${since}: ${e.message ?? ''}`.trim(), 'Check the network from this server; Kendra retries every 15 minutes'],
     }[e.kind] ?? ['read', `The tenant cannot be read${since}: ${e.message ?? ''}`.trim(), 'Replace the API key or check the network'];
-    if (pov || !['won', 'lost'].includes(opp.stage)) add(pov ? 'bad' : 'warn', how[0], how[1], how[2]);
+    if (pov || !['won', 'lost', 'cancelled'].includes(opp.stage)) add(pov ? 'bad' : 'warn', how[0], how[1], how[2]);
   }
   if (['pov', 'completed'].includes(opp.stage) && !p.total) add('bad', 'criteria', 'No success criteria agreed', 'Add them from the capabilities');
   if (pov && !opp.endDate) add('warn', 'end', 'No POV end date', 'Set the end date');
@@ -143,7 +143,7 @@ export function gaps(opp, row, { facts = null, people = null, catalog = null, no
   }
   // The close date, from the Salesforce report or as typed on the POV: the POV must finish before the deal closes.
   const closeDate = sf?.closeDate || opp.closeDate || '';
-  if (closeDate && !/closed/i.test(sf?.stage ?? '') && !['won', 'lost'].includes(opp.stage)) {
+  if (closeDate && !/closed/i.test(sf?.stage ?? '') && !['won', 'lost', 'cancelled'].includes(opp.stage)) {
     if (Date.parse(`${closeDate}T23:59:59Z`) < now) add('warn', 'sf-past', `The Salesforce close date (${closeDate}) has passed`, 'Ask the account executive to update it');
     else if (pov && opp.endDate && closeDate < opp.endDate) add('warn', 'sf-close', `Salesforce closes on ${closeDate}, before the POV ends on ${opp.endDate}`, 'Align the close date and the POV plan');
   }
@@ -161,7 +161,7 @@ export function gaps(opp, row, { facts = null, people = null, catalog = null, no
  * `teamOf(ownerId)` names the team (the SE's team lead), `regionOf(ownerId)` the person's sales region.
  */
 export function rollups(rows, { teamOf, regionOf, now = Date.now() } = {}) {
-  const live = rows.filter((r) => !['won', 'lost'].includes(r.stage));
+  const live = rows.filter((r) => !['won', 'lost', 'cancelled'].includes(r.stage));
   const povs = live.filter((r) => r.stage === 'pov' || r.stage === 'completed');
   const group = (keyOf) => {
     const m = new Map();
@@ -183,7 +183,7 @@ export function rollups(rows, { teamOf, regionOf, now = Date.now() } = {}) {
         else if (pr.score >= 40) g.atRisk += 1;
         else g.unlikely += 1;
       }
-      if (r.sf?.amount?.value && !['won', 'lost'].includes(r.stage)) g.pipeline += r.sf.amount.value;
+      if (r.sf?.amount?.value && !['won', 'lost', 'cancelled'].includes(r.stage)) g.pipeline += r.sf.amount.value;
       g.gaps += (r.gaps ?? []).filter((x) => x.level !== 'info').length;
       g.critical += (r.gaps ?? []).filter((x) => x.level === 'bad').length;
     }
@@ -246,7 +246,7 @@ export function rollups(rows, { teamOf, regionOf, now = Date.now() } = {}) {
 export function dayReading(rows) {
   const out = {};
   for (const r of rows) {
-    if (['won', 'lost'].includes(r.stage)) continue;
+    if (['won', 'lost', 'cancelled'].includes(r.stage)) continue;
     const s = r.prediction?.score;
     if (s === null || s === undefined) continue;
     out[r.id] = { s, c: (r.gaps ?? []).filter((g) => g.level === 'bad').length, a: r.sf?.amount?.value ?? 0 };
@@ -262,7 +262,7 @@ export function dayReading(rows) {
  * @param {object} o.history   { 'YYYY-MM-DD': dayReading } kept by the server
  */
 export function insightsMore(rows, { oppOf, catalog, history = {}, now = Date.now() } = {}) {
-  const live = rows.filter((r) => !['won', 'lost'].includes(r.stage));
+  const live = rows.filter((r) => !['won', 'lost', 'cancelled'].includes(r.stage));
   const scored = live.filter((r) => r.prediction?.score !== null && r.prediction?.score !== undefined && ['pov', 'completed'].includes(r.stage));
   const amount = (r) => r.sf?.amount?.value ?? 0;
   // Where the POVs are heading, by Kendra's own score of each: likely to succeed (70+), at risk (40-69), unlikely.
@@ -275,7 +275,7 @@ export function insightsMore(rows, { oppOf, catalog, history = {}, now = Date.no
   // Outcomes: the technical win rate (POVs successful), the win rate after one, and how long a POV takes.
   const decided = rows.filter((r) => ['successful', 'unsuccessful'].includes(r.povResult));
   const successful = decided.filter((r) => r.povResult === 'successful');
-  const closedAfter = successful.filter((r) => ['won', 'lost'].includes(r.stage));
+  const closedAfter = successful.filter((r) => ['won', 'lost', 'cancelled'].includes(r.stage));
   const lengths = rows.filter((r) => ['completed', 'won', 'lost'].includes(r.stage) && r.startDate && r.endDate).map((r) => (Date.parse(r.endDate) - Date.parse(r.startDate)) / DAY).filter((d) => d > 0 && d < 365);
   const outcomes = {
     decided: decided.length,
@@ -333,7 +333,7 @@ export function insightsMore(rows, { oppOf, catalog, history = {}, now = Date.no
   // Closing in Salesforce within 30 days (open deals), soonest first: is each POV done in time?
   const closing = live
     .map((r) => ({ r, close: r.closeDate || r.sf?.closeDate || '' }))
-    .filter(({ r, close }) => close && !['won', 'lost'].includes(r.stage) && !/closed/i.test(r.sf?.stage ?? '') && Date.parse(`${close}T23:59:59Z`) >= now && Date.parse(`${close}T23:59:59Z`) - now <= 30 * DAY)
+    .filter(({ r, close }) => close && !['won', 'lost', 'cancelled'].includes(r.stage) && !/closed/i.test(r.sf?.stage ?? '') && Date.parse(`${close}T23:59:59Z`) >= now && Date.parse(`${close}T23:59:59Z`) - now <= 30 * DAY)
     .sort((a, b) => a.close.localeCompare(b.close))
     .map(({ r, close }) => ({ id: r.id, customer: r.customer, owner: r.owner.name, closeDate: close, daysToClose: daysTo(close, now), endDate: r.endDate, povAfterClose: Boolean(r.stage === 'pov' && r.endDate && close < r.endDate), score: r.prediction?.score ?? null, amount: amount(r) }));
 

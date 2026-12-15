@@ -29,7 +29,7 @@ export async function renderDashboard(main, { crumbs, open = '' }) {
   const regions = [...new Set(o.rows.map((r) => r.region || 'No region'))].sort();
   if (ui.region && !regions.includes(ui.region)) ui.region = '';
   const q = (ui.q ?? '').toLowerCase();
-  const isClosed = (r) => ['won', 'lost'].includes(r.stage);
+  const isClosed = (r) => ['won', 'lost', 'cancelled'].includes(r.stage);
   const matches = (r) =>
     (!ui.stage || r.stage === ui.stage) &&
     (!ui.region || (r.region || 'No region') === ui.region) &&
@@ -69,7 +69,7 @@ export async function renderDashboard(main, { crumbs, open = '' }) {
 const FOCUS = {
   needs: { label: 'need you', tone: 'bad', test: (r) => !r.muted && (r.alerts.some((a) => a.level === 'bad') || (r.gaps ?? []).some((g) => g.level === 'bad')) },
   ending: { label: 'end within 7 days', tone: 'warn', test: (r) => r.stage === 'pov' && r.daysLeft !== null && r.daysLeft <= 7 },
-  likely: { label: 'likely to win', tone: 'ok', test: (r) => (r.prediction?.score ?? 0) >= 70 && !['won', 'lost'].includes(r.stage) },
+  likely: { label: 'likely to win', tone: 'ok', test: (r) => (r.prediction?.score ?? 0) >= 70 && !['won', 'lost', 'cancelled'].includes(r.stage) },
 };
 const urgency = (r) => (r.muted ? 6 : FOCUS.needs.test(r) ? 0 : r.alerts.length || (r.gaps ?? []).some((g) => g.level === 'warn') ? 1 : r.stage === 'pov' ? 2 : r.stage === 'completed' ? 3 : 4);
 const byUrgency = (a, b) => urgency(a) - urgency(b) || (a.daysLeft ?? 999) - (b.daysLeft ?? 999) || a.customer.localeCompare(b.customer);
@@ -89,7 +89,7 @@ function healthOf(r) {
   const t = why(r)[0];
   if (t === 'bad') return 'Needs you';
   if (t === 'warn') return 'Watch';
-  if (['won', 'lost'].includes(r.stage)) return 'Closed';
+  if (['won', 'lost', 'cancelled'].includes(r.stage)) return 'Closed';
   return ['pov', 'completed'].includes(r.stage) ? 'On track' : 'Before the POV';
 }
 function why(r) {
@@ -107,6 +107,7 @@ function why(r) {
   if (r.stage === 'pov' && score !== null && score !== undefined && score < 70) return ['warn', `At risk (outlook ${score})`];
   if (r.stage === 'won') return ['', r.povResult === 'successful' ? 'Won · POV successful' : 'Won'];
   if (r.stage === 'lost') return ['', 'Lost'];
+  if (r.stage === 'cancelled') return ['', `POV cancelled${r.outcome?.reason ? `: ${r.outcome.reason}` : ''}`];
   if (r.forecast?.criteria?.label && r.stage === 'pov') return ['', r.forecast.criteria.label];
   if (r.nextTask) return ['', `Next: ${r.nextTask.title}${r.nextTask.due ? ` (${day(r.nextTask.due)})` : ''}`];
   return ['', { discovery: 'In discovery', technical: 'Technical sessions', completed: 'Waiting for the decision', on_hold: 'On hold' }[r.stage] ?? ''];
@@ -154,7 +155,7 @@ const n0 = (v) => (v === null || v === undefined || v === '' ? null : Number(v))
 function closeCell(r) {
   if (!r.closeDate) return '—';
   const left = daysTo(r.closeDate, Date.now());
-  const open = !['won', 'lost'].includes(r.stage) && !/closed/i.test(r.sf?.stage ?? '');
+  const open = !['won', 'lost', 'cancelled'].includes(r.stage) && !/closed/i.test(r.sf?.stage ?? '');
   const late = open && r.stage === 'pov' && r.endDate && r.closeDate < r.endDate;
   const title = `${r.closeFrom === 'report' ? 'From the Salesforce report' : 'Typed on the POV'}${late ? ': the POV ends after the deal closes' : ''}`;
   return `<span title="${esc(title)}" class="${late || (open && left < 0) ? 'warn-t' : ''}">${day(r.closeDate)}</span> <span class="small ${late || (open && left < 0) ? 'warn-t' : 'muted'}">${open ? (left < 0 ? 'passed' : `${left}d`) : ''}${late ? ' · before POV end' : ''}${r.closeFrom === 'typed' ? ' · typed' : ''}</span>`;
@@ -207,6 +208,14 @@ function povCreditsCell(r) {
   const month = c?.used30d ? `<div class="small muted" title="Credits the tenant used in the last 30 days (Fusion scans, AI Triage, AI Remediation)">${r1(c.used30d)} used in 30 d</div>` : '';
   return c?.total && c.available != null ? `<span title="Credits available of the total, as the tenant's Credit Usage page shows them">${r1(c.available)}/${fmt(c.total)}</span>${month}` : c?.used30d ? month : '—';
 }
+/** Developer Assist on the POV's tenant: developers in the last 30 days of the seats, and their fixes. */
+function devAssistCell(r) {
+  const a = r.devAssist;
+  if (!a || (a.users30d == null && a.seats == null && a.users == null)) return '—';
+  const devs = `${fmt(a.users30d ?? 0)}${a.seats != null ? `/${fmt(a.seats)}` : ''}`;
+  const tip = `Developer Assist: ${fmt(a.users30d ?? 0)} developer(s) in the last 30 days${a.seats != null ? ` of ${fmt(a.seats)} seats` : ''}; ${fmt(a.fixes30d ?? 0)} fixes and ${fmt(a.detected30d ?? 0)} issues found as they typed in 30 days${a.users != null ? `; ${fmt(a.users)} developer(s) in a year` : ''}`;
+  return `<span title="${esc(tip)}">${devs} devs</span>${a.fixes30d ? `<div class="small muted">${fmt(a.fixes30d)} fixes in 30 d</div>` : ''}`;
+}
 /** The credit projection the FTR command center holds for the POV's Salesforce opportunity (its report). */
 function projectionCell(r) {
   const p = r.projection;
@@ -242,6 +251,7 @@ const COLS = [
   { key: 'saved', label: 'AI saved (h)', on: false, num: true, filter: 'num', v: (r) => (r.value?.hours ? Math.round(r.value.hours) : null) },
   { key: 'ftr', label: 'FTR', on: true, filter: 'select', v: (r) => (r.ftr?.state === 'done' ? r.ftr.letters : r.ftr?.state === 'none' ? '✕' : 'NA'), sortV: (r) => (r.ftr?.state === 'done' ? r.ftr.letters.length : r.ftr?.state === 'none' ? 0 : -1), html: ftrCell },
   { key: 'povCredits', label: 'Credits', tip: 'POV credits: available / total on the POV tenant, and what the last 30 days used', on: true, num: true, filter: 'num', v: (r) => r.creditUse?.used30d ?? r.creditUse?.used ?? null, html: povCreditsCell },
+  { key: 'devAssist', label: 'Dev Assist', tip: 'Developer Assist on the POV tenant: developers in the last 30 days / seats, and their fixes', on: true, num: true, filter: 'num', v: (r) => (r.devAssist ? r.devAssist.users30d ?? 0 : null), html: devAssistCell },
   { key: 'ftrCredits', label: 'Projection', tip: 'Credit projection read from the FTR command center (its report for the POV’s Salesforce opportunity)', on: true, num: true, filter: 'num', v: (r) => r.projection?.total ?? null, html: projectionCell },
   { key: 'outlook', label: 'Outlook', on: true, num: true, filter: 'num', v: (r) => n0(r.prediction?.score), html: (r) => { const sc = r.prediction?.score; return sc == null ? '—' : `<span class="score ${sc >= 70 ? 'ok' : sc >= 40 ? 'warn' : 'bad'}" title="${esc(r.prediction?.label ?? '')}">${sc}</span>`; } },
   { key: 'health', label: 'Health', on: false, filter: 'select', v: (r) => healthOf(r), html: (r) => { const h = healthOf(r); return `<span class="badge ${h === 'Needs you' ? 'bad' : h === 'Watch' ? 'warn' : h === 'On track' ? 'ok' : ''}">${h}</span>`; } },
@@ -318,7 +328,7 @@ const STAGE_GROUPS = [
   ['running', 'POV running', (r) => r.stage === 'pov'],
   ['before', 'Before the POV', (r) => ['first_call', 'discovery', 'technical'].includes(r.stage)],
   ['done', 'POV completed or on hold', (r) => ['completed', 'on_hold'].includes(r.stage)],
-  ['closed', 'Won or lost', (r) => ['won', 'lost'].includes(r.stage)],
+  ['closed', 'Won, lost or cancelled', (r) => ['won', 'lost', 'cancelled'].includes(r.stage)],
 ];
 function tableHtml(rows, everything = rows.length) {
   // A column empty in every row says nothing: left out (it comes back when it has something).

@@ -609,7 +609,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   monitor.on('update', (e) => {
     if (!e.id) return;
     const opp = opps.get(e.id);
-    if (!opp?.tenant || ['won', 'lost'].includes(opp.stage)) return;
+    if (!opp?.tenant || ['won', 'lost', 'cancelled'].includes(opp.stage)) return;
     const ev = evidenceOf(opp);
     const found = (opp.criteria ?? []).filter((c) => ev[c.id]?.level === 'detected' && !ev[c.id].hold && c.statusSource !== 'manual' && ['not_started', 'in_progress'].includes(c.status)).map((c) => ({ criterionId: c.id, evidence: ev[c.id].evidence, proof: ev[c.id].proof ?? null }));
     const proven = found.length ? opps.autoComplete(opp.id, found) : [];
@@ -679,6 +679,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       sessions: (opp.sessions ?? []).length,
       updatedAt: opp.updatedAt,
       ftr: ftrOf(opp),
+      devAssist: live?.summary?.devAssist ?? null,
       creditUse: live?.summary?.credits ? { used: live.summary.credits.used ?? null, available: live.summary.credits.available ?? null, total: live.summary.credits.total ?? null, used30d: live.summary.credits.used30d ?? null } : null,
       projection: projectionOf(opp),
       sfId: sfOppIdOf(opp),
@@ -3145,7 +3146,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     const stage = q.get('stage');
     return opps
       .visible(viewer)
-      .filter((o) => (o.criteria ?? []).length && (!scope || scope.has(o.ownerId)) && (!stage || o.stage === stage || (stage === 'open' && !['won', 'lost'].includes(o.stage))))
+      .filter((o) => (o.criteria ?? []).length && (!scope || scope.has(o.ownerId)) && (!stage || o.stage === stage || (stage === 'open' && !['won', 'lost', 'cancelled'].includes(o.stage))))
       .map((o) => ({ id: o.id, customer: o.customer, name: o.name, owner: users.get(o.ownerId)?.name ?? '', stage: o.stage, povResult: o.povResult ?? '', progress: progressOf(o), tenant: o.tenant?.tenant ?? null, finalAt: finals(o.id)[0]?.at ?? null }))
       .sort((a, b) => a.customer.localeCompare(b.customer));
   }
@@ -3185,7 +3186,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   const allowlist = () => {
     const out = [{ direction: 'in', host: 'this server', port: Number(process.env.PORT) || 4310, why: 'People opening Kendra (HTTPS when behind your reverse proxy)' }];
     const seen = new Set();
-    for (const o of opps.raw().filter((x) => x.tenant && !['won', 'lost'].includes(x.stage))) {
+    for (const o of opps.raw().filter((x) => x.tenant && !['won', 'lost', 'cancelled'].includes(x.stage))) {
       for (const [label, addr] of [['IAM (sign-in, users)', o.tenant.iamUrl], ['API (projects, scans, results, credits, logs)', o.tenant.baseUrl]]) {
         try {
           const h = new URL(addr).host;

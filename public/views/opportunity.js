@@ -59,7 +59,7 @@ export async function renderOpportunity(main, id, tab, { crumbs, drawer = null }
     e.target.value = o.stage; // until it is saved
     if (to === 'completed') return completePov();
     let outcomeReason;
-    if (['won', 'lost'].includes(to)) {
+    if (['won', 'lost', 'cancelled'].includes(to)) {
       outcomeReason = await ask(`Why was it ${to}?`, { input: '', placeholder: 'Optional: a line for the record', ok: 'Save' });
       if (outcomeReason === null) return;
     }
@@ -125,7 +125,7 @@ const FIX_LABEL = { connect: 'Connect', 'add-caps': 'Add', 'go-criteria': 'Open'
 function nextAction(d) {
   const o = d.opportunity;
   const r = d.row;
-  if (o.povResult === 'successful' && !['won', 'lost'].includes(o.stage)) return { key: 'share', label: 'Share the results' };
+  if (o.povResult === 'successful' && !['won', 'lost', 'cancelled'].includes(o.stage)) return { key: 'share', label: 'Share the results' };
   if (o.stage === 'completed' && !o.povResult) return { key: 'result', label: 'Record the result' };
   if (!r.progress.total) return { key: 'add-caps', label: 'Add success criteria' };
   if (['pov', 'technical'].includes(o.stage) && !o.tenant) return { key: 'connect', label: 'Connect the tenant' };
@@ -148,6 +148,35 @@ async function doFix(key, gap = null) {
   if (key === 'result') return completePov();
   if (key.startsWith('go-')) location.hash = tabHref(key.slice(3));
 }
+/** Cancel a POV (its tenant stays connected unless asked; it is then read only every 6 hours), or reopen it. */
+async function cancelPov() {
+  const o = current.opportunity;
+  await openDialog(
+    `<form id="cancelPov" class="dbody stack" style="gap:10px"><h2>Cancel the POV</h2>
+      <p class="muted" style="margin:0">${esc(o.customer)} moves to <b>POV cancelled</b>. Everything recorded so far is kept, and it can be reopened.</p>
+      <label style="display:block">Why was it cancelled?<textarea name="reason" rows="3" style="display:block;width:100%;margin-top:4px" maxlength="1000" placeholder="Optional: a line for the record (the customer paused it, chose not to go on…)"></textarea></label>
+      ${o.tenant ? `<label class="row" style="gap:8px;align-items:flex-start"><input type="checkbox" name="disconnect" style="margin-top:3px"><span>Also disconnect the tenant "${esc(o.tenant.tenant)}" and delete its stored API key<br><small class="muted">Kept otherwise: its last read stays on the page and it is read every 6 hours. Nothing changes in Checkmarx One.</small></span></label>` : ''}
+      <div class="dialog-actions"><button type="button" class="btn ghost" data-close>Keep it running</button><button class="btn danger-fill">Cancel the POV</button></div></form>`,
+    {
+      onOpen(dl) {
+        dl.querySelector('[data-close]').addEventListener('click', () => closeDialog());
+        dl.querySelector('form').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const f = new FormData(e.target);
+          closeDialog();
+          const ok = await attempt(() => api(`/opportunities/${oid()}`, { method: 'PATCH', body: { stage: 'cancelled', outcomeReason: String(f.get('reason') ?? '') } }), 'POV cancelled');
+          if (ok && f.get('disconnect')) await attempt(() => api(`/opportunities/${oid()}/tenant`, { method: 'DELETE' }), 'Tenant disconnected');
+          if (ok) rerender();
+        });
+      },
+    },
+  );
+}
+async function reopenPov() {
+  if (!(await ask('Reopen this POV? It goes back to POV running and its tenant is read at the usual pace again.', { ok: 'Reopen' }))) return;
+  await save({ stage: 'pov' }, 'POV reopened');
+}
+
 async function oppMenu() {
   const o = current.opportunity;
   await openDialog(
@@ -158,6 +187,7 @@ async function oppMenu() {
       <button type="button" data-m="note"><span>Add a note</span></button>
       <button type="button" data-m="sf"><span>Send the status to Salesforce</span><small class="muted">Through your Email to Salesforce address</small></button>
       <button type="button" data-m="results"><span>Open the results page</span></button>
+      ${o.stage === 'cancelled' ? '<button type="button" data-m="reopen"><span>Reopen the POV</span><small class="muted">Back to POV running</small></button>' : current.canEdit && (o.tenant || o.stage === 'pov') && !['won', 'lost'].includes(o.stage) ? '<button type="button" data-m="cancel" class="bad-t"><span>Cancel the POV</span><small class="muted">Stops it; everything recorded is kept and it can be reopened</small></button>' : ''}
       <button type="button" data-m="delete" class="bad-t"><span>Delete this opportunity</span></button>
     </nav><div class="dialog-actions"><button class="btn" data-close>Close</button></div></div>`,
     {
@@ -174,6 +204,8 @@ async function oppMenu() {
               else if (m === 'note') doFix('note');
               else if (m === 'results') open(`/api/opportunities/${o.id}/results`, '_blank', 'noopener');
               else if (m === 'delete') removeOpportunity();
+              else if (m === 'cancel') cancelPov();
+              else if (m === 'reopen') reopenPov();
               else if (m === 'sf' && (await attempt(() => api(`/opportunities/${oid()}/salesforce/log`, { method: 'POST', body: { kind: 'status' } }), 'Sent to Salesforce'))) rerender();
             }, 60);
           });
@@ -1282,6 +1314,7 @@ const WIRES = {
           <button type="button" data-tt="evcheck"><span>Download the evidence check</span><small class="muted">What Kendra read from the tenant and why each criterion is seen or not: tools, counts and dates, no keys or findings</small></button>
           ${can('tenant.logs') ? '<button type="button" data-tt="bundle"><span>Download the troubleshooting bundle</span><small class="muted">Every failed scan of the last 7 days, with its engine logs</small></button>' : ''}
           ${current.canEdit ? '<button type="button" data-tt="connect"><span>Replace the API key</span></button><button type="button" data-tt="disconnect" class="bad-t"><span>Disconnect the tenant</span><small class="muted">Deletes the stored key; nothing changes in Checkmarx One</small></button>' : ''}
+          ${current.canEdit ? (d.opportunity.stage === 'cancelled' ? '<button type="button" data-tt="reopen"><span>Reopen the POV</span></button>' : ['won', 'lost'].includes(d.opportunity.stage) ? '' : '<button type="button" data-tt="cancel" class="bad-t"><span>Cancel the POV</span><small class="muted">Stops it; the tenant can stay connected</small></button>') : ''}
         </nav><div class="dialog-actions"><button class="btn" data-close>Close</button></div></div>`,
         {
           onOpen(dl) {
@@ -1291,6 +1324,8 @@ const WIRES = {
             dl.querySelector('[data-tt="evcheck"]')?.addEventListener('click', () => (closeDialog(), attempt(() => download(`/opportunities/${oid()}/evidence-check`), 'Evidence check downloaded')));
             dl.querySelector('[data-tt="bundle"]')?.addEventListener('click', () => (closeDialog(), attempt(() => download(`/opportunities/${oid()}/troubleshoot`), 'Bundle downloaded')));
             dl.querySelector('[data-tt="connect"]')?.addEventListener('click', () => (closeDialog(), setTimeout(connectTenant, 60)));
+            dl.querySelector('[data-tt="cancel"]')?.addEventListener('click', () => (closeDialog(), setTimeout(cancelPov, 60)));
+            dl.querySelector('[data-tt="reopen"]')?.addEventListener('click', () => (closeDialog(), setTimeout(reopenPov, 60)));
             dl.querySelector('[data-tt="disconnect"]')?.addEventListener('click', async () => {
               closeDialog();
               await new Promise((r) => setTimeout(r, 60));
