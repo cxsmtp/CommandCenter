@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { fail, text, dateOnly, httpUrl, email as cleanEmail, isoOrNull } from './db.js';
 import { deriveConnection } from './cxone/endpoints.js';
 import { cleanRates } from './value.js';
-import { changesOf, checkOpportunityUrl, opportunityIdOf } from './salesforce.js';
+import { changesOf, checkOpportunityUrl, checkTaskUrl, opportunityIdOf } from './salesforce.js';
 
 export const STAGES = {
   first_call: 'First call',
@@ -257,6 +257,12 @@ export class Opportunities {
         log(opp, actor, `Stage: ${STAGES[before.stage]} → ${STAGES[opp.stage]}`, this.onHistory);
         if (opp.stage === 'pov' && !opp.startDate) opp.startDate = new Date().toISOString().slice(0, 10);
         if (['won', 'lost', 'cancelled'].includes(opp.stage)) opp.outcome = { result: opp.stage, reason: text(body.outcomeReason, 1000), closedAt: new Date().toISOString() };
+        // Revived after it was cancelled: the cancellation is kept in its record, and it runs on its new dates.
+        if (before.stage === 'cancelled' && opp.stage !== 'cancelled') {
+          opp.revivals = [...(opp.revivals ?? []), { cancelledAt: opp.outcome?.closedAt ?? null, reason: opp.outcome?.reason ?? '', revivedAt: new Date().toISOString(), by: actor.id, startDate: opp.startDate, endDate: opp.endDate }].slice(-20);
+          opp.outcome = null;
+          log(opp, actor, `Revived the POV${opp.startDate || opp.endDate ? ` (${opp.startDate || '…'} to ${opp.endDate || '…'})` : ''}`, this.onHistory);
+        }
       }
       if (changed.includes('povResult')) log(opp, actor, opp.povResult ? `Marked the POV ${opp.povResult}` : 'Cleared the POV result', this.onHistory);
       const rest = changed.filter((k) => k !== 'povResult');
@@ -645,6 +651,7 @@ function applyFields(opp, b) {
   }
   // A new or changed link is checked as the FTR command center checks it; one saved before stays as it is.
   if ('salesforceUrl' in b && String(b.salesforceUrl ?? '').trim() !== (opp.salesforceUrl ?? '')) set('salesforceUrl', checkOpportunityUrl(b.salesforceUrl));
+  if ('sfTaskUrl' in b && String(b.sfTaskUrl ?? '').trim() !== (opp.sfTaskUrl ?? '')) set('sfTaskUrl', checkTaskUrl(b.sfTaskUrl));
   if ('sharepointUrl' in b) set('sharepointUrl', httpUrl(b.sharepointUrl));
   if ('amount' in b) set('amount', text(b.amount, 40));
   if ('startDate' in b) set('startDate', dateOnly(b.startDate));

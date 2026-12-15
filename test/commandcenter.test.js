@@ -13,6 +13,7 @@ import { draft } from '../src/mail.js';
 let mock, app, base, dataDir, tenantsRef;
 const jar = new Map();
 const H = { 'X-Requested-With': 'Kendra', 'Content-Type': 'application/json' };
+const TASK = 'https://northwind.lightning.force.com/lightning/r/Task/00T5g00000AbCdEFGH/view';
 async function call(who, p, { method = 'GET', body, raw = false } = {}) {
   const r = await fetch(`${base}${p}`, { method, headers: { ...H, Cookie: jar.get(who) ?? '' }, body: body ? JSON.stringify(body) : undefined });
   const set = r.headers.get('set-cookie');
@@ -99,21 +100,21 @@ test('a reporting tree: VP → leader → team lead → associates', async () =>
 test('an associate adds an opportunity with success criteria and a tenant; keys never leave the server', async () => {
   const key = apiKeyFor(mock.origin, 'alpha');
   // The Salesforce link is checked as the FTR command center checks it: an opportunity (006…), whole.
-  const badSf = await call('se1', '/api/opportunities', { method: 'POST', body: { customer: 'Alpha Bank', salesforceUrl: 'https://x.my.salesforce.com/006ABC' } });
+  const badSf = await call('se1', '/api/opportunities', { method: 'POST', body: { sfTaskUrl: TASK, customer: 'Alpha Bank', salesforceUrl: 'https://x.my.salesforce.com/006ABC' } });
   assert.equal(badSf.status, 400);
   assert.match(badSf.body.error, /not to an opportunity/);
-  const r = await call('se1', '/api/opportunities', { method: 'POST', body: { customer: 'Alpha Bank', salesforceUrl: 'https://x.my.salesforce.com/006AB0000000001', capabilities: ['sast', 'fusion', 'jenkins', 'jira'], apiKey: key, startDate: new Date(Date.now() - 20 * 86400e3).toISOString().slice(0, 10), endDate: '2030-01-01' } });
+  const r = await call('se1', '/api/opportunities', { method: 'POST', body: { sfTaskUrl: TASK, customer: 'Alpha Bank', salesforceUrl: 'https://x.my.salesforce.com/006AB0000000001', capabilities: ['sast', 'fusion', 'jenkins', 'jira'], apiKey: key, startDate: new Date(Date.now() - 20 * 86400e3).toISOString().slice(0, 10), endDate: '2030-01-01' } });
   assert.equal(r.status, 201);
   ids.alpha = r.body.opportunity.id;
   assert.equal(r.body.opportunity.stage, 'pov');
   assert.equal(r.body.opportunity.criteria.length, 4);
   assert.ok(!JSON.stringify(r.body).includes(key));
   assert.ok(!fs.readFileSync(path.join(dataDir, 'opportunities.json'), 'utf8').includes(key), 'sealed at rest');
-  const b = await call('se2', '/api/opportunities', { method: 'POST', body: { customer: 'Beta Corp' } });
+  const b = await call('se2', '/api/opportunities', { method: 'POST', body: { sfTaskUrl: TASK, customer: 'Beta Corp' } });
   ids.beta = b.body.opportunity.id;
   assert.equal(b.body.opportunity.stage, 'discovery');
-  assert.equal((await call('se2', '/api/opportunities', { method: 'POST', body: { customer: 'Dup', apiKey: key } })).status, 409, 'one tenant, one live opportunity');
-  assert.equal((await call('se2', '/api/opportunities', { method: 'POST', body: { customer: 'Bad', apiKey: apiKeyFor(mock.origin, 'revoked') } })).status, 400);
+  assert.equal((await call('se2', '/api/opportunities', { method: 'POST', body: { sfTaskUrl: TASK, customer: 'Dup', apiKey: key } })).status, 409, 'one tenant, one live opportunity');
+  assert.equal((await call('se2', '/api/opportunities', { method: 'POST', body: { sfTaskUrl: TASK, customer: 'Bad', apiKey: apiKeyFor(mock.origin, 'revoked') } })).status, 400);
 });
 
 test('who sees what: associates their own, managers their whole team', async () => {
@@ -146,7 +147,30 @@ test('a POV can be cancelled with a reason and reopened; cancelled counts as clo
   assert.equal(o.outcome.reason, 'Customer paused the project');
   const meta = (await call('tl', '/api/meta')).body;
   if (meta?.stages) assert.equal(meta.stages.cancelled, 'POV cancelled');
-  assert.equal((await call('tl', `/api/opportunities/${ids.beta}`, { method: 'PATCH', body: { stage: 'technical' } })).status, 200);
+  // Reviving needs new dates the right way round, and the SFDC task link.
+  assert.equal((await call('tl', `/api/opportunities/${ids.beta}`, { method: 'PATCH', body: { stage: 'pov', startDate: '2027-02-01', endDate: '2027-01-01' } })).status, 400);
+  const rv = await call('tl', `/api/opportunities/${ids.beta}`, { method: 'PATCH', body: { stage: 'technical', startDate: '2027-01-04', endDate: '2027-02-01' } });
+  assert.equal(rv.status, 200);
+  const back = (await call('tl', `/api/opportunities/${ids.beta}`)).body.opportunity;
+  assert.equal(back.outcome, null);
+  assert.equal(back.revivals.length, 1);
+  assert.equal(back.revivals[0].reason, 'Customer paused the project');
+  assert.equal(back.endDate, '2027-02-01');
+});
+
+test('the SFDC task link: required to create a POV (but of an Admin), checked, and not cleared but by an Admin', async () => {
+  const none = await call('se1', '/api/opportunities', { method: 'POST', body: { customer: 'No Task Ltd' } });
+  assert.equal(none.status, 400);
+  assert.match(none.body.error, /SFDC task link/);
+  assert.equal((await call('se1', '/api/opportunities', { method: 'POST', body: { customer: 'Bad Task Ltd', sfTaskUrl: 'https://example.com/task/1' } })).status, 400);
+  const ok = await call('se1', '/api/opportunities', { method: 'POST', body: { customer: 'Task Ltd', sfTaskUrl: TASK } });
+  assert.equal(ok.status, 201);
+  assert.equal(ok.body.opportunity.sfTaskUrl, TASK);
+  assert.equal((await call('se1', `/api/opportunities/${ok.body.opportunity.id}`, { method: 'PATCH', body: { sfTaskUrl: '' } })).status, 400);
+  assert.equal((await call('admin', `/api/opportunities/${ok.body.opportunity.id}`, { method: 'PATCH', body: { sfTaskUrl: '' } })).status, 200);
+  const adminOwn = await call('admin', '/api/opportunities', { method: 'POST', body: { customer: 'Admin Test Ltd' } });
+  assert.equal(adminOwn.status, 201);
+  for (const id of [ok.body.opportunity.id, adminOwn.body.opportunity.id]) await call('admin', `/api/opportunities/${id}`, { method: 'DELETE' });
 });
 
 test('managers edit their team’s work; associates only their own', async () => {
@@ -617,7 +641,7 @@ test('evidence that is not enough on its own waits for the SE: a condition, or a
   await call('se1', `/api/opportunities/${ids.alpha}/criteria/${cid}`, { method: 'DELETE' });
 
   // A tenant whose projects predate the POV, with no repositories in scope: nothing is marked done by itself.
-  const g = await call('se1', '/api/opportunities', { method: 'POST', body: { customer: 'Gamma Shared', capabilities: ['sast'], apiKey: apiKeyFor(mock.origin, 'beta'), endDate: '2030-01-01' } });
+  const g = await call('se1', '/api/opportunities', { method: 'POST', body: { sfTaskUrl: TASK, customer: 'Gamma Shared', capabilities: ['sast'], apiKey: apiKeyFor(mock.origin, 'beta'), endDate: '2030-01-01' } });
   assert.equal(g.status, 201, JSON.stringify(g.body));
   const gid = g.body.opportunity.id;
   const sastId = g.body.opportunity.criteria[0].id;
@@ -681,7 +705,7 @@ test('success criteria templates: built in, made by managers for their team, use
   assert.equal((await call('se1', `/api/templates/${id}`, { method: 'DELETE' })).status, 403);
 
   // A new opportunity from the wizard: each criterion with its own priority, the template's use counted.
-  const o = await call('se1', '/api/opportunities', { method: 'POST', body: { customer: 'Wizard Bank', criteria: [{ capabilityId: 'sast', priority: 'must' }, { capabilityId: 'sca', priority: 'nice' }], custom: [{ title: 'Results reviewed with the bank', priority: 'must' }], templateIds: [id] } });
+  const o = await call('se1', '/api/opportunities', { method: 'POST', body: { sfTaskUrl: TASK, customer: 'Wizard Bank', criteria: [{ capabilityId: 'sast', priority: 'must' }, { capabilityId: 'sca', priority: 'nice' }], custom: [{ title: 'Results reviewed with the bank', priority: 'must' }], templateIds: [id] } });
   assert.equal(o.status, 201);
   const crit = (await call('se1', `/api/opportunities/${o.body.opportunity.id}`)).body.opportunity.criteria;
   assert.deepEqual(crit.map((c) => [c.title, c.priority]), [['SAST', 'must'], ['SCA', 'nice'], ['Results reviewed with the bank', 'must']]);
@@ -796,6 +820,7 @@ test('the SEAL library: business goals become the bank, the first call fills the
   const o = await call('se1', '/api/opportunities', {
     method: 'POST',
     body: {
+      sfTaskUrl: TASK,
       customer: 'Initech',
       stage: 'first_call',
       goalIds: ['BG-01'],
@@ -872,7 +897,7 @@ test('the SEAL library: business goals become the bank, the first call fills the
   assert.equal((await call('admin', '/api/bank/entries', { method: 'POST', body: { goal: key, title: 'SBOM on demand', test: 'Export an SBOM.', benefit: 'Answers in minutes.', capabilityId: 'sbom' } })).status, 200);
   assert.equal((await call('admin', '/api/bank/entries', { method: 'POST', body: { goal: 'no-such-goal', title: 'x' } })).status, 400);
   // A new POV with the edited goal takes the edited wording.
-  const o2 = (await call('se1', '/api/opportunities', { method: 'POST', body: { customer: 'Initech Two', stage: 'first_call', goalIds: [key, 'BG-01'] } })).body.opportunity;
+  const o2 = (await call('se1', '/api/opportunities', { method: 'POST', body: { sfTaskUrl: TASK, customer: 'Initech Two', stage: 'first_call', goalIds: [key, 'BG-01'] } })).body.opportunity;
   assert.ok(o2.criteria.some((c) => c.title === 'SBOM on demand' && c.test === 'Export an SBOM.'));
   assert.ok(o2.criteria.some((c) => c.title === 'Find flaws before release, in hours'));
   await call('se1', `/api/opportunities/${o2.id}`, { method: 'DELETE' });
@@ -932,6 +957,7 @@ test('the POV WIP deck: toolchain, plan, meetings, the APMA report read from its
   const o = await call('se1', '/api/opportunities', {
     method: 'POST',
     body: {
+      sfTaskUrl: TASK,
       customer: 'Initech WIP',
       startDate: '2026-11-02',
       endDate: '2026-11-30',
@@ -1136,7 +1162,7 @@ test('SharePoint: an Admin connects the Microsoft app, an SE publishes the POV�
     assert.ok(!JSON.stringify(shown.body).includes('top-secret'), 'the secret never comes back');
     const t = await call('admin', '/api/settings/sharepoint/test', { method: 'POST', body: { siteUrl: 'https://contoso.sharepoint.com/sites/Initech' } });
     assert.equal(t.body.site, 'Initech POV');
-    const o = await call('se1', '/api/opportunities', { method: 'POST', body: { customer: 'Initech SP', sharepointUrl: 'https://contoso.sharepoint.com/sites/Initech/Shared%20Documents' } });
+    const o = await call('se1', '/api/opportunities', { method: 'POST', body: { sfTaskUrl: TASK, customer: 'Initech SP', sharepointUrl: 'https://contoso.sharepoint.com/sites/Initech/Shared%20Documents' } });
     const id = o.body.opportunity.id;
     const r = await call('se1', `/api/opportunities/${id}/sharepoint`, { method: 'POST', body: { what: ['wip', 'results'] } });
     assert.equal(r.status, 200, JSON.stringify(r.body));
@@ -1185,7 +1211,7 @@ test('presentation templates: managers compose the slides, share one with custom
   const listed = (await call('se1', '/api/deck-templates')).body.templates;
   assert.ok(listed.some((t) => t.id === id), 'their SE sees it');
   assert.ok(listed.some((t) => t.id === 'builtin-classic') && listed.some((t) => t.id === 'builtin-meridian'));
-  const o = await call('se1', '/api/opportunities', { method: 'POST', body: { customer: 'Template Co', criteria: [{ capabilityId: 'sast' }] } });
+  const o = await call('se1', '/api/opportunities', { method: 'POST', body: { sfTaskUrl: TASK, customer: 'Template Co', criteria: [{ capabilityId: 'sast' }] } });
   const JSZip = (await import('jszip')).default;
   const slides = async (p) => {
     const r = await fetch(`${base}/api/opportunities/${o.body.opportunity.id}/${p}`, { headers: { Cookie: jar.get('se1') } });
@@ -1357,7 +1383,7 @@ test('POV screenshots: added, ordered and named by the SE; Chakra puts them befo
     const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(w * 3, 0).map((_, i) => rgb[i % 3])]);
     return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(Buffer.concat(Array(h).fill(row)))), chunk('IEND', Buffer.alloc(0))]);
   };
-  const o = (await call('se1', '/api/opportunities', { method: 'POST', body: { customer: 'Shots Ltd', stage: 'pov', criteria: [{ capabilityId: 'sast' }], sessions: [{ type: 'launch', date: '2026-11-02', title: 'Kick-off', did: 'Scanned the first app' }] } })).body.opportunity;
+  const o = (await call('se1', '/api/opportunities', { method: 'POST', body: { sfTaskUrl: TASK, customer: 'Shots Ltd', stage: 'pov', criteria: [{ capabilityId: 'sast' }], sessions: [{ type: 'launch', date: '2026-11-02', title: 'Kick-off', did: 'Scanned the first app' }] } })).body.opportunity;
   const up = (buf, caption) => fetch(`${base}/api/opportunities/${o.id}/screenshots?caption=${encodeURIComponent(caption)}`, { method: 'POST', headers: { ...H, Cookie: jar.get('se1'), 'Content-Type': 'image/png' }, body: buf });
   assert.equal((await up(Buffer.from('not a picture at all, really'), 'Nope')).status, 400);
   assert.equal((await up(png(160, 90, [107, 52, 253]), 'Analytics and Dashboard')).status, 200);

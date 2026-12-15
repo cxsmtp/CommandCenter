@@ -56,6 +56,26 @@ export function sfChecksum(id15) {
  * A Salesforce opportunity link, as the FTR command center takes it: https on Salesforce (salesforce.com, force.com),
  * with the opportunity's id (006…) in it, whole. '' for none; throws with what to do otherwise.
  */
+/**
+ * The SFDC task link of a POV: https on Salesforce (salesforce.com, force.com), to a record. '' for none; throws with
+ * what to do otherwise.
+ */
+export function checkTaskUrl(value) {
+  const v = String(value ?? '').trim();
+  if (!v) return '';
+  let url;
+  try {
+    url = new URL(v);
+  } catch {
+    throw fail(400, 'That is not a link: open the POV task in Salesforce and copy its address from the address bar.');
+  }
+  const host = url.hostname.toLowerCase();
+  if (url.protocol !== 'https:' || url.username || url.password || !['salesforce.com', 'force.com'].some((h) => host === h || host.endsWith(`.${h}`))) throw fail(400, 'Give the https link of the POV task in Salesforce (salesforce.com or force.com).');
+  if (!/[A-Za-z0-9]{15}/.test(url.pathname + url.search)) throw fail(400, 'That link does not open a record: open the POV task itself in Salesforce and copy its link.');
+  url.hash = '';
+  return url.toString().slice(0, 600);
+}
+
 export function checkOpportunityUrl(value) {
   const v = String(value ?? '').trim();
   if (!v) return '';

@@ -657,6 +657,9 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       closeDate: opp.salesforce?.closeDate || opp.closeDate || '',
       closeFrom: opp.salesforce?.closeDate ? 'report' : opp.closeDate ? 'typed' : '',
       salesforceUrl: opp.salesforceUrl,
+      sfTaskUrl: opp.sfTaskUrl ?? '',
+      apma: opp.apma ? { file: Boolean(opp.apma.file), at: opp.apma.file?.at ?? null, name: opp.apma.file?.name ?? '' } : null,
+      outcome: opp.outcome ? { result: opp.outcome.result, reason: opp.outcome.reason ?? '' } : null,
       sharepointUrl: opp.sharepointUrl,
       amount: opp.amount,
       sf: opp.salesforce ? { stage: opp.salesforce.stage ?? '', amount: opp.salesforce.amount ?? null, closeDate: opp.salesforce.closeDate ?? '', probability: opp.salesforce.probability ?? null, forecast: opp.salesforce.forecast ?? '', nextStep: opp.salesforce.nextStep ?? '', reportAt: opp.salesforce.reportAt, source: opp.salesforce.source } : null,
@@ -1944,6 +1947,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     // Opportunities
     if (route === 'POST /opportunities') {
       const b = await readBody(req);
+      // The SFDC task link is required of everyone but an Admin.
+      if (user.role !== 'admin' && !String(b.sfTaskUrl ?? '').trim()) throw fail(400, 'Give the SFDC task link of the POV: open its task in Salesforce and copy the address.');
       if (b.apiKey) {
         const connection = deriveConnection(b.apiKey, b.overrides ?? {});
         if (opps.clash(connection)) throw fail(409, `Tenant "${connection.tenant}" is already on another opportunity.`);
@@ -1982,7 +1987,12 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       if (!sub && m === 'PATCH') {
         const wasSuccessful = opps.get(id)?.povResult === 'successful';
         const stageBefore = opps.get(id)?.stage;
-        const opp = opps.update(user, id, await readBody(req), s);
+        const body = await readBody(req);
+        // The SFDC task link stays once given: only an Admin can take it away; reviving a POV needs it too.
+        if (user.role !== 'admin' && 'sfTaskUrl' in body && !String(body.sfTaskUrl ?? '').trim() && opps.get(id)?.sfTaskUrl) throw fail(400, 'The SFDC task link is required: give the link of the POV task in Salesforce.');
+        if (user.role !== 'admin' && stageBefore === 'cancelled' && body.stage && body.stage !== 'cancelled' && !String(body.sfTaskUrl ?? opps.get(id)?.sfTaskUrl ?? '').trim()) throw fail(400, 'Give the SFDC task link of the POV to revive it.');
+        if (stageBefore === 'cancelled' && body.stage && body.stage !== 'cancelled' && body.startDate && body.endDate && body.endDate < body.startDate) throw fail(400, 'The POV ends before it starts: pick an end date after the start.');
+        const opp = opps.update(user, id, body, s);
         // A running POV is read now; one that just completed gets a final read for its report and deck.
         const read = opp.tenant && (POLLED_STAGES.has(opp.stage) || opp.stage === 'completed') ? monitor.refresh(id, { force: true }).catch(() => {}) : Promise.resolve();
         // Marked successful: once that final read is in, its results page is kept as it stands now.

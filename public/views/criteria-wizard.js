@@ -73,7 +73,7 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
   const sponsor = edit ? (opp.stakeholders ?? []).find((p) => p.side === 'internal' && ['Account manager', 'Checkmarx sponsor'].includes(p.povRole)) : null;
   if (edit) {
     for (const [id, list] of existing) w.manual.set(id, list.some((c) => c.priority === 'must') ? 'must' : 'nice');
-    w.details = { customer: opp.customer ?? '', name: opp.name ?? '', salesforceUrl: opp.salesforceUrl ?? '', sharepointUrl: opp.sharepointUrl ?? '', startDate: opp.startDate ?? '', endDate: opp.endDate ?? '', ownerId: opp.ownerId, more: true };
+    w.details = { customer: opp.customer ?? '', name: opp.name ?? '', salesforceUrl: opp.salesforceUrl ?? '', sfTaskUrl: opp.sfTaskUrl ?? '', sharepointUrl: opp.sharepointUrl ?? '', startDate: opp.startDate ?? '', endDate: opp.endDate ?? '', ownerId: opp.ownerId, more: true };
     const tc = opp.toolchain ?? {};
     for (const t of TC()) {
       const known = new Set(t.tools.map(([n]) => n));
@@ -180,6 +180,7 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
       return `<label class="field">Customer<input name="customer" required maxlength="160" value="${esc(d.customer ?? '')}" placeholder="e.g. Acme Bank" autofocus></label>
         ${edit ? '' : `<div class="field">Where it stands<div class="status-pick" role="radiogroup">${[['first_call', 'First call'], ['discovery', 'Discovery'], ['technical', 'Technical sessions'], ['pov', 'POV running']].map(([k, l]) => `<button type="button" data-pick-stage="${k}" aria-pressed="${(d.stage ?? 'pov') === k}">${l}</button>`).join('')}</div><input type="hidden" name="stage" value="${esc(d.stage ?? 'pov')}"></div>`}
         <label class="field">Salesforce opportunity link <span class="muted">(optional)</span><input name="salesforceUrl" type="url" value="${esc(d.salesforceUrl ?? '')}" placeholder="Paste it from Salesforce"></label>
+        <label class="field">SFDC task link ${state.session.user.role === 'admin' ? '<span class="muted">(optional for an Admin)</span>' : ''}<input name="sfTaskUrl" type="url" ${state.session.user.role === 'admin' ? '' : 'required'} value="${esc(d.sfTaskUrl ?? '')}" placeholder="Open the POV task in Salesforce and copy the address bar"></label>
         <details class="more-details" ${d.more ? 'open' : ''}><summary class="small">More details <span class="muted">— owner, dates, SharePoint</span></summary>
           <div class="stack" style="gap:10px;margin-top:10px">
             <label class="field">Opportunity name<input name="name" maxlength="160" value="${esc(d.name ?? '')}" placeholder="The customer’s name if left empty"></label>
@@ -705,6 +706,8 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
         if (!String(x.customer ?? '').trim()) return bad('customer', 'Give the customer name.');
         if (!url(x.salesforceUrl)) return bad('salesforceUrl', 'This is not a link: paste the whole address, starting with https://');
         if (x.salesforceUrl && x.salesforceUrl !== (opp?.salesforceUrl ?? '') && !/^https:\/\/([^/]+\.)?(salesforce|force)\.com\/(.*\/)?006[A-Za-z0-9]{12}([A-Za-z0-9]{3})?(\/|$|\?)/i.test(String(x.salesforceUrl).trim())) return bad('salesforceUrl', 'This is not a Salesforce opportunity link: open the opportunity (its id starts 006) in Salesforce and copy the address bar.');
+        if (state.session.user.role !== 'admin' && !String(x.sfTaskUrl ?? '').trim()) return bad('sfTaskUrl', 'Give the SFDC task link of the POV: open its task in Salesforce and copy the address.');
+        if (x.sfTaskUrl && !/^https:\/\/([^/]+\.)?(salesforce|force)\.com\//i.test(String(x.sfTaskUrl).trim())) return bad('sfTaskUrl', 'Give the https link of the POV task in Salesforce (salesforce.com or force.com).');
         if (!url(x.sharepointUrl)) return bad('sharepointUrl', 'This is not a link: paste the whole address, starting with https://');
         if (x.startDate && x.endDate && x.endDate < x.startDate) return bad('endDate', 'The POV ends before it starts: pick an end date after the start.');
       }

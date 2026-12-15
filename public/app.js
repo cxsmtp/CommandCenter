@@ -189,6 +189,7 @@ async function renderNow() {
   const same = lastHash === location.hash;
   const folds = same ? foldsOf(document) : null;
   const y = same ? scrollY : null;
+  const inner = same ? scrollsOf($('#main')) : null;
   lastHash = location.hash;
   lastRenderAt = Date.now();
   held = false;
@@ -200,6 +201,7 @@ async function renderNow() {
   if (folds) {
     restoreFolds(document, folds);
     if (y !== null) scrollTo(0, y);
+    restoreScrolls($('#main'), inner);
   }
   refreshNote();
 }
@@ -222,6 +224,32 @@ function restoreFolds(scope, folds) {
   for (const el of scope.querySelectorAll('details')) {
     const key = el.id || el.querySelector('summary')?.textContent.trim().replace(/\s+/g, ' ').replace(/[\d,.]+/g, '#').slice(0, 80);
     if (key && folds.has(key)) el.open = folds.get(key);
+  }
+}
+/** Where each panel that scrolls on its own (a Portfolio list, a wide table) was: by its kind and place on the page. */
+function scrollsOf(scope) {
+  const out = new Map();
+  if (!scope) return out;
+  const seen = new Map();
+  for (const el of scope.querySelectorAll('*')) {
+    if (el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth) continue;
+    const kind = `${el.tagName}.${el.id || el.className}`;
+    const n = (seen.get(kind) ?? 0) + 1;
+    seen.set(kind, n);
+    if (el.scrollTop || el.scrollLeft) out.set(`${kind}#${n}`, [el.scrollTop, el.scrollLeft]);
+  }
+  return out;
+}
+function restoreScrolls(scope, saved) {
+  if (!scope || !saved?.size) return;
+  const seen = new Map();
+  for (const el of scope.querySelectorAll('*')) {
+    if (el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth) continue;
+    const kind = `${el.tagName}.${el.id || el.className}`;
+    const n = (seen.get(kind) ?? 0) + 1;
+    seen.set(kind, n);
+    const at = saved.get(`${kind}#${n}`);
+    if (at) [el.scrollTop, el.scrollLeft] = at;
   }
 }
 /** Someone asked for the latest (Refresh now): the next read is drawn as soon as it lands. */

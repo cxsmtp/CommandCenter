@@ -36,7 +36,7 @@ export async function renderOpportunity(main, id, tab, { crumbs, drawer = null }
   const active = TABS.some(([k]) => k === (MOVED[tab] ?? tab)) ? MOVED[tab] ?? tab : 'overview';
   crumbs(`<a href="#/dashboard">Portfolio</a> <span class="muted">/</span> <span class="chip" style="background:${tc(r.colour)}"></span> <b>${esc(o.customer)}</b>`);
   const next = d.canEdit ? nextAction(d) : null;
-  const links = [o.salesforceUrl ? `<a href="${esc(o.salesforceUrl)}" target="_blank" rel="noopener noreferrer">Salesforce ↗</a>` : '', o.sharepointUrl ? `<a href="${esc(o.sharepointUrl)}" target="_blank" rel="noopener noreferrer">SharePoint ↗</a>` : '', o.tenant ? `<a href="${esc(o.tenant.baseUrl)}" target="_blank" rel="noopener noreferrer">Checkmarx One ↗</a>` : ''].filter(Boolean);
+  const links = [o.salesforceUrl ? `<a href="${esc(o.salesforceUrl)}" target="_blank" rel="noopener noreferrer">Salesforce ↗</a>` : '', o.sfTaskUrl ? `<a href="${esc(o.sfTaskUrl)}" target="_blank" rel="noopener noreferrer">SFDC task ↗</a>` : '', o.sharepointUrl ? `<a href="${esc(o.sharepointUrl)}" target="_blank" rel="noopener noreferrer">SharePoint ↗</a>` : '', o.tenant ? `<a href="${esc(o.tenant.baseUrl)}" target="_blank" rel="noopener noreferrer">Checkmarx One ↗</a>` : ''].filter(Boolean);
   main.innerHTML = `
     <div class="opp-top">
       <div class="grow">
@@ -48,7 +48,7 @@ export async function renderOpportunity(main, id, tab, { crumbs, drawer = null }
         </div>
         ${links.length || o.salesforce ? `<div class="opp-links">${links.join('')}${sfChip(o.salesforce)}</div>` : ''}
       </div>
-      <div class="actions">${next ? `<button class="btn primary" data-next="${next.key}">${esc(next.label)}</button>` : ''}${d.canEdit ? '<button class="btn" data-act="edit">Edit</button><button class="btn ghost" data-act="opp-menu" aria-label="More">•••</button>' : '<span class="badge">View only</span>'}</div>
+      <div class="actions">${next ? `<button class="btn primary" data-next="${next.key}">${esc(next.label)}</button>` : ''}${d.canEdit && o.stage !== 'cancelled' && !['won', 'lost'].includes(o.stage) && (o.tenant || ['pov', 'completed', 'on_hold'].includes(o.stage)) ? '<button class="btn" data-act="cancel-pov">Cancel POV</button>' : ''}${d.canEdit ? '<button class="btn" data-act="edit">Edit</button><button class="btn ghost" data-act="opp-menu" aria-label="More">•••</button>' : '<span class="badge">View only</span>'}</div>
     </div>
     <div class="tabs" role="tablist">${TABS.map(([k, label]) => `<button role="tab" aria-selected="${k === active}" data-tab="${k}">${label}${k === 'criteria' && r.progress.total ? ` <span class="muted">${r.progress.met}/${r.progress.total}</span>` : ''}${k === 'tenant' && r.live ? ` <span class="dot ${r.live.health}"></span>` : ''}</button>`).join('')}</div>
     <div id="tabBody">${VIEWS[active](d)}</div>`;
@@ -58,6 +58,8 @@ export async function renderOpportunity(main, id, tab, { crumbs, drawer = null }
     const to = e.target.value;
     e.target.value = o.stage; // until it is saved
     if (to === 'completed') return completePov();
+    if (to === 'cancelled') return cancelPov();
+    if (o.stage === 'cancelled') return revivePov(to);
     let outcomeReason;
     if (['won', 'lost', 'cancelled'].includes(to)) {
       outcomeReason = await ask(`Why was it ${to}?`, { input: '', placeholder: 'Optional: a line for the record', ok: 'Save' });
@@ -67,6 +69,7 @@ export async function renderOpportunity(main, id, tab, { crumbs, drawer = null }
   });
   main.querySelector('[data-next]')?.addEventListener('click', () => doFix(next.key));
   main.querySelector('[data-act="opp-menu"]')?.addEventListener('click', oppMenu);
+  main.querySelector('[data-act="cancel-pov"]')?.addEventListener('click', cancelPov);
   main.querySelector('[data-act="edit"]')?.addEventListener('click', () => editAll());
   WIRES[active]?.(main, d);
   on(main, '[data-sf-log]', async (b) => {
@@ -125,6 +128,8 @@ const FIX_LABEL = { connect: 'Connect', 'add-caps': 'Add', 'go-criteria': 'Open'
 function nextAction(d) {
   const o = d.opportunity;
   const r = d.row;
+  if (o.stage === 'cancelled') return { key: 'revive', label: 'Revive the POV' };
+  if (!o.sfTaskUrl && state.session.user.role !== 'admin' && !['won', 'lost'].includes(o.stage)) return { key: 'sf-task', label: 'Add the SFDC task link' };
   if (o.povResult === 'successful' && !['won', 'lost', 'cancelled'].includes(o.stage)) return { key: 'share', label: 'Share the results' };
   if (o.stage === 'completed' && !o.povResult) return { key: 'result', label: 'Record the result' };
   if (!r.progress.total) return { key: 'add-caps', label: 'Add success criteria' };
@@ -133,6 +138,8 @@ function nextAction(d) {
   return { key: 'note', label: 'Add a note' };
 }
 async function doFix(key, gap = null) {
+  if (key === 'revive') return revivePov();
+  if (key === 'sf-task') return addTaskLink();
   if (key === 'connect') return connectTenant();
   if (key === 'add-caps') return addCapabilities();
   if (key === 'edit') return editDetails();
@@ -153,7 +160,7 @@ async function cancelPov() {
   const o = current.opportunity;
   await openDialog(
     `<form id="cancelPov" class="dbody stack" style="gap:10px"><h2>Cancel the POV</h2>
-      <p class="muted" style="margin:0">${esc(o.customer)} moves to <b>POV cancelled</b>. Everything recorded so far is kept, and it can be reopened.</p>
+      <p class="muted" style="margin:0">${esc(o.customer)} moves to <b>POV cancelled</b>. Everything recorded so far is kept, and it can be revived later on new dates.</p>
       <label style="display:block">Why was it cancelled?<textarea name="reason" rows="3" style="display:block;width:100%;margin-top:4px" maxlength="1000" placeholder="Optional: a line for the record (the customer paused it, chose not to go on…)"></textarea></label>
       ${o.tenant ? `<label class="row" style="gap:8px;align-items:flex-start"><input type="checkbox" name="disconnect" style="margin-top:3px"><span>Also disconnect the tenant "${esc(o.tenant.tenant)}" and delete its stored API key<br><small class="muted">Kept otherwise: its last read stays on the page and it is read every 6 hours. Nothing changes in Checkmarx One.</small></span></label>` : ''}
       <div class="dialog-actions"><button type="button" class="btn ghost" data-close>Keep it running</button><button class="btn danger-fill">Cancel the POV</button></div></form>`,
@@ -172,9 +179,47 @@ async function cancelPov() {
     },
   );
 }
-async function reopenPov() {
-  if (!(await ask('Reopen this POV? It goes back to POV running and its tenant is read at the usual pace again.', { ok: 'Reopen' }))) return;
-  await save({ stage: 'pov' }, 'POV reopened');
+const plusDays = (n) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+const TASK_HINT = 'Open the POV task in Salesforce and copy the address bar';
+/** The SFDC task link, asked on its own: required of everyone but an Admin. */
+async function addTaskLink() {
+  const o = current.opportunity;
+  const v = await ask('The SFDC task link of this POV', { title: 'SFDC task link', input: o.sfTaskUrl ?? '', placeholder: 'https://….lightning.force.com/lightning/r/Task/00T…/view', ok: 'Save', detail: TASK_HINT });
+  if (v === null) return;
+  await save({ sfTaskUrl: v }, 'SFDC task link saved');
+}
+/** Bring a cancelled POV back, on new dates (and with its SFDC task link). */
+async function revivePov(to = 'pov') {
+  const o = current.opportunity;
+  const admin = state.session.user.role === 'admin';
+  const was = o.startDate && o.endDate ? Math.max(7, Math.round((Date.parse(o.endDate) - Date.parse(o.startDate)) / 86_400_000)) : 30;
+  await openDialog(
+    `<form id="revivePov" class="dbody stack" style="gap:10px"><h2>Revive the POV</h2>
+      <p class="muted" style="margin:0">${esc(o.customer)} goes back to <b>${esc(state.meta.stages[to] ?? 'POV running')}</b> on new dates. Its cancellation stays in the history.${o.outcome?.reason ? ` It was cancelled because: ${esc(o.outcome.reason)}` : ''}</p>
+      <div class="row"><label class="field">New POV start<input type="date" name="startDate" required value="${plusDays(0)}"></label><label class="field">New POV end<input type="date" name="endDate" required value="${plusDays(was)}"></label></div>
+      <label class="field">SFDC task link${admin ? ' <span class="muted">(optional for an Admin)</span>' : ''}<input name="sfTaskUrl" type="url" ${admin ? '' : 'required'} value="${esc(o.sfTaskUrl ?? '')}" placeholder="${TASK_HINT}"></label>
+      <p class="form-error" id="reviveErr" role="alert"></p>
+      <div class="dialog-actions"><button type="button" class="btn ghost" data-close>Keep it cancelled</button><button class="btn primary">Revive the POV</button></div></form>`,
+    {
+      onOpen(dl) {
+        dl.querySelector('[data-close]').addEventListener('click', () => closeDialog());
+        dl.querySelector('form').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const f = Object.fromEntries(new FormData(e.target));
+          const err = dl.querySelector('#reviveErr');
+          if (f.endDate < f.startDate) return void (err.textContent = 'The POV ends before it starts: pick an end date after the start.');
+          try {
+            await api(`/opportunities/${oid()}`, { method: 'PATCH', body: { stage: to, startDate: f.startDate, endDate: f.endDate, ...(f.sfTaskUrl || !admin ? { sfTaskUrl: f.sfTaskUrl } : {}) } });
+          } catch (error) {
+            return void (err.textContent = error.message);
+          }
+          closeDialog();
+          toast('POV revived');
+          rerender();
+        });
+      },
+    },
+  );
 }
 
 async function oppMenu() {
@@ -187,7 +232,7 @@ async function oppMenu() {
       <button type="button" data-m="note"><span>Add a note</span></button>
       <button type="button" data-m="sf"><span>Send the status to Salesforce</span><small class="muted">Through your Email to Salesforce address</small></button>
       <button type="button" data-m="results"><span>Open the results page</span></button>
-      ${o.stage === 'cancelled' ? '<button type="button" data-m="reopen"><span>Reopen the POV</span><small class="muted">Back to POV running</small></button>' : current.canEdit && (o.tenant || o.stage === 'pov') && !['won', 'lost'].includes(o.stage) ? '<button type="button" data-m="cancel" class="bad-t"><span>Cancel the POV</span><small class="muted">Stops it; everything recorded is kept and it can be reopened</small></button>' : ''}
+      ${o.stage === 'cancelled' ? '<button type="button" data-m="reopen"><span>Revive the POV</span><small class="muted">Back to POV running, on new dates</small></button>' : current.canEdit && (o.tenant || o.stage === 'pov') && !['won', 'lost'].includes(o.stage) ? '<button type="button" data-m="cancel" class="bad-t"><span>Cancel the POV</span><small class="muted">Stops it; everything recorded is kept and it can be reopened</small></button>' : ''}
       <button type="button" data-m="delete" class="bad-t"><span>Delete this opportunity</span></button>
     </nav><div class="dialog-actions"><button class="btn" data-close>Close</button></div></div>`,
     {
@@ -205,7 +250,7 @@ async function oppMenu() {
               else if (m === 'results') open(`/api/opportunities/${o.id}/results`, '_blank', 'noopener');
               else if (m === 'delete') removeOpportunity();
               else if (m === 'cancel') cancelPov();
-              else if (m === 'reopen') reopenPov();
+              else if (m === 'reopen') revivePov();
               else if (m === 'sf' && (await attempt(() => api(`/opportunities/${oid()}/salesforce/log`, { method: 'POST', body: { kind: 'status' } }), 'Sent to Salesforce'))) rerender();
             }, 60);
           });
@@ -1314,7 +1359,7 @@ const WIRES = {
           <button type="button" data-tt="evcheck"><span>Download the evidence check</span><small class="muted">What Kendra read from the tenant and why each criterion is seen or not: tools, counts and dates, no keys or findings</small></button>
           ${can('tenant.logs') ? '<button type="button" data-tt="bundle"><span>Download the troubleshooting bundle</span><small class="muted">Every failed scan of the last 7 days, with its engine logs</small></button>' : ''}
           ${current.canEdit ? '<button type="button" data-tt="connect"><span>Replace the API key</span></button><button type="button" data-tt="disconnect" class="bad-t"><span>Disconnect the tenant</span><small class="muted">Deletes the stored key; nothing changes in Checkmarx One</small></button>' : ''}
-          ${current.canEdit ? (d.opportunity.stage === 'cancelled' ? '<button type="button" data-tt="reopen"><span>Reopen the POV</span></button>' : ['won', 'lost'].includes(d.opportunity.stage) ? '' : '<button type="button" data-tt="cancel" class="bad-t"><span>Cancel the POV</span><small class="muted">Stops it; the tenant can stay connected</small></button>') : ''}
+          ${current.canEdit ? (d.opportunity.stage === 'cancelled' ? '<button type="button" data-tt="reopen"><span>Revive the POV</span><small class="muted">On new dates</small></button>' : ['won', 'lost'].includes(d.opportunity.stage) ? '' : '<button type="button" data-tt="cancel" class="bad-t"><span>Cancel the POV</span><small class="muted">Stops it; the tenant can stay connected</small></button>') : ''}
         </nav><div class="dialog-actions"><button class="btn" data-close>Close</button></div></div>`,
         {
           onOpen(dl) {
@@ -1325,7 +1370,7 @@ const WIRES = {
             dl.querySelector('[data-tt="bundle"]')?.addEventListener('click', () => (closeDialog(), attempt(() => download(`/opportunities/${oid()}/troubleshoot`), 'Bundle downloaded')));
             dl.querySelector('[data-tt="connect"]')?.addEventListener('click', () => (closeDialog(), setTimeout(connectTenant, 60)));
             dl.querySelector('[data-tt="cancel"]')?.addEventListener('click', () => (closeDialog(), setTimeout(cancelPov, 60)));
-            dl.querySelector('[data-tt="reopen"]')?.addEventListener('click', () => (closeDialog(), setTimeout(reopenPov, 60)));
+            dl.querySelector('[data-tt="reopen"]')?.addEventListener('click', () => (closeDialog(), setTimeout(() => revivePov(), 60)));
             dl.querySelector('[data-tt="disconnect"]')?.addEventListener('click', async () => {
               closeDialog();
               await new Promise((r) => setTimeout(r, 60));
@@ -1680,6 +1725,7 @@ function editDetails() {
      <div class="row">${can('opps.reassign') ? `<label class="field">SE (owner)<select name="ownerId">${peopleOptions(o.ownerId)}</select></label>` : ''}<label class="field">Stage<select name="stage">${Object.entries(state.meta.stages).map(([k, l]) => `<option value="${k}" ${o.stage === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label><label class="field">Value<input name="amount" value="${esc(o.amount)}" placeholder="e.g. $250k ARR"></label></div>
      <div class="row"><label class="field">POV start<input type="date" name="startDate" value="${esc(o.startDate)}"></label><label class="field">POV end<input type="date" name="endDate" value="${esc(o.endDate)}"></label><label class="field">Salesforce close date${o.salesforce?.closeDate ? ` <span class="small muted">the report says ${esc(day(o.salesforce.closeDate))}</span>` : ''}<input type="date" name="closeDate" value="${esc(o.closeDate ?? '')}"></label></div>
      <label class="field">Salesforce opportunity link<input name="salesforceUrl" type="url" value="${esc(o.salesforceUrl)}"></label>
+     <label class="field">SFDC task link${state.session.user.role === 'admin' ? ' <span class="muted">(optional for an Admin)</span>' : ''}<input name="sfTaskUrl" type="url" ${state.session.user.role === 'admin' ? '' : 'required'} value="${esc(o.sfTaskUrl ?? '')}" placeholder="${TASK_HINT}"></label>
      <label class="field">SharePoint site link<input name="sharepointUrl" type="url" value="${esc(o.sharepointUrl)}"></label>
      <div class="row"><button type="button" class="btn ghost danger" id="delOpp">Delete this opportunity</button></div>`,
     (b) => api(`/opportunities/${oid()}`, { method: 'PATCH', body: b }),

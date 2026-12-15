@@ -2,6 +2,15 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.141 · 2026-12-15
+
+**Cancel POV in the header, revive on new dates, SFDC task link, APMA on the Portfolio, stable redraws**
+
+- A 'Cancel POV' button beside Edit on a running POV (and in the stage list); a cancelled POV offers 'Revive the POV' with new start and end dates, its cancellation kept in its record
+- SFDC task link on every POV: asked in the wizard, the details and the revive dialog; required of everyone but an Admin, checked as a Salesforce link, and not cleared but by an Admin; POVs without one show 'Add the SFDC task link'
+- Portfolio: an APMA column (Yes / No, filterable)
+- Redraws keep every panel that scrolls on its own where it was, so the Portfolio no longer jumps to the top
+
 ## 1.0.140 · 2026-12-15
 
 **Developer Assist on the Portfolio; cancel a POV and reopen it**
