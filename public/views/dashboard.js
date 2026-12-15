@@ -139,7 +139,7 @@ function rowsHtml(rows) {
       const pct = p.total ? Math.round((100 * p.met) / p.total) : 0;
       return `<a class="pov${ui.open === r.id ? ' selected' : ''}" href="${wide() ? `#/dashboard?open=${esc(r.id)}` : `#/opp/${esc(r.id)}`}">
         <span class="dot ${tone}" aria-hidden="true"></span>
-        <span class="who"><b>${esc(r.customer)}</b><span>${esc([r.owner.name, r.tenant ? r.tenant.tenant : r.stage === 'pov' ? 'no tenant yet' : ''].filter(Boolean).join(' · '))}</span></span>
+        <span class="who"><b>${esc(r.customer)}</b><span>${esc([r.owner.name, r.tenant ? r.tenant.tenant : r.stage === 'pov' ? 'no tenant yet' : ''].filter(Boolean).join(' · '))}</span>${taskLink(r)}</span>
         <span class="stg"><span>${stageText(r)}${days(r) ? ` · ${days(r)}` : ''}</span></span>
         <span class="crit">${p.total ? `<span class="meter" title="${p.met} of ${p.total} criteria met"><i style="width:${pct}%"></i></span><span class="n">${p.met}/${p.total}</span>` : '<span class="muted">—</span>'}</span>
         <span class="dts">${datesLine(r) || '<span class="muted">—</span>'}</span>
@@ -224,8 +224,23 @@ function projectionCell(r) {
   return r.sfId ? '<span class="small muted" title="No account in the FTR command center is on this Salesforce opportunity">not in FTR</span>' : '<span class="small muted" title="Add the Salesforce opportunity link to read its projection">no opportunity link</span>';
 }
 
+/** The POV's SFDC task link, under the SE's name: opens Salesforce in a new tab (a span, as it sits inside a link). */
+const taskLink = (r) => (r.sfTaskUrl ? `<span class="small task-link" role="link" tabindex="0" data-task="${esc(r.sfTaskUrl)}" title="Open the POV's task in Salesforce">SFDC task ↗</span>` : ['won', 'lost', 'cancelled'].includes(r.stage) ? '' : '<span class="small warn-t" title="No SFDC task link yet: add it on the POV (Edit)">No SFDC task link</span>');
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-task]');
+  if (!t) return;
+  e.preventDefault();
+  e.stopPropagation();
+  open(t.dataset.task, '_blank', 'noopener');
+}, true);
+document.addEventListener('keydown', (e) => {
+  const t = e.target.closest?.('[data-task]');
+  if (!t || e.key !== 'Enter') return;
+  e.preventDefault();
+  open(t.dataset.task, '_blank', 'noopener');
+});
 const COLS = [
-  { key: 'pov', label: 'POV', on: true, filter: 'text', v: (r) => `${r.customer} ${r.owner.name} ${r.tenant?.tenant ?? ''}`, sortV: (r) => r.customer, html: (r) => `<b>${esc(r.customer)}</b><div class="small muted">${esc(r.owner.name)}${r.tenant ? ` · ${esc(r.tenant.tenant)}` : ''}${r.insightsOff ? ' · <span title="Insights does not count it">left out of Insights</span>' : ''}</div>` },
+  { key: 'pov', label: 'POV', on: true, filter: 'text', v: (r) => `${r.customer} ${r.owner.name} ${r.tenant?.tenant ?? ''}`, sortV: (r) => r.customer, html: (r) => `<b>${esc(r.customer)}</b><div class="small muted">${esc(r.owner.name)}${r.tenant ? ` · ${esc(r.tenant.tenant)}` : ''}${r.insightsOff ? ' · <span title="Insights does not count it">left out of Insights</span>' : ''}</div><div>${taskLink(r)}</div>` },
   { key: 'timeline', label: 'Ends', on: true, num: true, filter: 'num', v: (r) => (['pov', 'technical', 'discovery', 'first_call'].includes(r.stage) ? r.daysLeft : null), html: timelineCell },
   { key: 'progress', label: 'Criteria', on: true, num: true, filter: 'num', v: (r) => (r.progress.total ? Math.round((100 * r.progress.met) / r.progress.total) : null), html: progressCell },
   { key: 'licence', label: 'Tenant', on: true, filter: 'text', v: (r) => r.live?.summary?.license?.end ?? (r.tenant ? '' : 'none'), html: licenceCell },

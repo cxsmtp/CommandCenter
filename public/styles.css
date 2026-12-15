@@ -430,3 +430,9 @@ body.sf-dragging::after { content: 'Drop the Salesforce report to bring it in'; 
 .drawer-scrim { position: fixed; inset: 0; z-index: 29; background: rgba(12, 10, 30, 0.32); animation: scrim-in 0.18s ease-out; }
 @keyframes scrim-in { from { opacity: 0; } to { opacity: 1; } }
 body.drawer-open { overflow: hidden; }
+
+/* The SFDC task link under a POV's SE on the Portfolio. */
+.task-link, .pov .who .task-link { color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.pov .who .task-link, .pov .who .warn-t { display: block; }
+.pov .who .warn-t { color: var(--warn); }
+.task-link:hover, .task-link:focus-visible { text-decoration-thickness: 2px; }

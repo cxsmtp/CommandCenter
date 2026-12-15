@@ -2,6 +2,10 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.142 · 2026-12-15
+
+**Portfolio: the SFDC task link under the SE's name**
+
 ## 1.0.141 · 2026-12-15
 
 **Cancel POV in the header, revive on new dates, SFDC task link, APMA on the Portfolio, stable redraws**
