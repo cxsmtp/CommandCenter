@@ -504,3 +504,7 @@ iframe.mailprev { width: 100%; height: 60vh; border: 1px solid var(--line, #e5e7
 .ptable thead th.col-dragging { opacity: .4; }
 .ptable thead th.col-drop-before { box-shadow: inset 3px 0 0 var(--accent, #2563eb); }
 .ptable thead th.col-drop-after { box-shadow: inset -3px 0 0 var(--accent, #2563eb); }
+
+/* The opportunity's name opens it in Salesforce */
+.opp-link { cursor: pointer; text-decoration: underline; text-decoration-color: var(--line, currentColor); text-underline-offset: 3px; }
+.opp-link:hover { color: var(--accent, inherit); text-decoration-color: currentColor; }

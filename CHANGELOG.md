@@ -2,6 +2,14 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.148 · 2026-12-15
+
+**Portfolio: the opportunity's name opens it in Salesforce**
+
+- When the POV has its Salesforce opportunity link, its name on the Portfolio
+  (table and cards) is a link (↗) that opens the opportunity in a new tab; the
+  rest of the row still opens the POV
+
 ## 1.0.147 · 2026-12-15
 
 **Tenant licence and POV dates with their total days; Admin orders the Portfolio's columns**

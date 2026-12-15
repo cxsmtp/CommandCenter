@@ -177,7 +177,7 @@ function rowsHtml(rows) {
       const pct = p.total ? Math.round((100 * p.met) / p.total) : 0;
       return `<a class="pov${ui.open === r.id ? ' selected' : ''}${late(r) ? ' late' : ''}" href="${wide() ? `#/dashboard?open=${esc(r.id)}` : `#/opp/${esc(r.id)}`}">
         <span class="dot ${tone}" aria-hidden="true"></span>
-        <span class="who"><b>${esc(r.customer)}</b><span>${esc([r.owner.name, r.tenant ? r.tenant.tenant : r.stage === 'pov' ? 'no tenant yet' : ''].filter(Boolean).join(' · '))}</span>${taskLink(r)}${lateBadge(r)}</span>
+        <span class="who">${oppName(r)}<span>${esc([r.owner.name, r.tenant ? r.tenant.tenant : r.stage === 'pov' ? 'no tenant yet' : ''].filter(Boolean).join(' · '))}</span>${taskLink(r)}${lateBadge(r)}</span>
         <span class="stg"><span>${stageText(r)}${days(r) ? ` · ${days(r)}` : ''}</span></span>
         <span class="crit">${p.total ? `<span class="meter" title="${p.met} of ${p.total} criteria met"><i style="width:${pct}%"></i></span><span class="n">${p.met}/${p.total}</span>` : '<span class="muted">—</span>'}</span>
         <span class="dts">${datesLine(r) || '<span class="muted">—</span>'}</span>
@@ -289,6 +289,8 @@ function projectionCell(r) {
   return r.sfId ? '<span class="small muted" title="No account in the FTR command center is on this Salesforce opportunity">not in FTR</span>' : '<span class="small muted" title="Add the Salesforce opportunity link to read its projection">no opportunity link</span>';
 }
 
+/** The opportunity's name, opening its Salesforce opportunity in a new tab when it has the link. */
+const oppName = (r) => (r.salesforceUrl ? `<b class="opp-link" role="link" tabindex="0" data-task="${esc(r.salesforceUrl)}" title="Open the opportunity in Salesforce">${esc(r.customer)} <span class="small">↗</span></b>` : `<b>${esc(r.customer)}</b>`);
 /** The POV's SFDC task link, under the SE's name: opens Salesforce in a new tab (a span, as it sits inside a link). */
 const taskLink = (r) => (r.sfTaskUrl ? `<span class="small task-link" role="link" tabindex="0" data-task="${esc(r.sfTaskUrl)}" title="Open the POV's task in Salesforce">SFDC task ↗</span>` : ['won', 'lost', 'cancelled'].includes(r.stage) ? '' : '<span class="small warn-t" title="No SFDC task link yet: add it on the POV (Edit)">No SFDC task link</span>');
 document.addEventListener('click', (e) => {
@@ -305,7 +307,7 @@ document.addEventListener('keydown', (e) => {
   open(t.dataset.task, '_blank', 'noopener');
 });
 const COLS = [
-  { key: 'pov', label: 'POV', on: true, filter: 'text', v: (r) => `${r.customer} ${r.owner.name} ${r.tenant?.tenant ?? ''}`, sortV: (r) => r.customer, html: (r) => `<b>${esc(r.customer)}</b><div class="small muted">${esc(r.owner.name)}${r.tenant ? ` · ${esc(r.tenant.tenant)}` : ''}${r.insightsOff ? ' · <span title="Insights does not count it">left out of Insights</span>' : ''}</div><div>${taskLink(r)}</div>${r.managerOpen ? `<div class="small warn-t" title="Notes from the SE’s manager not done yet">📌 ${r.managerOpen} from the manager</div>` : ""}${lateBadge(r)}` },
+  { key: 'pov', label: 'POV', on: true, filter: 'text', v: (r) => `${r.customer} ${r.owner.name} ${r.tenant?.tenant ?? ''}`, sortV: (r) => r.customer, html: (r) => `${oppName(r)}<div class="small muted">${esc(r.owner.name)}${r.tenant ? ` · ${esc(r.tenant.tenant)}` : ''}${r.insightsOff ? ' · <span title="Insights does not count it">left out of Insights</span>' : ''}</div><div>${taskLink(r)}</div>${r.managerOpen ? `<div class="small warn-t" title="Notes from the SE’s manager not done yet">📌 ${r.managerOpen} from the manager</div>` : ""}${lateBadge(r)}` },
   { key: 'timeline', label: 'POV dates', on: true, filter: 'text', v: (r) => `${r.startDate || ''} ${r.endDate || ''}`.trim(), sortV: (r) => r.endDate || null, html: datesCell },
   { key: 'povdays', label: 'Days', tip: 'Days left (or over) of the POV; planned POVs show the days to their start', on: true, num: true, filter: 'num', v: (r) => (['pov', 'technical', 'discovery', 'first_call', 'on_hold'].includes(r.stage) ? r.daysLeft : null), html: daysCell },
   { key: 'progress', label: 'Criteria', on: true, num: true, filter: 'num', v: (r) => (r.progress.total ? Math.round((100 * r.progress.met) / r.progress.total) : null), html: progressCell },
