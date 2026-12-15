@@ -2,6 +2,16 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.139 · 2026-12-15
+
+**Credits as the tenant shows them, AI Triage results, Developer Assist; POV pages no longer redraw under the reader**
+
+- Credits panel: available of the total, total actions, burn rate and when credits run out; usage by action as the tenant names it (each Fusion model on its own) with counts and shares; top consumers by user
+- AI Triage results (confirmed / proposed not exploitable) for the tenant and per project; AI Remediation outcomes
+- Developer Assist panel on the Tenant tab: developers of the seats, fixes and real-time detections by scanner
+- A POV page is redrawn by a new read only after 15 minutes or on 'New data read · show it'; redraws keep open sections open and the scroll position
+- Portfolio Credits cell: available / total, and what 30 days used
+
 ## 1.0.138 · 2026-12-15
 
 **Credits: used of the total is the balance; the last 30 days split into Fusion, AI Triage and AI Remediation, for the tenant and each project**

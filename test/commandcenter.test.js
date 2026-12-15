@@ -1493,6 +1493,35 @@ test('credits: used of the total is the balance; the 30 days by project split in
     assert.equal(c.byProject[0].fusionCredits, 140, '408 less 136 triage less 44 × 3 remediation');
     assert.equal(c.byProject[1].fusionCredits, 0);
     assert.ok(c.types.some((x) => x.type === 'Fusion Scan' && x.count === 12));
+    // Without the Credit Usage page's own reads: the actions from the projects.
+    assert.deepEqual(c.byAction.map((a) => a.name), ['Fusion scans', 'Triage', 'Remediation']);
+    assert.equal(c.totalActions, 194);
+    assert.equal(c.triageOutcome, null);
+    // With them: by action as the tenant names them, burn rate, users, and what AI Triage concluded, also by project.
+    t.credits.byAction = [
+      { action: 'Fusion Scan - Opus 4.7', count: 15, credits: 460 },
+      { action: 'Fusion Scan - Haiku 4.5', count: 7, credits: 301.5 },
+      { action: 'Triage', count: 136, credits: 136 },
+      { action: 'Remediation', count: 46, credits: 138 },
+    ];
+    t.credits.burnrate = 341;
+    t.credits.users = [{ name: 'shi.huan', creditsUsed: 222 }, { name: 'ryosuke.s', creditsUsed: 539.5 }];
+    t.analytics = {
+      aiTriage: {
+        triages: { all: { Confirmed: 80, PNE: 56 }, byProject: { [t.projects[0].id]: { Confirmed: 80, 'Proposed Not Exploitable': 56 } } },
+        remediations: { 'PR Created': 3, Manual: 43 },
+      },
+    };
+    const c2 = (await collect(deriveConnection(apiKeyFor(m.origin, 'credits0')))).credits;
+    assert.equal(c2.byAction[0].name, 'Fusion Scan - Opus 4.7');
+    assert.equal(c2.totalActions, 204);
+    assert.equal(c2.burn, 341);
+    assert.ok(c2.burnFromTenant);
+    assert.ok(Date.parse(c2.depletionAt) > Date.now() + 60 * 86400000, '764.5 at 341 a month: over two months');
+    assert.equal(c2.topUsers[0].name, 'ryosuke.s');
+    assert.deepEqual(c2.triageOutcome, { confirmed: 80, notExploitable: 56, other: 0 });
+    assert.deepEqual(c2.byProject.find((x) => x.projectId === t.projects[0].id).verdicts, { confirmed: 80, notExploitable: 56, other: 0 });
+    assert.deepEqual(c2.remediationOutcome, { 'PR Created': 3, Manual: 43 });
     // No balance: what the tenant says it used.
     t.credits.info = { total: 500, used: 20 };
     assert.equal((await collect(deriveConnection(apiKeyFor(m.origin, 'credits0')))).credits.used, 20);

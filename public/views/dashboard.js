@@ -200,12 +200,12 @@ function ftrCell(r) {
   if (f.state === 'none') return `<b class="bad-t" title="${esc(`${asked}. None completed yet`)}">✕</b>`;
   return `<span class="muted" title="${esc(asked)}">NA</span>`;
 }
-/** Credits used / given on the POV's tenant. */
+/** Credits available / total on the POV's tenant, and the last 30 days' use. */
 function povCreditsCell(r) {
   const c = r.creditUse;
   const r1 = (v) => fmt(Math.round(Number(v) * 10) / 10);
-  const month = c?.used30d ? `<div class="small muted" title="Credits the tenant's projects used in the last 30 days (Fusion, AI Triage, AI Remediation)">${r1(c.used30d)} in 30 d</div>` : '';
-  return c?.total ? `<span title="Used of the total: the tenant's balance (total less available)">${r1(c.used ?? 0)}/${fmt(c.total)}</span>${month}` : c?.used30d ? month : '—';
+  const month = c?.used30d ? `<div class="small muted" title="Credits the tenant used in the last 30 days (Fusion scans, AI Triage, AI Remediation)">${r1(c.used30d)} used in 30 d</div>` : '';
+  return c?.total && c.available != null ? `<span title="Credits available of the total, as the tenant's Credit Usage page shows them">${r1(c.available)}/${fmt(c.total)}</span>${month}` : c?.used30d ? month : '—';
 }
 /** The credit projection the FTR command center holds for the POV's Salesforce opportunity (its report). */
 function projectionCell(r) {
@@ -241,7 +241,7 @@ const COLS = [
   { key: 'credits', label: 'Credits used', on: false, num: true, filter: 'num', v: (r) => n0(r.live?.summary?.credits?.used) },
   { key: 'saved', label: 'AI saved (h)', on: false, num: true, filter: 'num', v: (r) => (r.value?.hours ? Math.round(r.value.hours) : null) },
   { key: 'ftr', label: 'FTR', on: true, filter: 'select', v: (r) => (r.ftr?.state === 'done' ? r.ftr.letters : r.ftr?.state === 'none' ? '✕' : 'NA'), sortV: (r) => (r.ftr?.state === 'done' ? r.ftr.letters.length : r.ftr?.state === 'none' ? 0 : -1), html: ftrCell },
-  { key: 'povCredits', label: 'Credits', tip: 'POV credits: used / given on the POV tenant', on: true, num: true, filter: 'num', v: (r) => r.creditUse?.used ?? null, html: povCreditsCell },
+  { key: 'povCredits', label: 'Credits', tip: 'POV credits: available / total on the POV tenant, and what the last 30 days used', on: true, num: true, filter: 'num', v: (r) => r.creditUse?.used30d ?? r.creditUse?.used ?? null, html: povCreditsCell },
   { key: 'ftrCredits', label: 'Projection', tip: 'Credit projection read from the FTR command center (its report for the POV’s Salesforce opportunity)', on: true, num: true, filter: 'num', v: (r) => r.projection?.total ?? null, html: projectionCell },
   { key: 'outlook', label: 'Outlook', on: true, num: true, filter: 'num', v: (r) => n0(r.prediction?.score), html: (r) => { const sc = r.prediction?.score; return sc == null ? '—' : `<span class="score ${sc >= 70 ? 'ok' : sc >= 40 ? 'warn' : 'bad'}" title="${esc(r.prediction?.label ?? '')}">${sc}</span>`; } },
   { key: 'health', label: 'Health', on: false, filter: 'select', v: (r) => healthOf(r), html: (r) => { const h = healthOf(r); return `<span class="badge ${h === 'Needs you' ? 'bad' : h === 'Watch' ? 'warn' : h === 'On track' ? 'ok' : ''}">${h}</span>`; } },

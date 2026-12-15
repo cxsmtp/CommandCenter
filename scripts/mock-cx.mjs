@@ -157,6 +157,25 @@ export function startMock({ tenants = {}, port = 0, rejectTenants = [] } = {}) {
       return send(200, t.events ?? []);
     }
     if (url.pathname === '/api/credits/info') return t.credits ? send(200, t.credits.info) : send(404, { message: 'not found' });
+    // The Credit Usage page's own reads, when the tenant is given them: by action, burn rate, top consumers.
+    if (url.pathname === '/api/credits/consumption/by-action') return t.credits?.byAction ? send(200, { items: t.credits.byAction }) : send(404, { message: 'not found' });
+    if (url.pathname === '/api/credits/burnrate') return t.credits?.burnrate != null ? send(200, { burnRate: t.credits.burnrate }) : send(404, { message: 'not found' });
+    if (url.pathname === '/api/credits/consumption/top-consumers') return t.credits?.users ? send(200, { items: t.credits.users }) : send(404, { message: 'not found' });
+    // Analytics: AI Triage's results (all, or one project's) and Developer Assist, as { data: [{ category, value }] }.
+    if (url.pathname.startsWith('/api/data_analytics/') && req.method === 'POST') {
+      let raw = '';
+      req.on('data', (c) => (raw += c));
+      req.on('end', () => {
+        const body = JSON.parse(raw || '{}');
+        const a = t.analytics?.[url.pathname.split('/').pop()]?.[body.kpi];
+        if (!a) return send(404, { message: 'not found' });
+        const project = body.filters?.projects?.[0];
+        const cats = project ? a.byProject?.[project] ?? {} : a.all ?? a;
+        const data = Object.entries(cats).map(([category, value]) => ({ category, value }));
+        send(200, { total: data.reduce((n, x) => n + x.value, 0), data });
+      });
+      return;
+    }
     if (url.pathname === '/api/credits/consumption') return t.credits ? send(200, { items: t.credits.items, totalPages: 1 }) : send(404, { message: 'not found' });
     if (url.pathname === '/api/configuration/tenant') return send(200, [{ key: 'scan.config.ai.fusionEnabled', value: String(t.fusion !== false) }, { key: 'scan.config.sast.extendedAnalysis', value: 'true' }, { key: 'scan.config.ai.llmModel', value: t.model ?? '' }]);
     const log = url.pathname.match(/^\/api\/logs\/([^/]+)\/([^/]+)$/);

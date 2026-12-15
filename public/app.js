@@ -185,17 +185,57 @@ async function renderNow() {
   for (const a of document.querySelectorAll('.nav a[href^="#/"]')) a.toggleAttribute('aria-current', a.getAttribute('href') === `#/${r.view}` || (r.view === 'opp' && a.getAttribute('href') === '#/dashboard'));
   for (const a of document.querySelectorAll('.tabbar a[href^="#/"]')) a.toggleAttribute('aria-current', a.getAttribute('href') === `#/${r.view}` || (r.view === 'opp' && a.getAttribute('href') === '#/dashboard') || (r.view === 'settings' && ['people', 'teams'].includes(r.id) && a.getAttribute('href') === '#/settings/people'));
   document.querySelector('.tabbar [data-action="more"]')?.toggleAttribute('aria-current', r.view === 'settings' && !['people', 'teams'].includes(r.id));
+  // A redraw of the same page keeps what was open (sections, folds) and where the page was.
+  const same = lastHash === location.hash;
+  const folds = same ? foldsOf(document) : null;
+  const y = same ? scrollY : null;
+  lastHash = location.hash;
+  lastRenderAt = Date.now();
+  held = false;
   if (r.view === 'opp') await renderOpportunity($('#main'), r.id, r.tab, { crumbs });
   else if (r.view === 'settings') await renderSettings($('#main'), r.id, { crumbs, applyLook });
   else if (r.view === 'insights') await renderInsights($('#main'), { crumbs });
   else await renderDashboard($('#main'), { crumbs, open: r.open });
   await renderDrawer(r);
+  if (folds) {
+    restoreFolds(document, folds);
+    if (y !== null) scrollTo(0, y);
+  }
   refreshNote();
 }
+let lastHash = '';
+let lastRenderAt = 0;
+// A POV page, or a POV open in the drawer, is being read: new reads wait (at most 15 min) or for "Show the new read".
+let held = false;
+const HOLD_MS = 15 * 60_000;
+const reading = () => route().view === 'opp' || Boolean(route().open);
+/** Every fold on the page (details, by its id or the text of its summary) and whether it is open. */
+function foldsOf(scope) {
+  const out = new Map();
+  for (const el of scope.querySelectorAll('details')) {
+    const key = el.id || el.querySelector('summary')?.textContent.trim().replace(/\s+/g, ' ').replace(/[\d,.]+/g, '#').slice(0, 80);
+    if (key) out.set(key, el.open);
+  }
+  return out;
+}
+function restoreFolds(scope, folds) {
+  for (const el of scope.querySelectorAll('details')) {
+    const key = el.id || el.querySelector('summary')?.textContent.trim().replace(/\s+/g, ' ').replace(/[\d,.]+/g, '#').slice(0, 80);
+    if (key && folds.has(key)) el.open = folds.get(key);
+  }
+}
+/** Someone asked for the latest (Refresh now): the next read is drawn as soon as it lands. */
+let wanted = 0;
+document.addEventListener('cc:want-update', () => (wanted = Date.now()));
 
 function refreshNote() {
   const el = $('#refreshNote');
-  if (!el || !state.overview) return;
+  if (!el) return;
+  if (held && reading()) {
+    if (!el.querySelector('[data-show-new]')) el.innerHTML = '<button type="button" class="btn sm" data-show-new title="Pages you are reading are redrawn every 15 minutes, or now with this">New data read · show it</button>';
+    return;
+  }
+  if (!state.overview) return;
   const rows = state.overview.rows ?? [];
   if (rows.some((x) => x.live?.refreshing)) return (el.textContent = 'Reading Checkmarx One…');
   const next = rows.filter((x) => x.tenant).map((x) => Date.parse(x.live?.nextAt ?? '')).filter(Boolean);
@@ -206,6 +246,18 @@ function refreshNote() {
   el.textContent = `Next read ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} · every ${state.overview.intervalMinutes} min`;
 }
 setInterval(refreshNote, 1000);
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('[data-show-new]')) return;
+  state.overview = null;
+  render();
+});
+// A held read is drawn once the page has stood 15 minutes.
+setInterval(() => {
+  if (held && document.visibilityState === 'visible' && Date.now() - lastRenderAt >= HOLD_MS && !$('#dialog').open && !document.activeElement?.matches('input, textarea, select')) {
+    state.overview = null;
+    render();
+  }
+}, 30_000);
 
 // ——— Live updates ———
 let pending;
@@ -219,6 +271,13 @@ function connectStream() {
     if (!dirty || document.visibilityState !== 'visible') return;
     // Never re-draw under someone's typing or an open dialog.
     if ($('#dialog').open || document.activeElement?.matches('input, textarea, select')) return void setTimeout(draw, 3000);
+    // Someone reading a POV is not redrawn under them: the read waits up to 15 minutes, or until they ask for it.
+    if (reading() && Date.now() - wanted > 120_000 && Date.now() - lastRenderAt < HOLD_MS) {
+      held = true;
+      refreshNote();
+      return;
+    }
+    wanted = 0;
     dirty = false;
     lastDraw = Date.now();
     state.overview = null;
@@ -409,7 +468,7 @@ document.addEventListener('cc:signed-out', () => {
   showLogin();
 });
 // Relative times stay true between reads.
-setInterval(() => document.visibilityState === 'visible' && !$('#dialog').open && !document.activeElement?.matches('input, textarea, select') && render(), 60_000);
+setInterval(() => document.visibilityState === 'visible' && !reading() && !$('#dialog').open && !document.activeElement?.matches('input, textarea, select') && render(), 60_000);
 
 // ——— Sign-in ———
 // ——— Before signing in: "Forgot your password?", a new password from the emailed link, joining with a work address ———

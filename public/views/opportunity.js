@@ -258,23 +258,62 @@ function rangePicker(range) {
 const cr = (v) => (v === null || v === undefined ? '—' : fmt(Math.round(Number(v) * 10) / 10));
 // A project's Fusion credits: what is left of its credits once AI Triage (1 each) and AI Remediation (3 each) are out.
 const fusionOf = (x) => x.fusionCredits ?? Math.max(0, Math.round((x.credits - x.triage - 3 * x.remediation) * 100) / 100);
-/** The tenant's credits: its balance, and what used them in the last 30 days (Fusion, AI Triage, AI Remediation). */
+/** AI Triage's conclusions: how many it confirmed and how many it proposed as not exploitable. */
+function verdictLine(v) {
+  if (!v) return '';
+  const all = v.confirmed + v.notExploitable + (v.other ?? 0);
+  if (!all) return '<span class="muted">No triage results in the last 30 days</span>';
+  const pc = (n) => `${Math.round((100 * n) / all)}%`;
+  return `<div class="row small" style="gap:14px"><span><b>${fmt(v.confirmed)}</b> confirmed <span class="muted">${pc(v.confirmed)}</span></span><span><b>${fmt(v.notExploitable)}</b> proposed not exploitable <span class="muted">${pc(v.notExploitable)}</span></span>${v.other ? `<span><b>${fmt(v.other)}</b> other</span>` : ''}</div>
+    <div class="progress" style="margin:6px 0 0" title="Confirmed ${fmt(v.confirmed)} · proposed not exploitable ${fmt(v.notExploitable)}"><span style="width:${(100 * v.confirmed) / all}%"></span></div>`;
+}
+/** The tenant's credits, as its own Credit Usage page shows them: available of the total, actions, burn rate, when they
+ * run out, usage by action (each Fusion model on its own), what AI Triage concluded and the top consumers. */
 function creditsPanel(c) {
   const rows = c.byProject ?? [];
   const split = c.split ?? { triage: (c.actions?.triage ?? 0) * 1, remediation: (c.actions?.remediation ?? 0) * 3, fusion: rows.reduce((n, x) => n + fusionOf(x), 0) };
+  const byAction = c.byAction?.length ? c.byAction : [
+    { name: 'Fusion scans', count: c.actions?.other ?? 0, credits: split.fusion },
+    { name: 'Triage', count: c.actions?.triage ?? 0, credits: split.triage },
+    { name: 'Remediation', count: c.actions?.remediation ?? 0, credits: split.remediation },
+  ];
+  const all = byAction.reduce((n, a) => n + a.credits, 0) || c.used30d || 0;
+  const actionsTotal = c.totalActions ?? byAction.reduce((n, a) => n + a.count, 0);
   const stat = (v, l, tip = '') => `<div class="stat"${tip ? ` title="${esc(tip)}"` : ''}><div class="v">${v}</div><div class="l">${l}</div></div>`;
-  const more = c.used30d != null && c.used != null && c.used30d > c.used + 0.5;
-  const line = (label, credits, count, unit) => `<tr><td>${label}</td><td class="n">${cr(credits)}</td><td class="n muted">${count === null ? '' : `${fmt(count)} ${unit}`}</td></tr>`;
-  return `<div class="stats">${stat(cr(c.available), 'Available')}${stat(cr(c.used), 'Used of the total', 'Total less available: the balance as the tenant shows it')}${stat(cr(c.total), 'Total')}</div>
-    ${c.total ? `<div class="progress" style="margin:10px 0"><span style="width:${Math.min(100, (100 * (c.used ?? 0)) / c.total)}%"></span></div>` : ''}
-    <table class="mini-table small" style="width:100%;margin-top:6px"><thead><tr><th>Last 30 days</th><th class="n">Credits</th><th class="n">Count</th></tr></thead><tbody>
-      ${line('Fusion scans', split.fusion, c.actions?.other ?? null, 'scans')}
-      ${line('AI Triage', split.triage, c.actions?.triage ?? 0, 'findings')}
-      ${line('AI Remediation', split.remediation, c.actions?.remediation ?? 0, 'fixes')}
-      <tr><td><b>All</b></td><td class="n"><b>${cr(c.used30d)}</b></td><td></td></tr>
+  const when = c.depletionAt ? new Date(c.depletionAt).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) : null;
+  const unit = (name) => (/triage/i.test(name) ? 'findings' : /remediation/i.test(name) ? 'fixes' : /fusion|scan/i.test(name) ? 'scans' : 'actions');
+  const rem = c.remediationOutcome && Object.keys(c.remediationOutcome).length ? Object.entries(c.remediationOutcome).map(([k, v]) => `${esc(k)} <b>${fmt(v)}</b>`).join(' · ') : '';
+  return `<div class="stats">${stat(`${cr(c.available)}<small class="muted"> / ${cr(c.total)}</small>`, 'Credits available', 'Available of the total, as the tenant shows it')}${stat(fmt(actionsTotal), 'Total actions', 'Paid AI actions in the last 30 days')}${stat(c.burn != null ? `${cr(c.burn)}<small class="muted">/mo</small>` : '—', 'Burn rate', c.burnFromTenant ? 'Credits a month, as the tenant works it out' : 'Credits a month, from the last 30 days')}${when ? stat(esc(when), 'Runs out about', 'Available ÷ burn rate') : ''}</div>
+    ${c.total ? `<div class="progress" style="margin:10px 0" title="${cr(c.available)} of ${cr(c.total)} available"><span style="width:${Math.min(100, (100 * (c.available ?? 0)) / c.total)}%"></span></div>` : ''}
+    <table class="mini-table small" style="width:100%;margin-top:6px"><thead><tr><th>Usage by action · 30 days</th><th class="n">Count</th><th class="n">Credits</th><th class="n">Share</th></tr></thead><tbody>
+      ${byAction.map((a) => `<tr><td>${esc(a.name)}</td><td class="n" data-v="${a.count}">${fmt(a.count)} <span class="muted">${unit(a.name)}</span></td><td class="n">${cr(a.credits)}</td><td class="n muted">${all ? `${(Math.round((1000 * a.credits) / all) / 10).toFixed(1)}%` : ''}</td></tr>`).join('')}
+      <tr><td><b>All</b></td><td class="n"><b>${fmt(actionsTotal)}</b></td><td class="n"><b>${cr(c.used30d ?? all)}</b></td><td></td></tr>
     </tbody></table>
-    ${more ? `<p class="small muted" style="margin:8px 0 0">The last 30 days used ${cr(c.used30d)} credits, more than the balance shows as used (${cr(c.used)}): credits were likely added to the tenant, or its balance reset, in that time.</p>` : ''}
-    ${c.state ? `<p class="small muted" style="margin:6px 0 0">Enforcement ${esc(c.state)}${c.types?.length ? ` · actions counted: ${esc(c.types.map((x) => `${x.type} ${x.count}`).join(', '))}` : ''}</p>` : ''}`;
+    ${c.triageOutcome ? `<div style="margin-top:12px"><div class="small muted" style="margin-bottom:4px">AI Triage results · 30 days</div>${verdictLine(c.triageOutcome)}</div>` : ''}
+    ${rem ? `<p class="small" style="margin:8px 0 0"><span class="muted">AI Remediation · 30 days:</span> ${rem}</p>` : ''}
+    ${c.topUsers?.length ? `<div style="margin-top:12px"><div class="small muted" style="margin-bottom:4px">Top consumers by user · 30 days</div><table class="mini-table small" style="width:100%"><thead><tr><th>User</th><th class="n">Credits</th></tr></thead><tbody>${c.topUsers.slice(0, 5).map((u) => `<tr><td>${esc(u.name)}</td><td class="n">${cr(u.credits)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    ${c.state ? `<p class="small muted" style="margin:6px 0 0">Enforcement ${esc(c.state)}</p>` : ''}`;
+}
+
+/** Developer Assist as the tenant's analytics show it: developers of the seats, fixes and real-time detections by
+ * scanner (30 days and a year), and the clients developers use it from. */
+function devAssistPanel(a) {
+  const stat = (v, l, tip = '') => `<div class="stat"${tip ? ` title="${esc(tip)}"` : ''}><div class="v">${v}</div><div class="l">${l}</div></div>`;
+  const scanners = [...new Set([...Object.keys(a.byScanner30d ?? {}), ...Object.keys(a.detectedByScanner30d ?? {}), ...Object.keys(a.byScanner ?? {})])];
+  const clients = Object.entries(a.clients ?? {}).filter(([, n]) => n).sort((x, y) => y[1] - x[1]);
+  return `<section class="panel" style="margin-bottom:16px"><div class="head"><h3>Developer Assist</h3><span class="small muted">from the tenant's analytics</span></div><div class="body">
+    <div class="stats">
+      ${stat(`${fmt(a.users30d)}${a.seats != null ? `<small class="muted"> / ${fmt(a.seats)}</small>` : ''}`, a.seats != null ? 'Developers of the seats · 30 d' : 'Developers · 30 d', 'Developers who used Developer Assist in the last 30 days, of the seats the licence gives')}
+      ${stat(fmt(a.fixes30d), 'Fixes · 30 d', 'Fixes made with Developer Assist in the last 30 days')}
+      ${stat(fmt(a.detected30d), 'Found as they typed · 30 d', 'Real-time detections in the IDE in the last 30 days')}
+      ${stat(`${fmt(a.users)}<small class="muted"> · ${fmt(a.fixes)}</small>`, 'Developers · fixes, a year')}
+    </div>
+    ${scanners.length ? `<table class="mini-table small" style="width:100%;margin-top:10px"><thead><tr><th>Scanner</th><th class="n">Fixes · 30 d</th><th class="n">Found · 30 d</th><th class="n">Fixes · a year</th></tr></thead><tbody>
+      ${scanners.map((k) => `<tr><td>${esc(k)}</td><td class="n">${fmt(a.byScanner30d?.[k] ?? 0)}</td><td class="n">${fmt(a.detectedByScanner30d?.[k] ?? 0)}</td><td class="n">${fmt(a.byScanner?.[k] ?? 0)}</td></tr>`).join('')}
+    </tbody></table>` : ''}
+    ${clients.length ? `<div style="margin-top:10px"><span class="small muted">Used from</span><div class="row small">${clients.map(([k, n]) => `<span class="badge">${esc(k)} · ${fmt(n)}</span>`).join('')}</div></div>` : ''}
+    ${a.ai && (a.ai.triages || a.ai.remediations) ? `<p class="small muted" style="margin:8px 0 0">AI Assist, a year: ${fmt(a.ai.triages)} triages · ${fmt(a.ai.remediations)} remediations</p>` : ''}
+  </div></section>`;
 }
 
 function tenant(d) {
@@ -354,6 +393,7 @@ function tenant(d) {
         <div><span class="small muted">AI settings</span><div class="row small">${ai ? `<span class="badge ${ai.fusionEnabled ? 'fusion' : ''}">Fusion ${ai.fusionEnabled === null ? 'not set' : ai.fusionEnabled ? 'on' : 'off'}</span><span class="badge ${ai.llmBased ? 'last' : ''}">LLM-based scanning ${ai.llmBased === null ? 'not set' : ai.llmBased ? 'on' : 'off'}</span>${ai.model ? `<span class="badge">Model ${esc(ai.model)}</span>` : ''}` : '<span class="muted">Not readable with this key</span>'}</div></div>
       </div></section>
     </div>
+    ${t?.devAssist ? devAssistPanel(t.devAssist) : ''}
     <details class="panel fold-panel"><summary><h3>Activity</h3><span class="small muted">${(t?.events ?? []).length} events, ${esc(span)}</span></summary>${feed(t?.events ?? [], [d.row], { showOpp: false })}</details>
     ${t?.people ? `<details class="panel fold-panel"><summary><h3>People</h3><span class="small muted">${t.people.users?.length ?? 0} in the tenant</span></summary>${peopleSection(t.people, ready ? span : 'last 7 days')}</details>` : ''}
     <div class="stack">
@@ -366,6 +406,10 @@ function tenant(d) {
         { label: 'Fusion scans', n: true, key: (x) => x.other, html: (x) => fmt(x.other) },
         { label: 'Fusion credits', n: true, key: (x) => fusionOf(x), html: (x) => cr(fusionOf(x)) },
         { label: 'AI Triage', n: true, key: (x) => x.triage, html: (x) => `${fmt(x.triage)}<div class="small muted">${cr(x.triage * 1)} credits</div>` },
+        ...(c.byProject.some((x) => x.verdicts) ? [
+          { label: 'Confirmed', n: true, key: (x) => x.verdicts?.confirmed ?? -1, html: (x) => (x.verdicts ? fmt(x.verdicts.confirmed) : '<span class="muted">—</span>') },
+          { label: 'Proposed not exploitable', n: true, key: (x) => x.verdicts?.notExploitable ?? -1, html: (x) => (x.verdicts ? fmt(x.verdicts.notExploitable) : '<span class="muted">—</span>') },
+        ] : []),
         { label: 'AI Remediation', n: true, key: (x) => x.remediation, html: (x) => `${fmt(x.remediation)}<div class="small muted">${cr(x.remediation * 3)} credits</div>` },
       ], c.byProject)}</details>` : ''}
     </div>`;
@@ -1211,6 +1255,7 @@ const WIRES = {
     on(main, '[data-act="refresh"]', async () => {
       if (await attempt(() => api(`/opportunities/${oid()}/refresh`, { method: 'POST' }), 'Reading the tenant…')) {
         for (const k of [...rangeData.keys()]) if (k.startsWith(`${d.opportunity.id}|`)) rangeData.delete(k);
+        document.dispatchEvent(new CustomEvent('cc:want-update'));
         setTimeout(rerender, 400);
       }
     });

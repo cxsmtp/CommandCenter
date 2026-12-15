@@ -84,7 +84,8 @@ export function licenseOf(claims) {
   const end = dayOf(pick('expirationDate', 'ExpirationDate', 'endDate', 'EndDate'));
   if (!start && !end) return null;
   const engines = pick('allowedEngines', 'AllowedEngines');
-  return { start, end, active: raw.IsActive ?? raw.isActive ?? null, engines: Array.isArray(engines) ? engines.map(String).slice(0, 30) : [] };
+  const seats = Number(pick('daSeats', 'DaSeats', 'developerAssistSeats'));
+  return { start, end, active: raw.IsActive ?? raw.isActive ?? null, engines: Array.isArray(engines) ? engines.map(String).slice(0, 30) : [], ...(Number.isFinite(seats) && seats >= 0 && pick('daSeats', 'DaSeats', 'developerAssistSeats') !== undefined ? { daSeats: seats } : {}) };
 }
 
 export class CxClient {

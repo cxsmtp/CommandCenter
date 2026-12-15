@@ -261,6 +261,8 @@ const quietly = async (fn) => {
     throw error;
   }
 };
+/** The analytics filters, none set: the whole tenant. */
+const ANALYTICS_FILTERS = { tags: [], states: [], groups: [], projects: [], applications: [], scanners: [], branchNames: [], environments: [], severities: [] };
 /** Credits an AI action takes: as Checkmarx One charges them. */
 const CREDIT_EACH = { triage: 1, remediation: 3 };
 const n0 = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) || Number(v) < 0 ? null : Number(v));
@@ -303,9 +305,21 @@ async function credits(client, projectNames) {
     byProject.push({ projectId: id, name: text(item?.name ?? item?.projectName, 300) || projectNames.get(id) || id, credits: used, ...own, fusionCredits });
   }
   if (!info && !rows.length) return null;
-  // Credits used: what is gone from the balance (total less available), as the tenant's credits page shows it; else
-  // what it says it used. The 30 days' use by project is its own figure: credits added or a reset in those 30 days
-  // make it differ from the balance.
+  // As the tenant's own Credit Usage page shows it: paid actions by name (each Fusion model on its own), the burn rate,
+  // the top consumers by user, and what AI Triage concluded (confirmed or proposed not exploitable). Each part on its
+  // own: one this tenant lacks is null and the rest stand.
+  const soft = (fn) => quietly(fn).catch(() => null);
+  const outcome = (projects) => soft(() => client.request('/api/data_analytics/aiTriage', { method: 'POST', body: { kpi: 'triages', format: 'category', filters: { ...ANALYTICS_FILTERS, projects }, range: { definedRange: '30d' }, step: '1d' }, retries: 1 }));
+  const remOutcome = soft(() => client.request('/api/data_analytics/aiTriage', { method: 'POST', body: { kpi: 'remediations', format: 'category', filters: ANALYTICS_FILTERS, range: { definedRange: '30d' }, step: '1d' }, retries: 1 }));
+  const triaged = byProject.filter((r) => r.triage > 0 && r.projectId).sort((a, b) => b.triage - a.triage).slice(0, 10);
+  const [actionBody, burnBody, usersBody, tenantOutcome, remBody, ...projectOutcomes] = await Promise.all([
+    soft(() => client.request('/api/credits/consumption/by-action', { query: { period: 'last_30_days' }, retries: 1 })),
+    soft(() => client.request('/api/credits/burnrate', { retries: 1 })),
+    soft(() => client.request('/api/credits/consumption/top-consumers', { query: { groupBy: 'user', period: 'last_30_days' }, retries: 1 })),
+    outcome([]),
+    remOutcome,
+    ...triaged.map((r) => outcome([r.projectId])),
+  ]);
   const total = n0(info?.total);
   const available = n0(info?.available);
   const used30d = Math.round(byProject.reduce((n, r) => n + r.credits, 0) * 100) / 100;
@@ -316,6 +330,70 @@ async function credits(client, projectNames) {
     remediation: actions.remediation * CREDIT_EACH.remediation,
     fusion: Math.round(byProject.reduce((n, r) => n + r.fusionCredits, 0) * 100) / 100,
   };
+  // Paid actions by name, as the tenant names them ("Triage", "Remediation", "Fusion Scan - Opus 4.7"…).
+  let byAction = null;
+  const actionRows = arrayIn(actionBody, ['data', 'items', 'actions', 'results', 'consumption']);
+  if (actionRows?.length) {
+    const m = new Map();
+    for (const r of actionRows) {
+      const name = text(r?.action ?? r?.actionName ?? r?.name ?? r?.actionType ?? r?.type, 80);
+      if (!name) continue;
+      const count = n0(r?.count ?? r?.actions ?? r?.actionsCount ?? r?.totalActions ?? r?.transactionCount ?? r?.actionsPerformed) ?? 0;
+      const cred = n0(r?.credits ?? r?.creditsUsed ?? r?.totalCredits) ?? 0;
+      const cur = m.get(name) ?? { name, count: 0, credits: 0 };
+      cur.count += count;
+      cur.credits = Math.round((cur.credits + cred) * 100) / 100;
+      m.set(name, cur);
+    }
+    byAction = [...m.values()].sort((a, b) => b.credits - a.credits);
+  }
+  if (!byAction?.length) {
+    byAction = [
+      { name: 'Fusion scans', count: actions.other, credits: split.fusion },
+      { name: 'Triage', count: actions.triage, credits: split.triage },
+      { name: 'Remediation', count: actions.remediation, credits: split.remediation },
+    ].filter((a) => a.count || a.credits);
+  }
+  const totalActions = byAction.reduce((n, a) => n + a.count, 0);
+  // Burn rate, credits a month: the tenant's own when it says, else the last 30 days'.
+  const burnSaid = n0(typeof burnBody === 'object' && burnBody ? burnBody.burnRate ?? burnBody.burnrate ?? burnBody.creditsPerMonth ?? burnBody.monthly ?? burnBody.value ?? burnBody.rate ?? burnBody.data?.burnRate : burnBody);
+  const burn = burnSaid ?? (used30d || null);
+  const depletionAt = available !== null && burn ? new Date(Date.now() + (available / burn) * 30 * 86400000).toISOString() : null;
+  const userRows = arrayIn(usersBody, ['data', 'items', 'consumers', 'results', 'topConsumers']);
+  const topUsers = userRows?.length
+    ? userRows
+        .map((r) => ({ name: text(r?.name ?? r?.userName ?? r?.username ?? r?.consumer ?? r?.displayName ?? r?.id, 120), credits: n0(r?.creditsUsed ?? r?.credits ?? r?.totalCredits ?? r?.value) ?? 0 }))
+        .filter((r) => r.name)
+        .sort((a, b) => b.credits - a.credits)
+        .slice(0, 10)
+    : null;
+  // AI Triage's conclusions: confirmed, or proposed not exploitable.
+  const verdicts = (body) => {
+    const list = arrayIn(body, ['data', 'items', 'results']);
+    if (!list) return null;
+    const v = { confirmed: 0, notExploitable: 0, other: 0 };
+    for (const x of list) {
+      const cat = String(x?.category ?? x?.name ?? x?.state ?? '');
+      const n = n0(x?.value ?? x?.count) ?? 0;
+      if (/not.?exploit|^pne$/i.test(cat)) v.notExploitable += n;
+      else if (/confirm/i.test(cat)) v.confirmed += n;
+      else v.other += n;
+    }
+    return v;
+  };
+  const triageOutcome = verdicts(tenantOutcome);
+  const per = triaged.map((r, i) => [r, verdicts(projectOutcomes[i])]);
+  // A tenant that ignores the project filter answers every project with its own total: then say nothing per project.
+  const sum = per.reduce((n, [, v]) => n + (v ? v.confirmed + v.notExploitable : 0), 0);
+  const filtered = triageOutcome && per.length > 1 ? sum <= triageOutcome.confirmed + triageOutcome.notExploitable + triageOutcome.other : true;
+  if (filtered) for (const [r, v] of per) if (v) r.verdicts = v;
+  const rem = (() => {
+    const list = arrayIn(remBody, ['data', 'items', 'results']);
+    if (!list) return null;
+    const out = {};
+    for (const x of list) if (x?.category) out[text(x.category, 40)] = n0(x.value ?? x.count) ?? 0;
+    return out;
+  })();
   return {
     available,
     total,
@@ -324,6 +402,14 @@ async function credits(client, projectNames) {
     used30d,
     actions,
     split,
+    byAction,
+    totalActions,
+    burn: burn === null ? null : Math.round(burn * 10) / 10,
+    burnFromTenant: burnSaid !== null,
+    depletionAt,
+    topUsers,
+    triageOutcome,
+    remediationOutcome: rem,
     types: [...types].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([type, count]) => ({ type, count })),
     byProject: byProject.sort((a, b) => b.credits - a.credits).slice(0, 100),
     consumptionKnown: rows.length > 0 || Boolean(info),
@@ -459,11 +545,14 @@ export async function evidenceSources(client, { scans = [] } = {}) {
   const byCategory = (r) => (Array.isArray(r?.data) ? Object.fromEntries(r.data.filter((x) => x?.category).map((x) => [text(x.category, 40), n0(x.value) ?? 0])) : null);
   // The micro-engines' results on the latest scans that ran them (at most 3 scans): secrets and Repository Health.
   const micro = scans.filter((x) => x.done?.microengines !== undefined || (x.engines ?? []).includes('microengines')).filter((x) => /completed|partial/i.test(x.status)).slice(0, 3);
-  const [audit, users1y, fixed1y, users30d, triages, remediations, remBy, inventory, orgs, sastPresets, iacPresets, details, byActionBody, ...microResults] = await Promise.all([
+  const [audit, users1y, fixed1y, users30d, fixed30d, realtime30d, suggested30d, triages, remediations, remBy, inventory, orgs, sastPresets, iacPresets, details, byActionBody, ...microResults] = await Promise.all([
     soft(() => client.request('/api/audit-events', { query: { limit: 1000, offset: 0 }, retries: 1 })),
     kpi('devAssist', 'unique_users'),
     kpi('devAssist', 'fixed_by_scanner'),
     kpi('devAssist', 'unique_users', '30d'),
+    kpi('devAssist', 'fixed_by_scanner', '30d'),
+    kpi('devAssist', 'real_time_detection', '30d'),
+    kpi('devAssist', 'suggested_and_fixed_usage_scanner', '30d'),
     kpi('aiTriage', 'total_triages'),
     kpi('aiTriage', 'total_remediations'),
     kpi('aiTriage', 'remediations'),
@@ -550,7 +639,9 @@ export async function evidenceSources(client, { scans = [] } = {}) {
     assistClients,
     byAction,
     audit: auditOut,
-    devAssist: [users1y, fixed1y, users30d].some(Boolean) ? { users: total(users1y), fixes: total(fixed1y), byScanner: byCategory(fixed1y), users30d: total(users30d) } : null,
+    devAssist: [users1y, fixed1y, users30d, fixed30d, realtime30d].some(Boolean)
+      ? { users: total(users1y), fixes: total(fixed1y), byScanner: byCategory(fixed1y), users30d: total(users30d), fixes30d: total(fixed30d), byScanner30d: byCategory(fixed30d), detected30d: total(realtime30d), detectedByScanner30d: byCategory(realtime30d), suggested30d: total(suggested30d) }
+      : null,
     aiAssist: [triages, remediations, remBy].some(Boolean) ? { triages: total(triages), remediations: total(remediations), byOutcome: byCategory(remBy) } : null,
     aiAssets,
     results: micro.length ? results : null,
@@ -960,7 +1051,7 @@ export function summarize(snapshot, previous = null, now = Date.now()) {
     last7d: scans.filter((x) => x.scanType === 'last').length,
     origins: [...scans.reduce((m, x) => (x.origin ? m.set(x.origin, (m.get(x.origin) ?? 0) + 1) : m), new Map())].sort((a, b) => b[1] - a[1]).map(([name, count]) => ({ name, count })),
     engines: [...new Set(scans.filter((x) => /completed|partial/i.test(x.status)).flatMap((x) => x.engines))],
-    credits: snapshot.credits ? { available: snapshot.credits.available, total: snapshot.credits.total, used: snapshot.credits.used, used30d: snapshot.credits.used30d, split: snapshot.credits.split ?? null, actions: snapshot.credits.actions, state: snapshot.credits.state } : null,
+    credits: snapshot.credits ? { available: snapshot.credits.available, total: snapshot.credits.total, used: snapshot.credits.used, used30d: snapshot.credits.used30d, split: snapshot.credits.split ?? null, actions: snapshot.credits.actions, state: snapshot.credits.state, burn: snapshot.credits.burn ?? null, triageOutcome: snapshot.credits.triageOutcome ?? null } : null,
     ai: snapshot.ai ?? null,
     aspm: snapshot.aspm ?? null,
     // The tenant's licence dates (from the access token): when it started and when it ends.
