@@ -415,6 +415,62 @@ function roles(body, data) {
   });
 }
 
+// ——— Backups copied to another machine: it takes the newest checked backup itself, with its own key ———
+function ubuntuScript({ origin, token, pin }) {
+  const tls = pin ? ` -k --pinnedpubkey '${pin}'` : '';
+  return `# 1. A folder for the copies, and the key (only root can read it)
+sudo install -d -m 700 /var/backups/kendra
+echo '${token}' | sudo tee /etc/kendra-backup.key >/dev/null
+sudo chmod 600 /etc/kendra-backup.key
+
+# 2. The script that takes a copy and keeps 30 days of them
+sudo tee /usr/local/bin/kendra-backup >/dev/null <<'SCRIPT'
+#!/bin/sh
+set -eu
+DIR=/var/backups/kendra
+f="$DIR/kendra-$(date +%Y-%m-%d-%H%M).tar.gz"
+curl -fsS --retry 3 --max-time 3600${tls} \\
+  -H "Authorization: Bearer $(cat /etc/kendra-backup.key)" \\
+  -o "$f.part" '${origin}/backup/pull'
+gzip -t "$f.part" && mv "$f.part" "$f"
+find "$DIR" -name 'kendra-*.tar.gz' -mtime +30 -delete
+echo "$(date -Is) copied $f ($(du -h "$f" | cut -f1))"
+SCRIPT
+sudo chmod 755 /usr/local/bin/kendra-backup
+
+# 3. Try it once: it should print "copied …"
+sudo /usr/local/bin/kendra-backup
+
+# 4. Every day at 02:17 (the server's own clock); the log is /var/log/kendra-backup.log
+echo '17 2 * * * root /usr/local/bin/kendra-backup >> /var/log/kendra-backup.log 2>&1' | sudo tee /etc/cron.d/kendra-backup`;
+}
+async function pullPanel(el) {
+  if (!el) return;
+  const p = await api('/system/backup/pull');
+  const origin = state.session?.publicUrl || location.origin;
+  el.innerHTML = `<p class="small muted" style="margin:0">The other machine takes a copy of the newest checked backup by itself, every day, over ${p.https ? 'HTTPS' : 'HTTP'} with its own key: nothing to mount into Kendra and nothing to restart. The records stay encrypted and the encryption key is never in a backup: keep a copy of the key (CC_SECRET_FILE) in your password vault, not beside the copies.</p>
+    ${p.https ? '' : '<div class="st-warn">Kendra is served over plain HTTP here: the key and the copy would cross the network unencrypted. Turn HTTPS on first (Settings → HTTPS & network).</div>'}
+    ${p.set ? `<p class="small" style="margin:0"><span class="ok-t">On</span> since ${esc(day(p.at))} (by ${esc(p.by)}) · ${p.last ? `last copy ${esc(ago(p.last.at))} to ${esc(p.last.ip)} (${size(p.last.bytes)})` : '<span class="warn-t">no copy taken yet</span>'}</p>` : ''}
+    <div class="row"><button type="button" class="btn ${p.set ? '' : 'primary'}" data-pull="make">${p.set ? 'Make a new key and script' : 'Set up a copy on an Ubuntu server'}</button>${p.set ? '<button type="button" class="btn ghost danger" data-pull="off">Turn off</button>' : ''}</div>
+    <div id="pullScript"></div>
+    <details><summary class="small">Putting a copy back</summary><ol class="facts-list small">
+      <li>Copy the file back to this server, and unpack it into the data folder’s <span class="mono">backups</span>: <span class="mono">mkdir backups/NAME && tar -xzf kendra-….tar.gz -C backups/NAME</span> (NAME as in the file).</li>
+      <li>It shows in the list above: <b>Check</b> it, then <b>Restore</b>. It opens only with the same encryption key.</li></ol></details>`;
+  el.querySelector('[data-pull="make"]').addEventListener('click', async () => {
+    if (p.set && !(await ask('Make a new key? The machine taking copies now stops until its script has the new key.', { ok: 'Make a new key' }))) return;
+    const r = await attempt(() => api('/system/backup/pull', { method: 'POST', body: {} }));
+    if (!r) return;
+    const text = ubuntuScript({ origin: r.origin || origin, token: r.token, pin: r.pin });
+    $('#pullScript', el).innerHTML = `<div class="notice-box small"><b>Run this on the Ubuntu server</b> (the key is shown once: it is in the script). It needs <span class="mono">curl</span>, and the server must reach <span class="mono">${esc(origin)}</span>.${r.pin ? ' Kendra’s certificate is self-signed: the script trusts exactly this server’s key and nothing else.' : ''}
+      <pre class="mono" style="white-space:pre-wrap;max-height:340px;overflow:auto;margin:8px 0">${esc(text)}</pre><button type="button" class="btn sm primary" data-copy>Copy the script</button></div>`;
+    $('[data-copy]', el).addEventListener('click', () => navigator.clipboard?.writeText(text).then(() => toast('Copied')));
+  });
+  el.querySelector('[data-pull="off"]')?.addEventListener('click', async () => {
+    if (!(await ask('Turn off copying to another machine? Its key stops working at once.', { ok: 'Turn off', danger: true }))) return;
+    if (await attempt(() => api('/system/backup/pull', { method: 'POST', body: { remove: true } }), 'Turned off')) pullPanel(el);
+  });
+}
+
 // ——— System & backups: is it healthy, what did it fix by itself, the backups, and updates ———
 const LEVEL = { ok: ['ok', 'Good'], warn: ['warn', 'Look'], bad: ['bad', 'Act'] };
 const size = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
@@ -444,12 +500,15 @@ async function system(body) {
         <td class="row" style="justify-content:flex-end;flex-wrap:nowrap"><button class="btn sm ghost" data-verify="${esc(b.name)}">Check</button>${h.launched ? `<button class="btn sm" data-restore="${esc(b.name)}" data-at="${esc(b.at ? when(b.at) : b.name)}">Restore</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">No backup yet — the first is taken a minute after the server starts.</td></tr>'}
       </tbody></table></div></section>
 
+    <section class="panel" id="pullPanel"><div class="head"><h3>Copy to another machine</h3><span class="small muted">an Ubuntu server, a NAS: away from this server’s disk</span></div><div class="body stack" style="gap:10px" id="pullBody"><p class="muted small">Loading…</p></div></section>
+
     <section class="panel"><div class="head"><h3>Corrected by itself</h3></div><div class="body stack" style="gap:8px">
         ${[...h.corrections.map((c) => ({ at: c.at, text: `${c.what} — ${c.action}` })), ...h.repairs.map((r) => ({ at: r.at, text: r.from ? `${r.name} was damaged — repaired from ${r.from}` : `${r.name} was damaged — no good copy, set aside` }))].sort((a, b) => b.at.localeCompare(a.at)).map((c) => `<div><div class="small muted">${esc(when(c.at))}</div>${esc(c.text)}</div>`).join('') || '<span class="muted">Nothing needed correcting since the server started.</span>'}
       </div></section>
     </div>
     </div>`;
   const again = () => system(body);
+  pullPanel($('#pullBody', body));
   $('[data-act="recheck"]', body).addEventListener('click', again);
   $('[data-act="backup"]', body).addEventListener('click', async () => (await attempt(() => api('/system/backup', { method: 'POST', body: {} }), 'Backup taken and checked')) && again());
   for (const b of $$('[data-verify]', body))
@@ -485,7 +544,12 @@ async function linkedPage(body) {
         <div id="newKey"></div>
         <div class="row"><button class="btn primary">Save</button><button type="button" class="btn" data-act="new-key">Make a new key</button>${l.ready ? '<a class="btn ghost" href="/link/ftr?to=%2F" target="_blank" rel="noopener">Try it ↗</a><button type="button" class="btn ghost danger" data-act="unlink">Unlink</button>' : ''}</div>
         ${l.at ? `<p class="small muted" style="margin:0">Set ${esc(ago(l.at))}${l.by ? ` by ${esc(l.by)}` : ''}.</p>` : ''}
-      </form></section>
+      </form>
+      ${/^https:/i.test(l.ftrUrl ?? '') ? `<div class="body stack" style="gap:8px;border-top:1px solid var(--line)"><b class="small">Its certificate, for this server</b>
+        <p class="small muted" style="margin:0">Your browser can accept a self-signed certificate; this server reads teams and credit projections from the FTR command center itself, and trusts only certificates it knows, or the one you trust here (by its fingerprint, nothing else).</p>
+        ${l.certPin ? `<p class="small" style="margin:0"><span class="ok-t">Trusted</span>: ${esc(l.certPin.subject)} · until ${esc(day(l.certPin.validTo))} · <span class="mono">${esc(l.certPin.fingerprint.slice(0, 23))}…</span> <span class="muted">(by ${esc(l.certPin.by)}, ${esc(ago(l.certPin.at))})</span></p>` : ''}
+        <div class="row"><button type="button" class="btn ${l.lastSync?.cert ? 'primary' : ''}" data-act="cert">${l.certPin ? 'Check it again' : 'Trust its certificate'}</button>${l.certPin ? '<button type="button" class="btn ghost danger" data-act="cert-off">Stop trusting it</button>' : ''}</div><div id="certBox"></div></div>` : ''}
+      </section>
     <div class="stack"><section class="panel"><div class="head"><h3>Teams and people</h3>${l.lastSync ? `<span class="badge ${l.lastSync.ok ? 'ok' : 'bad'}">${l.lastSync.ok ? 'In step' : 'Failed'}</span>` : ''}</div><form id="teamForm" class="body stack" style="gap:12px">
         <label class="check"><input type="checkbox" name="teams" ${l.teams ? 'checked' : ''} ${l.ready ? '' : 'disabled'}> Take the team structure from the FTR command center <span class="small muted">every hour: who reports to whom, roles and regions</span></label>
         <label class="field">Anyone with these email domains is signed in automatically <span class="small muted">added as an Associate on their first visit from the FTR command center</span><input name="domains" value="${esc((l.domains ?? []).join(', '))}" placeholder="checkmarx.com"></label>
@@ -510,6 +574,24 @@ async function linkedPage(body) {
       toast(r.lastSync.ok ? 'Teams in step' : r.lastSync.error);
       linkedPage(body);
     } else e.target.disabled = false;
+  });
+  $('[data-act="cert"]', body)?.addEventListener('click', async (e) => {
+    e.target.disabled = true;
+    const r = await attempt(() => api('/settings/link/cert'));
+    e.target.disabled = false;
+    if (!r) return;
+    const c = r.cert;
+    const same = r.pinned?.fingerprint === c.fingerprint;
+    $('#certBox', body).innerHTML = `<div class="notice-box small"><div><b>${esc(c.subject)}</b>${c.selfSigned ? ' · self-signed' : ` · issued by ${esc(c.issuer)}`}</div><div>Valid until ${esc(day(c.validTo))}</div><div class="mono" style="word-break:break-all">SHA-256 ${esc(c.fingerprint)}</div>
+      <p class="muted" style="margin:6px 0">${same ? 'This is the certificate already trusted.' : c.trustedAnyway ? 'This server already trusts it: nothing to do.' : 'Compare the fingerprint with the FTR command center’s (its Settings → Linked apps, or the browser’s padlock) before trusting it.'}</p>
+      ${same || c.trustedAnyway ? '' : '<button type="button" class="btn primary sm" data-act="cert-yes">Trust this certificate</button>'}</div>`;
+    $('[data-act="cert-yes"]', body)?.addEventListener('click', async () => {
+      if (await attempt(() => api('/settings/link/cert', { method: 'POST', body: { fingerprint: c.fingerprint } }), 'Trusted: syncing the teams')) setTimeout(() => linkedPage(body), 1500);
+    });
+  });
+  $('[data-act="cert-off"]', body)?.addEventListener('click', async () => {
+    if (!(await ask('Stop trusting the FTR command center’s certificate? Teams and credit projections stop syncing until it is trusted again.', { ok: 'Stop trusting it', danger: true }))) return;
+    if (await attempt(() => api('/settings/link/cert', { method: 'POST', body: { remove: true } }), 'Done')) linkedPage(body);
   });
   const form = $('#linkForm', body);
   const save = async (extra = {}) => {

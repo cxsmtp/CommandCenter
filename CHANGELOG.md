@@ -2,6 +2,16 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.151 · 2026-12-15
+
+**Insights from facts, seamless refresh, trusted FTR certificate, backups copied to an Ubuntu server**
+
+- Each POV has a status from its records (criteria, planned dates, end date, tenant, result) in place of the 0-100 score; Insights, the Portfolio and the emails count statuses and ratios with their n
+- Live updates are drawn at most every 30 s, only once the page is left alone, with folds and scroll put back before the paint; the countdown no longer ticks every second
+- An Admin trusts the FTR command center's self-signed certificate by its fingerprint, so teams and credit projections sync without a restart
+- Another machine takes the newest checked backup with its own key; Settings gives the Ubuntu script and cron line
+- Portfolio: Tenant dates, end dates in red when the POV is in trouble
+
 ## 1.0.150 · 2026-12-15
 
 **Admins view Kendra as someone else, read-only**

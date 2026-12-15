@@ -538,3 +538,9 @@ iframe.mailprev { width: 100%; height: 60vh; border: 1px solid var(--line, #e5e7
 
 /* An Admin viewing Kendra as someone else */
 .viewas-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 8px 16px; background: var(--fresh, #fff6d6); border-bottom: 1px solid var(--warn); color: var(--ink); font-size: 13px; position: sticky; top: 0; z-index: 30; }
+
+/* A POV's status from facts */
+.spill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; background: var(--panel-2); color: var(--muted); border: 1px solid var(--line); }
+.spill.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
+.spill.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
+.spill.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, transparent); }

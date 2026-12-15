@@ -19,14 +19,20 @@ test('compliance: an up-to-date POV has nothing to do; each gap says the action 
   assert.ok(compliance(base({ stage: 'technical', startDate: '2026-12-01' }), {}, { now: NOW }).some((i) => i.key === 'start-late'));
 });
 
-test('effectiveness: five parts, each explained POV by POV, weighed into one score', () => {
-  const good = effectiveness([{ opp: base(), row: { forecast: { criteria: { state: 'on-track' } } } }], { now: NOW });
-  assert.ok(good.score >= 85, `score ${good.score}`);
-  assert.equal(good.parts.length, 5);
-  assert.ok(good.parts.every((p) => p.lines.length === 1 && p.lines[0].text));
-  const poor = effectiveness([{ opp: base({ notes: [], sessions: [], endDate: '2026-12-05', sfTaskUrl: '' }), row: { forecast: { criteria: { state: 'late' } } } }], { now: NOW });
-  assert.ok(poor.score < 40, `score ${poor.score}`);
-  assert.equal(effectiveness([], { now: NOW }).score, null, 'nothing to judge, no score');
+test('effectiveness: six figures, each a count of POVs of how many, explained POV by POV; no score', () => {
+  const good = effectiveness([{ opp: base(), row: { status: { key: 'in-progress', label: 'In progress', reasons: [], blockers: [] } } }], { now: NOW });
+  assert.equal(good.score, undefined, 'no total, no weights');
+  assert.deepEqual(good.parts.map((p) => p.key), ['schedule', 'held', 'next', 'notes', 'closure', 'records']);
+  for (const k of ['schedule', 'held', 'next', 'notes', 'records']) assert.deepEqual([good.parts.find((p) => p.key === k).ok, good.parts.find((p) => p.key === k).n], [1, 1], k);
+  assert.ok(good.parts.every((p) => p.how && p.lines.every((l) => l.text)));
+  const poor = effectiveness([{ opp: base({ notes: [], sessions: [], endDate: '2026-12-05', sfTaskUrl: '' }), row: { status: { key: 'behind', label: 'Behind', reasons: ['Past its end date (5 Dec 2026)'], blockers: [] } } }], { now: NOW });
+  const of = (k) => poor.parts.find((p) => p.key === k);
+  assert.deepEqual([of('schedule').ok, of('schedule').n], [0, 1]);
+  assert.match(of('schedule').lines[0].text, /end date/);
+  assert.equal(of('held').ok + of('next').ok + of('notes').ok + of('records').ok, 0);
+  const blocked = effectiveness([{ opp: base(), row: { status: { key: 'blocked', label: 'Blocked', reasons: [], blockers: [{ key: 'tenant-read' }] } } }], { now: NOW });
+  assert.equal(blocked.parts.find((p) => p.key === 'schedule').n, 0, 'a tenant that cannot be read is not held against the SE');
+  assert.ok(effectiveness([], { now: NOW }).parts.every((p) => p.n === 0), 'nothing to count');
 });
 
 test('streaks: days in a row up to date; a badge at 2 and 4 weeks, again only after a new streak', () => {
@@ -61,10 +67,11 @@ test('the emails: specific actions with direct links, a thank-you when all is do
   assert.ok(ok.ok);
   assert.match(ok.subject, /2-week streak/);
   assert.match(ok.text, /Thank you/);
-  const row = { name: 'Sam SE', ok: false, items: 1, score: 62, scoreBefore: 60, streak: 0, badges: [], running: 1, late: 0, povs, days: 5, okDays: 3, earned: [] };
+  const row = { name: 'Sam SE', ok: false, items: 1, schedule: { ok: 1, n: 2 }, streak: 0, badges: [], running: 1, late: 0, povs, days: 5, okDays: 3, earned: [] };
   const sum = summaryMail({ to: { name: 'Tia Lead' }, org: 'Kendra', ses: [row], day: '2026-12-15', insightsLink: 'https://k/#/insights' });
   assert.match(sum.subject, /0 of 1 SEs up to date/);
-  assert.match(sum.text, /Sam SE: 1 thing to update · score 62 \(\+2\)/);
+  assert.match(sum.text, /Sam SE: 1 thing to update · on schedule 1\/2/);
+  assert.doesNotMatch(sum.text, /score/i);
   const week = summaryMail({ to: { name: 'Tia Lead' }, org: 'Kendra', ses: [row], weekly: true, day: '2026-12-18', weekFrom: '2026-12-14' });
   assert.match(week.text, /3\/5 days up to date/);
 });

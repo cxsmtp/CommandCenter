@@ -104,13 +104,14 @@ ${portfolioLink ? `<p style="margin:0 0 12px">${button(portfolioLink, 'Open your
 }
 
 /**
- * The supervisor's summary. `ses` is [{ name, ok, items, score, scoreBefore, streak, badges, running, late, povs:
+ * The supervisor's summary. `ses` is [{ name, ok, items, schedule: { ok, n }, streak, badges, running, late, povs:
  * [{ customer, link, items }] }]; `weekly` adds { days, okDays } for each SE and says the week.
  */
 export function summaryMail({ to, org, ses, weekly = false, day, insightsLink = '', weekFrom = '' }) {
   const okCount = ses.filter((s) => (weekly ? s.okDays === s.days && s.days : s.ok)).length;
   const subject = weekly ? `Your team’s week: ${okCount} of ${ses.length} SEs kept every POV up to date` : `Your team today: ${okCount} of ${ses.length} SEs up to date`;
-  const delta = (s) => (s.score === null || s.scoreBefore === null || s.scoreBefore === undefined ? '' : s.score - s.scoreBefore ? ` (${s.score - s.scoreBefore > 0 ? '+' : ''}${s.score - s.scoreBefore})` : '');
+  // Running POVs on schedule, as a count: never a score.
+  const sched = (s) => (s.schedule?.n ? `${s.schedule.ok}/${s.schedule.n}` : '—');
   const status = (s) => (weekly ? `${s.okDays}/${s.days} days up to date` : s.ok ? 'Up to date' : `${plural(s.items, 'thing')} to update`);
   const sorted = [...ses].sort((a, b) => (weekly ? a.okDays / (a.days || 1) - b.okDays / (b.days || 1) : b.items - a.items) || a.name.localeCompare(b.name));
   const text = [
@@ -118,10 +119,10 @@ export function summaryMail({ to, org, ses, weekly = false, day, insightsLink = 
     '',
     weekly ? `Your team's week (${weekFrom} to ${day}):` : `Your team at the end of ${day}:`,
     '',
-    ...sorted.map((s) => `• ${s.name}: ${status(s)} · score ${s.score ?? '—'}${delta(s)} · streak ${plural(s.streak, 'day')} · ${s.running} running${s.late ? `, ${s.late} late` : ''}${s.badges.length ? ` · ${s.badges.map((b) => b.icon).join('')}` : ''}${weekly && s.earned?.length ? ` · earned ${s.earned.map(badgeText).join(', ')}` : ''}`),
+    ...sorted.map((s) => `• ${s.name}: ${status(s)} · on schedule ${sched(s)} · streak ${plural(s.streak, 'day')} · ${s.running} running${s.late ? `, ${s.late} late` : ''}${s.badges.length ? ` · ${s.badges.map((b) => b.icon).join('')}` : ''}${weekly && s.earned?.length ? ` · earned ${s.earned.map(badgeText).join(', ')}` : ''}`),
     '',
     ...(weekly ? [] : sorted.filter((s) => s.povs.some((p) => p.items.length)).flatMap((s) => [`${s.name}:`, ...s.povs.filter((p) => p.items.length).map((p) => `  ${p.customer}: ${p.items.map((i) => i.action).join('; ')}\n    ${p.link}`), ''])),
-    insightsLink ? `Every SE's score, what makes it up, and every POV: ${insightsLink}` : '',
+    insightsLink ? `Every SE's figures and every POV: ${insightsLink}` : '',
     '',
     `— ${org}`,
   ].join('\n');
@@ -130,12 +131,12 @@ export function summaryMail({ to, org, ses, weekly = false, day, insightsLink = 
     weekly ? 'Your team’s week' : 'Your team today',
     `<p style="margin:0 0 14px">Hi ${esc(first(to.name))}, ${weekly ? `your team’s week, ${esc(weekFrom)} to ${esc(day)}` : `your team at the end of ${esc(day)}`}: <b>${okCount} of ${ses.length}</b> SEs ${weekly ? 'kept every POV up to date all week' : 'have every POV up to date'}.</p>
 <table role="presentation" width="100%" style="border-collapse:collapse;font-size:14px">
-<tr style="color:#6b7280;font-size:12px;text-transform:uppercase;letter-spacing:.04em"><td style="${cell}">SE</td><td style="${cell}">${weekly ? 'Week' : 'Today'}</td><td style="${cell};text-align:right">Score</td><td style="${cell};text-align:right">Streak</td><td style="${cell};text-align:right">POVs</td></tr>
+<tr style="color:#6b7280;font-size:12px;text-transform:uppercase;letter-spacing:.04em"><td style="${cell}">SE</td><td style="${cell}">${weekly ? 'Week' : 'Today'}</td><td style="${cell};text-align:right">On schedule</td><td style="${cell};text-align:right">Streak</td><td style="${cell};text-align:right">POVs</td></tr>
 ${sorted
   .map(
     (s) => `<tr><td style="${cell}"><b>${esc(s.name)}</b>${s.badges.length ? ` <span title="${esc(s.badges.map((b) => b.label).join(', '))}">${s.badges.map((b) => b.icon).join('')}</span>` : ''}${weekly && s.earned?.length ? `<div style="font-size:12px;color:#92400e">earned ${esc(s.earned.map(badgeText).join(', '))}</div>` : ''}</td>
 <td style="${cell};color:${(weekly ? s.okDays === s.days : s.ok) ? '#047857' : '#b91c1c'}">${esc(status(s))}</td>
-<td style="${cell};text-align:right">${s.score ?? '—'}<span style="color:#6b7280;font-size:12px">${esc(delta(s))}</span></td>
+<td style="${cell};text-align:right">${esc(sched(s))}</td>
 <td style="${cell};text-align:right">${s.streak} d</td>
 <td style="${cell};text-align:right">${s.running}${s.late ? ` <span style="color:#b91c1c">· ${s.late} late</span>` : ''}</td></tr>`,
   )

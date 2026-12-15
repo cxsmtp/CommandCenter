@@ -39,6 +39,8 @@ const defaultView = () => state.session.user.prefs?.view || (state.session.user.
 
 export async function renderDashboard(main, { crumbs, open = '' }) {
   adoptKept();
+  // A focus kept from an earlier version ("likely to win" became "proven") reads as none.
+  if (ui.focus && !FOCUS[ui.focus]) ui.focus = '';
   ui.open = open;
   crumbs('<h2 style="font-size:16px">Portfolio</h2>');
   const owner = ui.owner && state.users.some((u) => u.id === ui.owner) ? ui.owner : '';
@@ -99,7 +101,7 @@ export async function renderDashboard(main, { crumbs, open = '' }) {
 const FOCUS = {
   needs: { label: 'need you', tone: 'bad', test: (r) => !r.muted && (r.alerts.some((a) => a.level === 'bad') || (r.gaps ?? []).some((g) => g.level === 'bad')) },
   ending: { label: 'end within 7 days', tone: 'warn', test: (r) => r.stage === 'pov' && r.daysLeft !== null && r.daysLeft <= 7 },
-  likely: { label: 'likely to win', tone: 'ok', test: (r) => (r.prediction?.score ?? 0) >= 70 && !['won', 'lost', 'cancelled'].includes(r.stage) },
+  proven: { label: 'proven', tone: 'ok', test: (r) => r.status?.key === 'proven' },
 };
 // The Portfolio's three tabs: what is running (the default), what is planned or on hold, and what is over (last).
 const PTABS = [
@@ -139,13 +141,13 @@ function why(r) {
   if (r.muted) return ['', 'Muted'];
   if (bad) return ['bad', bad.what];
   if (gapBad) return ['bad', gapBad.text];
-  // The outlook counts too: a running POV Kendra scores unlikely needs someone; one at risk is watched.
-  const score = r.prediction?.score;
-  if (r.stage === 'pov' && score !== null && score !== undefined && score < 40) return ['bad', `Unlikely to succeed (outlook ${score})`];
+  // The status counts too: a must-have not met or a blocked POV needs someone; one behind is watched.
+  const st = r.status;
+  if (['must-failed', 'blocked'].includes(st?.key)) return ['bad', `${st.label}: ${st.reasons[0] ?? ''}`];
   // Before the POV, a missing detail is not news: the next step is.
   const warn = r.alerts.find((a) => a.level === 'warn') ?? (['pov', 'completed'].includes(r.stage) ? (r.gaps ?? []).find((g) => g.level === 'warn') : null);
   if (warn) return ['warn', warn.what ?? warn.text];
-  if (r.stage === 'pov' && score !== null && score !== undefined && score < 70) return ['warn', `At risk (outlook ${score})`];
+  if (['behind', 'awaiting'].includes(st?.key)) return ['warn', `${st.label}: ${st.reasons[0] ?? ''}`];
   if (r.stage === 'won') return ['', r.povResult === 'successful' ? 'Won · POV successful' : 'Won'];
   if (r.stage === 'lost') return ['', 'Lost'];
   if (r.stage === 'cancelled') return ['', `POV cancelled${r.outcome?.reason ? `: ${r.outcome.reason}` : ''}`];
@@ -160,7 +162,7 @@ const shortDay = (d) => { const t = new Date(`${String(d).slice(0, 10)}T12:00:00
 function datesLine(r) {
   const lic = r.live?.summary?.license;
   const bits = [];
-  if (lic?.end) bits.push(`<span title="Tenant licence ${lic.start ? `${day(lic.start)} – ` : 'until '}${day(lic.end)}" class="${r.endDate && lic.end < String(r.endDate).slice(0, 10) ? 'warn-t' : ''}">tenant to ${shortDay(lic.end)}</span>`);
+  if (lic?.end) bits.push(`<span title="Tenant licence ${lic.start ? `${day(lic.start)} – ` : 'until '}${day(lic.end)}" class="${r.endDate && lic.end < String(r.endDate).slice(0, 10) ? 'bad-t' : ''}">tenant to ${shortDay(lic.end)}</span>`);
   if (r.closeDate) bits.push(`<span title="${r.closeFrom === 'report' ? 'Salesforce close date, from the report' : 'Salesforce close date, as typed'}" class="${r.stage === 'pov' && r.endDate && r.closeDate < r.endDate ? 'warn-t' : ''}">closes ${shortDay(r.closeDate)}</span>`);
   return bits.length ? bits.join('') : '';
 }
@@ -171,11 +173,9 @@ function rowsHtml(rows) {
     const d = r.daysLeft;
     return `<span class="${d < 0 ? 'bad-t' : d <= 7 ? 'warn-t' : 'muted'}">${d < 0 ? `${-d} d over` : d === 0 ? 'ends today' : `${d} d left`}</span>`;
   };
-  return `<div class="povs pv2"><div class="pv-head" aria-hidden="true"><span></span><span>Customer</span><span>Stage</span><span>Criteria</span><span>Dates</span><span>What is going on</span><span class="r">Outlook</span></div>${rows
+  return `<div class="povs pv2"><div class="pv-head" aria-hidden="true"><span></span><span>Customer</span><span>Stage</span><span>Criteria</span><span>Dates</span><span>What is going on</span><span class="r">Status</span></div>${rows
     .map((r) => {
       const [tone, text] = why(r);
-      const score = r.prediction?.score;
-      const scoreTone = score === null || score === undefined ? '' : score >= 70 ? 'ok' : score >= 40 ? 'warn' : 'bad';
       const p = r.progress;
       const pct = p.total ? Math.round((100 * p.met) / p.total) : 0;
       return `<a class="pov${ui.open === r.id ? ' selected' : ''}${late(r) ? ' late' : ''}" href="${wide() ? `#/dashboard?open=${esc(r.id)}` : `#/opp/${esc(r.id)}`}">
@@ -185,7 +185,7 @@ function rowsHtml(rows) {
         <span class="crit">${p.total ? `<span class="meter" title="${p.met} of ${p.total} criteria met"><i style="width:${pct}%"></i></span><span class="n">${p.met}/${p.total}</span>` : '<span class="muted">—</span>'}</span>
         <span class="dts">${datesLine(r) || '<span class="muted">—</span>'}</span>
         <span class="why ${tone}">${esc(text)}</span>
-        ${score === null || score === undefined ? '<span></span>' : `<span class="score ${scoreTone}" title="Outlook: ${esc(r.prediction?.label ?? '')}">${score}</span>`}
+        ${statusPill(r)}
       </a>`;
     })
     .join('')}</div>`;
@@ -227,7 +227,8 @@ const dateBlock = (start, end, { endClass = '', note = '' } = {}) => {
   const total = start && end ? span(start, end) + 1 : null;
   return `<div class="pdates"><span><i>Start</i>${start ? tableDay(start) : '—'}</span><span class="${endClass}"><i>End</i>${end ? tableDay(end) : '—'}</span><span class="pd-total small muted">${total !== null ? `${total} days` : ''}${note ? `${total !== null ? ' · ' : ''}${note}` : ''}</span></div>`;
 };
-const datesCell = (r) => dateBlock(r.startDate, r.endDate, { endClass: late(r) ? 'bad-t' : '' });
+// The end in red when the POV is late, or its status says it is behind, blocked or a must-have failed.
+const datesCell = (r) => dateBlock(r.startDate, r.endDate, { endClass: late(r) || ['behind', 'blocked', 'must-failed'].includes(r.status?.key) ? 'bad-t' : '' });
 const daysCell = (r) => {
   const live = ['pov', 'technical', 'discovery', 'first_call', 'on_hold'].includes(r.stage);
   const d = r.daysLeft;
@@ -257,8 +258,8 @@ const licenceCell = (r) => {
   const povEnd = r.endDate ? String(r.endDate).slice(0, 10) : '';
   const expired = left !== null && left < 0 && povEnd && povEnd >= today();
   const early = left !== null && left >= 0 && povEnd && end < povEnd;
-  const note = left === null ? '' : expired ? '<b class="bad-t">expired</b>' : left < 0 ? 'ended' : `<span class="${left <= 14 || early ? 'warn-t' : ''}">${left} left${early ? ' · before POV end' : ''}</span>`;
-  return dateBlock(lic.start ? String(lic.start).slice(0, 10) : '', end, { endClass: expired ? 'bad-t' : early ? 'warn-t' : '', note });
+  // Only the dates and their length: the end in red when the licence ended while the POV runs or ends before it.
+  return dateBlock(lic.start ? String(lic.start).slice(0, 10) : '', end, { endClass: expired || early ? 'bad-t' : '' });
 };
 
 /** FTR: F, T, R for Fusion, Triage, Remediation criteria completed; a red ✕ when they were criteria and none was; NA when none was a criterion. */
@@ -314,7 +315,7 @@ const COLS = [
   { key: 'timeline', label: 'POV dates', on: true, filter: 'text', v: (r) => `${r.startDate || ''} ${r.endDate || ''}`.trim(), sortV: (r) => r.endDate || null, html: datesCell },
   { key: 'povdays', label: 'Days', tip: 'Days left (or over) of the POV; planned POVs show the days to their start', on: true, num: true, filter: 'num', v: (r) => (['pov', 'technical', 'discovery', 'first_call', 'on_hold'].includes(r.stage) ? r.daysLeft : null), html: daysCell },
   { key: 'progress', label: 'Criteria', on: true, num: true, filter: 'num', v: (r) => (r.progress.total ? Math.round((100 * r.progress.met) / r.progress.total) : null), html: progressCell },
-  { key: 'licence', label: 'Tenant licence', on: true, filter: 'text', v: (r) => r.live?.summary?.license?.end ?? (r.tenant ? '' : 'none'), html: licenceCell },
+  { key: 'licence', label: 'Tenant dates', on: true, filter: 'text', v: (r) => r.live?.summary?.license?.end ?? (r.tenant ? '' : 'none'), html: licenceCell },
   { key: 'customer', label: 'Customer', on: false, filter: 'text', v: (r) => r.customer, html: (r) => `<b>${esc(r.customer)}</b>${r.name && r.name !== r.customer ? `<div class="small muted">${esc(r.name)}</div>` : ''}` },
   { key: 'se', label: 'SE', on: false, filter: 'select', v: (r) => r.owner.name },
   { key: 'manager', label: 'Manager', on: false, filter: 'select', v: (r) => r.managers?.[0]?.name ?? '' },
@@ -342,7 +343,7 @@ const COLS = [
   { key: 'apma', label: 'APMA', tip: 'APMA report: Yes when one is attached to the POV (Customer tab)', on: true, filter: 'select', v: (r) => (r.apma ? 'Yes' : 'No'), html: (r) => (r.apma ? `<span class="badge ok" title="${esc(`APMA report${r.apma.name ? `: ${r.apma.name}` : ''}${r.apma.at ? `, added ${new Date(r.apma.at).toLocaleDateString()}` : ''}`)}">Yes</span>` : '<span class="muted">No</span>') },
   { key: 'devAssist', label: 'Dev Assist', tip: 'Developer Assist on the POV tenant: developers in the last 30 days / seats, and their fixes', on: true, num: true, filter: 'num', v: (r) => (r.devAssist ? r.devAssist.users30d ?? 0 : null), html: devAssistCell },
   { key: 'ftrCredits', label: 'Projection', tip: 'Credit projection read from the FTR command center (its report for the POV’s Salesforce opportunity)', on: true, num: true, filter: 'num', v: (r) => r.projection?.total ?? null, html: projectionCell },
-  { key: 'outlook', label: 'Outlook', on: true, num: true, filter: 'num', v: (r) => n0(r.prediction?.score), html: (r) => { const sc = r.prediction?.score; return sc == null ? '—' : `<span class="score ${sc >= 70 ? 'ok' : sc >= 40 ? 'warn' : 'bad'}" title="${esc(r.prediction?.label ?? '')}">${sc}</span>`; } },
+  { key: 'outlook', label: 'Status', on: true, filter: 'text', v: (r) => r.status?.label ?? '', sortV: (r) => STATUS_ORDER.indexOf(r.status?.key ?? ''), html: (r) => statusPill(r) },
   { key: 'health', label: 'Health', on: false, filter: 'select', v: (r) => healthOf(r), html: (r) => { const h = healthOf(r); return `<span class="badge ${h === 'Needs you' ? 'bad' : h === 'Watch' ? 'warn' : h === 'On track' ? 'ok' : ''}">${h}</span>`; } },
   { key: 'status', label: 'Needs', on: true, filter: 'text', v: (r) => `${healthOf(r)} ${why(r)[1]}`, sortV: (r) => ({ 'Needs you': 0, Watch: 1, 'On track': 2, 'Before the POV': 3, Closed: 4 })[healthOf(r)] ?? 5, html: (r) => { const h = healthOf(r); const [t, x] = why(r); return `<span class="badge ${h === 'Needs you' ? 'bad' : h === 'Watch' ? 'warn' : h === 'On track' ? 'ok' : ''}">${h}</span><div class="small ${t ? `${t}-t` : 'muted'} pt-why">${esc(x)}</div>`; } },
   { key: 'next', label: 'Next task', on: false, filter: 'text', v: (r) => (r.nextTask ? `${r.nextTask.title}${r.nextTask.due ? ` (${r.nextTask.due})` : ''}` : '') },
@@ -679,15 +680,18 @@ async function openResults() {
   );
 }
 
-const GROUPS = { stage: 'Stage', quarter: 'Closing quarter', owner: 'SE', team: 'Team (manager)', region: 'Region', health: 'Health', outlook: 'Outlook', endMonth: 'End month', apma: 'APMA report', task: 'SFDC task link', none: 'No grouping' };
+const GROUPS = { stage: 'Stage', quarter: 'Closing quarter', owner: 'SE', team: 'Team (manager)', region: 'Region', health: 'Health', outlook: 'Status', endMonth: 'End month', apma: 'APMA report', task: 'SFDC task link', none: 'No grouping' };
 const groupOf = () => (GROUPS[ui.groupBy] ? ui.groupBy : 'stage');
 const STAGE_ORDER = ['pov', 'first_call', 'discovery', 'technical', 'on_hold', 'completed', 'won', 'lost', 'cancelled'];
+// A POV's status from facts (no score): its word, and on hover the reasons and the facts it rests on.
+const STATUS_ORDER = ['must-failed', 'blocked', 'behind', 'awaiting', 'in-progress', 'proven', 'on-hold', 'not-started', 'successful', 'unsuccessful', 'won', 'lost', 'cancelled'];
+const statusPill = (r) => (r.status ? `<span class="spill ${esc(r.status.tone)}" title="${esc([...r.status.reasons, ...r.status.facts].join('\n'))}">${esc(r.status.label)}</span>` : '<span></span>');
 const groupKey = (by, r) =>
   by === 'owner' ? r.owner.name
   : by === 'team' ? r.managers[0]?.name ?? r.owner.name
   : by === 'region' ? r.region || r.tenant?.regionLabel || 'No region'
   : by === 'stage' ? state.meta.stages[r.stage] ?? r.stage
-  : by === 'outlook' ? r.prediction?.label ?? 'No outlook'
+  : by === 'outlook' ? r.status?.label ?? 'No status'
   : by === 'health' ? healthOf(r)
   : by === 'endMonth' ? (r.endDate ? new Date(`${String(r.endDate).slice(0, 7)}-15T12:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }) : 'No end date')
   : by === 'quarter' ? (quarterLabel(r.closeQuarter) || 'No closing quarter')

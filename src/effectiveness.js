@@ -2,16 +2,12 @@
  * SE effectiveness and the daily check that every POV is kept up to date.
  *
  *   compliance(opp, row)   what an SE has to put right on one POV today, each with the action and where to do it
- *   effectiveness(list)    an SE's score (0–100) from five parts, each explained POV by POV:
- *                            progress  30  where each POV stands against its end date (criteria pace, the result)
- *                            meetings  20  a meeting held in the last 14 days and the next one planned
- *                            notes     20  how recently the SE wrote down where each POV is
- *                            closure   20  POVs finished by their end date, none running past it
- *                            hygiene   10  the POV records complete (task link, closing quarter, tenant, …)
- *                          A part with nothing to judge is left out and the others weigh more; never a black box.
+ *   effectiveness(list)    an SE's work as ratios ("k of n POVs"), each with the POVs behind it: on schedule, met
+ *                          in the last 14 days, next meeting planned, note in the last 7 days, closed by the end
+ *                          date, records up to date. No total and no weights.
  *   streak(state, ok, day) days in a row with every POV up to date, and the badges reached on the way
  */
-import { progressOf, STAGES } from './opportunities.js';
+import { STAGES } from './opportunities.js';
 
 const DAY = 86_400_000;
 const dayOf = (t) => new Date(t).toISOString().slice(0, 10);
@@ -95,77 +91,62 @@ function closedAt(opp) {
   return h.length ? h[0].at : null;
 }
 
+/**
+ * An SE's work as plain ratios, each "k of n POVs" with the POVs behind it — no total, no weights, no bands: a
+ * person is never ranked on a number nobody can check. Each leaves out what the SE does not control (a tenant that
+ * cannot be read, a licence that ended, the customer's verdict).
+ */
 const PARTS = [
-  { key: 'progress', label: 'POV progress', weight: 30, how: 'Where each running or completed POV stands against its end date: completed or on pace scores high, behind or late low; a POV marked successful scores 100, unsuccessful 30.' },
-  { key: 'meetings', label: 'Meetings', weight: 20, how: 'For each running POV: a meeting held in the last 14 days (half) and the next one planned (half). Meetings that went by without notes take points off.' },
-  { key: 'notes', label: 'Notes', weight: 20, how: 'For each running POV, how recently the SE wrote where it is (a note, or a meeting’s notes): within 3 days 100, 7 days 75, 14 days 40, longer 0.' },
-  { key: 'closure', label: 'Time to closure', weight: 20, how: 'Running POVs within their end date score 100, losing 10 a day past it; POVs closed in the last 6 months score 100 if done by their end date, 50 if late.' },
-  { key: 'hygiene', label: 'Records up to date', weight: 10, how: 'Each open POV loses 20 for each thing out of date today (task link, closing quarter, tenant, notes, next meeting, …).' },
+  { key: 'schedule', label: 'On schedule', how: 'Running POVs not behind: not past their end date, and no criterion past its planned date unmet. POVs blocked by the tenant or its licence are left out.' },
+  { key: 'held', label: 'Met in the last 14 days', how: 'Running POVs with a customer meeting held (marked held, or with its notes) in the last 14 days.' },
+  { key: 'next', label: 'Next meeting planned', how: 'Running POVs with a customer meeting planned from today on.' },
+  { key: 'notes', label: 'Note in the last 7 days', how: 'Running POVs with a note, or a meeting’s notes, written in the last 7 days.' },
+  { key: 'closure', label: 'Closed by the end date', how: 'POVs completed, won or lost in the last 6 months, closed no more than 2 days after the end date in force then. Moves of an end date are in the audit log.' },
+  { key: 'records', label: 'Records up to date today', how: 'Open POVs with nothing for the SE to update today: task link, closing quarter, dates, criteria, notes, next meeting, the manager’s notes, the result.' },
 ];
-export const EFFECTIVENESS_PARTS = PARTS.map(({ key, label, weight, how }) => ({ key, label, weight, how }));
-
-const PACE = { done: [100, 'every criterion completed'], 'on-track': [90, 'on pace'], 'at-risk': [55, 'a little behind'], 'no-pace': [40, 'no pace yet'], late: [15, 'behind its end date'] };
+export const EFFECTIVENESS_PARTS = PARTS.map(({ key, label, how }) => ({ key, label, how }));
+const NOT_THE_SE = new Set(['tenant-read', 'licence']);
+const TENANT_ITEMS = new Set(['tenant']);
 
 /**
- * One SE's effectiveness from their POVs: [{ opp, row }] (rows as the Portfolio has them).
- * Returns { score, parts: [{ key, label, weight, score, lines: [{ id, customer, points, text }] }], counted }.
+ * One SE's figures from their POVs: [{ opp, row }] (rows as the Portfolio has them, with their status).
+ * Returns { parts: [{ key, label, how, ok, n, lines: [{ id, customer, ok, text }] }], counted }.
  */
 export function effectiveness(list, { now = Date.now() } = {}) {
   const today = dayOf(now);
   const parts = Object.fromEntries(PARTS.map((p) => [p.key, []]));
-  const line = (part, opp, points, text) => parts[part].push({ id: opp.id, customer: opp.customer, points: Math.max(0, Math.min(100, Math.round(points))), text });
+  const line = (part, opp, ok, text) => parts[part].push({ id: opp.id, customer: opp.customer, ok: Boolean(ok), text });
   for (const { opp, row } of list) {
     if (opp.insightsOff) continue;
-    const pov = opp.stage === 'pov';
-    // Progress
-    if (opp.povResult === 'successful') line('progress', opp, 100, 'Marked successful');
-    else if (opp.povResult === 'unsuccessful') line('progress', opp, 30, 'Marked unsuccessful');
-    else if (['pov', 'completed'].includes(opp.stage)) {
-      const p = progressOf(opp);
-      const f = row?.forecast?.criteria;
-      if (!p.total) line('progress', opp, 0, 'No success criteria agreed');
-      else {
-        const [pts, word] = PACE[f?.state] ?? [Math.round((100 * p.met) / p.total), 'criteria completed'];
-        line('progress', opp, pts, `${p.met} of ${p.total} criteria completed, ${word}${p.must ? ` · ${p.mustMet}/${p.must} must-haves` : ''}`);
-      }
-    }
-    if (pov) {
+    if (opp.stage === 'pov') {
+      const st = row?.status;
+      const notMine = (st?.blockers ?? []).some((b) => NOT_THE_SE.has(b.key));
+      if (!notMine) line('schedule', opp, st?.key !== 'behind', st?.key === 'behind' ? st.reasons[0] : st?.label ?? '');
       const sessions = opp.sessions ?? [];
-      // Meetings
-      const recent = sessions.filter((s) => held(s, today) && daysBetween(s.date, today) <= 14);
-      const ahead = sessions.filter((s) => s.date >= today && s.status !== 'done').sort((a, b) => a.date.localeCompare(b.date));
-      const unwritten = sessions.filter((s) => s.date < today && s.status !== 'done' && !s.notes && !s.did && daysBetween(s.date, today) <= 30);
-      line('meetings', opp, (recent.length ? 50 : 0) + (ahead.length ? 50 : 0) - unwritten.length * 15, [recent.length ? `${recent.length} held in 14 days` : 'none held in 14 days', ahead.length ? `next on ${ahead[0].date}` : 'none planned', unwritten.length ? `${unwritten.length} without notes` : ''].filter(Boolean).join(' · '));
-      // Notes
+      const recent = sessions.filter((s) => held(s, today) && daysBetween(s.date, today) <= 14).map((s) => s.date).sort().pop();
+      line('held', opp, recent, recent ? `Held on ${recent}` : 'None held in 14 days');
+      const ahead = sessions.filter((s) => s.date >= today && s.status !== 'done').map((s) => s.date).sort()[0];
+      line('next', opp, ahead, ahead ? `Next on ${ahead}` : 'None planned');
       const last = lastWritten(opp);
       const since = last ? daysBetween(last, today) : null;
-      line('notes', opp, since === null ? 0 : since <= 3 ? 100 : since <= 7 ? 75 : since <= 14 ? 40 : 0, since === null ? 'Nothing written yet' : since === 0 ? 'Written today' : `Last written ${since} day${since === 1 ? '' : 's'} ago`);
-      // Closure
-      if (opp.endDate) {
-        const over = daysBetween(opp.endDate, today);
-        line('closure', opp, over > 0 ? 100 - 10 * over : 100, over > 0 ? `${over} days past its end date` : `${-over} days to its end date`);
-      }
+      line('notes', opp, since !== null && since <= 7, since === null ? 'Nothing written yet' : since === 0 ? 'Written today' : `Last written ${since} day${since === 1 ? '' : 's'} ago`);
     }
     if (['completed', 'won', 'lost'].includes(opp.stage) && opp.endDate) {
       const at = closedAt(opp);
       if (at && now - Date.parse(at) <= 182 * DAY) {
         const late = daysBetween(opp.endDate, at);
-        line('closure', opp, late > 2 ? 50 : 100, late > 2 ? `Closed ${late} days after its end date` : 'Closed by its end date');
+        line('closure', opp, late <= 2, late > 2 ? `Closed ${late} days after its end date (${opp.endDate})` : 'Closed by its end date');
       }
     }
-    // Hygiene
     if (OPEN.includes(opp.stage)) {
-      const items = compliance(opp, row, { now });
-      line('hygiene', opp, 100 - 20 * items.length, items.length ? items.map((i) => i.text).slice(0, 3).join(' · ') + (items.length > 3 ? ` (+${items.length - 3})` : '') : 'Everything up to date');
+      const items = compliance(opp, row, { now }).filter((i) => !TENANT_ITEMS.has(i.key));
+      line('records', opp, !items.length, items.length ? items.map((i) => i.text).slice(0, 3).join(' · ') + (items.length > 3 ? ` (+${items.length - 3})` : '') : 'Everything up to date');
     }
   }
-  const out = PARTS.map((p) => {
-    const lines = parts[p.key];
-    return { key: p.key, label: p.label, weight: p.weight, how: p.how, score: lines.length ? Math.round(lines.reduce((t, l) => t + l.points, 0) / lines.length) : null, lines };
-  });
-  const judged = out.filter((p) => p.score !== null);
-  const weight = judged.reduce((t, p) => t + p.weight, 0);
-  return { score: weight ? Math.round(judged.reduce((t, p) => t + p.score * p.weight, 0) / weight) : null, parts: out, counted: list.filter(({ opp }) => !opp.insightsOff).length };
+  return {
+    parts: PARTS.map((p) => ({ key: p.key, label: p.label, how: p.how, ok: parts[p.key].filter((l) => l.ok).length, n: parts[p.key].length, lines: parts[p.key] })),
+    counted: list.filter(({ opp }) => !opp.insightsOff).length,
+  };
 }
 
 /**

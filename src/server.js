@@ -49,7 +49,8 @@ import { canPreview, previewDeck, fingerprint, prunePreviews, previewProblem } f
 import { lockDataDir, preflight, AdminAlerts, ErrorLog, verifyManifest } from './stability.js';
 import { readApma, cleanApma, forAnotherCustomer } from './apma.js';
 import { TOOLCHAIN, POV_ROLES, PLAN_DEFAULTS, DEVSECOPS } from './toolchain.js';
-import { predict, gaps, rollups, dayReading, insightsMore, SCORE_RULES } from './insights.js';
+import { gaps, rollups, dayReading, insightsMore } from './insights.js';
+import { povStatus, STATUSES } from './pov-status.js';
 import { readable as auditReadable, merged as auditMerged } from './audit-view.js';
 import { reportCard, targetOf, cleanTarget, quarterSpan } from './report-card.js';
 import { compliance as complianceOf, effectiveness as effectivenessOf, streak as streakStep, streakDays, badgesHeld, BADGES, EFFECTIVENESS_PARTS } from './effectiveness.js';
@@ -65,10 +66,11 @@ import { spawn } from 'node:child_process';
 import { criteriaForecast, creditsForecast, activityForecast, portfolioForecast } from './forecast.js';
 import { resultsPage } from './results.js';
 import { platformView, AI_POWERED, stateOf } from './platform.js';
-import { randomBytes, randomUUID, createHash } from 'node:crypto';
+import { randomBytes, randomUUID, createHash, timingSafeEqual } from 'node:crypto';
 import { CxClient } from './cxone/client.js';
 import { deriveConnection, publicConnection, scrubText } from './cxone/endpoints.js';
 import { tenantColours } from '../public/tenant-colour.js';
+import { linkGet, peerCertificate, isCertError } from './link-fetch.js';
 
 // Whole calendar days from today (UTC) to a date: 27 Nov → 18 Dec is 21, whatever the hour.
 const daysTo = (date, now = Date.now()) => Math.round((Date.parse(`${String(date).slice(0, 10)}T00:00:00Z`) - Date.parse(`${new Date(now).toISOString().slice(0, 10)}T00:00:00Z`)) / 86_400_000);
@@ -152,7 +154,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   // Linked apps: the FTR Credits Command Center, one sign-in for both (src/link.js).
   const linkSettings = () => {
     const l = db.read('settings', {}).link ?? {};
-    return { ftrUrl: l.ftrUrl ?? '', key: l.key ? db.open(l.key) : '', at: l.at ?? null, by: l.by ?? '', teams: l.teams !== false, domains: Array.isArray(l.domains) ? l.domains : ['checkmarx.com'], lastSync: l.lastSync ?? null };
+    return { ftrUrl: l.ftrUrl ?? '', key: l.key ? db.open(l.key) : '', at: l.at ?? null, by: l.by ?? '', teams: l.teams !== false, domains: Array.isArray(l.domains) ? l.domains : ['checkmarx.com'], lastSync: l.lastSync ?? null, certPin: l.certPin ?? null };
   };
   const linkReady = () => {
     const l = linkSettings();
@@ -174,8 +176,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       try {
         if (!linkReady()) throw new Error('Not linked to the FTR command center.');
         const pass = makePass({ key: l.key, from: 'kendra', to: 'ftr', purpose: 'directory' });
-        const r = await fetch(`${l.ftrUrl}/link/kendra/directory`, { headers: { 'X-Link-Pass': pass, Accept: 'application/json' }, signal: AbortSignal.timeout(20_000) });
-        const body = await r.json().catch(() => ({}));
+        const r = await linkGet(`${l.ftrUrl}/link/kendra/directory`, { headers: { 'X-Link-Pass': pass, Accept: 'application/json' }, pin: l.certPin?.fingerprint });
+        const body = r.body;
         if (!r.ok) throw new Error(body.error || `The FTR command center answered ${r.status}.`);
         const counts = users.syncDirectory(body);
         audit.record(by, 'people', `Teams from the FTR command center: ${counts.added} added, ${counts.updated} changed, ${counts.off} turned off`);
@@ -184,8 +186,11 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         audit.record(by, 'people', `Teams from the FTR command center failed: ${error.message}`);
         // "fetch failed" says nothing: name the cause (no route, name not found, certificate, refused) and the address.
         const cause = error.cause?.code || error.cause?.message || '';
-        const why = /fetch failed/i.test(error.message) ? `Could not reach ${l.ftrUrl || 'the FTR command center'}${cause ? ` (${cause})` : ''}: check the address under Linked apps, and that this server can reach it (network, firewall, its certificate).` : error.message;
-        return save({ at: new Date().toISOString(), ok: false, error: String(why).slice(0, 300) });
+        const cert = isCertError(error) && error.code !== 'CERT_PIN_MISMATCH';
+        const why = cert
+          ? `The FTR command center’s certificate is not trusted by this server (${cause || 'certificate'}). Your browser accepted it, this server does not: use “Trust its certificate” under Linked apps.`
+          : /fetch failed/i.test(error.message) ? `Could not reach ${l.ftrUrl || 'the FTR command center'}${cause ? ` (${cause})` : ''}: check the address under Linked apps, and that this server can reach it (network, firewall).` : error.message;
+        return save({ at: new Date().toISOString(), ok: false, error: String(why).slice(0, 300), ...(cert ? { cert: true } : {}) });
       } finally {
         syncing = null;
       }
@@ -204,8 +209,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       try {
         if (!linkReady()) return null;
         const pass = makePass({ key: l.key, from: 'kendra', to: 'ftr', purpose: 'projections' });
-        const r = await fetch(`${l.ftrUrl}/link/kendra/projections?ids=${ids.join(',')}`, { headers: { 'X-Link-Pass': pass, Accept: 'application/json' }, signal: AbortSignal.timeout(20_000) });
-        const body = await r.json().catch(() => ({}));
+        const r = await linkGet(`${l.ftrUrl}/link/kendra/projections?ids=${ids.join(',')}`, { headers: { 'X-Link-Pass': pass, Accept: 'application/json' }, pin: l.certPin?.fingerprint });
+        const body = r.body;
         if (!r.ok) throw new Error(body.error || `The FTR command center answered ${r.status}.`);
         const items = body.items && typeof body.items === 'object' ? body.items : {};
         const before = db.read('ftrProjections', {});
@@ -362,7 +367,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     const next = (opp.tasks ?? []).filter((t) => !t.done).sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999')).slice(0, 3);
     return {
       kind: 'POV status',
-      title: `${STAGES[opp.stage]}${p.total ? ` · ${p.met}/${p.total} criteria completed` : ''}${r.prediction?.score !== null && r.prediction?.score !== undefined ? ` · outlook ${r.prediction.label} (${r.prediction.score})` : ''}`,
+      title: `${STAGES[opp.stage]}${p.total ? ` · ${p.met}/${p.total} criteria completed` : ''}${r.status ? ` · ${r.status.label}${r.status.reasons[0] ? ` (${r.status.reasons[0]})` : ''}` : ''}`,
       lines: [
         opp.endDate ? `POV ends: ${opp.endDate}${r.daysLeft !== null ? ` (${r.daysLeft} days)` : ''}` : '',
         r.value?.hours ? `Value delivered: ${Math.round(r.value.hours)} hours saved` : '',
@@ -738,7 +743,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       sfId: sfOppIdOf(opp),
     };
     const snap = opp.tenant ? monitor.snapshot(opp.id) : null;
-    base.prediction = predict(opp, base, { now });
+    base.status = povStatus(opp, base, { now });
     base.gaps = gaps(placed(opp), base, { facts: snap ? tenantFacts(snap, monitor.proof(opp.id)) : null, people: snap ? peopleActivity(snap, now) : null, catalog, now });
     return base;
   }
@@ -1398,7 +1403,40 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     if (route === 'GET /settings/link') {
       need(user, 'settings.manage');
       const l = linkSettings();
-      return send(res, 200, { ftrUrl: l.ftrUrl, hasKey: Boolean(l.key), at: l.at, by: l.by, ready: linkReady(), here: process.env.CC_PUBLIC_URL || '', teams: l.teams, domains: l.domains, lastSync: l.lastSync });
+      return send(res, 200, { ftrUrl: l.ftrUrl, hasKey: Boolean(l.key), at: l.at, by: l.by, ready: linkReady(), here: process.env.CC_PUBLIC_URL || '', teams: l.teams, domains: l.domains, lastSync: l.lastSync, certPin: l.certPin ?? null });
+    }
+    // The FTR command center's own certificate (self-signed inside the network): seen, then trusted by its fingerprint.
+    if (route === 'GET /settings/link/cert') {
+      need(user, 'settings.manage');
+      const l = linkSettings();
+      if (!l.ftrUrl) throw fail(400, 'Give the FTR command center’s address first.');
+      try {
+        return send(res, 200, { cert: await peerCertificate(l.ftrUrl), pinned: l.certPin ?? null });
+      } catch (error) {
+        throw fail(502, `Could not reach ${l.ftrUrl}: ${scrubText(error.message)}`);
+      }
+    }
+    if (route === 'POST /settings/link/cert') {
+      need(user, 'settings.manage');
+      const b = await readBody(req);
+      const all = fullSettings();
+      if (!all.link?.ftrUrl) throw fail(400, 'Give the FTR command center’s address first.');
+      if (b.remove) {
+        delete all.link.certPin;
+        db.write('settings', all);
+        audit.record(user, 'settings', 'Stopped trusting the FTR command center’s own certificate');
+        return send(res, 200, { certPin: null });
+      }
+      // Trusted only as it is now: the one the Admin was shown.
+      const now = await peerCertificate(all.link.ftrUrl).catch((e) => {
+        throw fail(502, `Could not reach ${all.link.ftrUrl}: ${scrubText(e.message)}`);
+      });
+      if (now.fingerprint !== String(b.fingerprint ?? '')) throw fail(409, 'The FTR command center now presents another certificate than the one shown: look again before trusting it.');
+      all.link.certPin = { fingerprint: now.fingerprint, subject: now.subject, validTo: now.validTo, at: new Date().toISOString(), by: user.name };
+      db.write('settings', all);
+      audit.record(user, 'settings', `Trusted the FTR command center’s certificate (${now.subject}, SHA-256 ${now.fingerprint.slice(0, 23)}…)`);
+      syncTeams(user).catch(() => {});
+      return send(res, 200, { certPin: all.link.certPin });
     }
     if (route === 'POST /settings/link/sync') {
       need(user, 'settings.manage');
@@ -1422,7 +1460,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         key = db.seal(k);
       }
       const domains = 'domains' in b ? [...new Set(String(Array.isArray(b.domains) ? b.domains.join(',') : b.domains ?? '').split(/[\s,;]+/).map((x) => x.trim().toLowerCase().replace(/^@/, '')).filter((x) => /^[a-z0-9.-]+\.[a-z]{2,}$/.test(x)))].slice(0, 10) : prev.domains;
-      all.link = b.remove ? null : { ...prev, ftrUrl, key, at: new Date().toISOString(), by: user.name, teams: 'teams' in b ? Boolean(b.teams) : prev.teams !== false, domains };
+      all.link = b.remove ? null : { ...prev, ftrUrl, key, at: new Date().toISOString(), by: user.name, teams: 'teams' in b ? Boolean(b.teams) : prev.teams !== false, domains, certPin: ftrUrl === prev.ftrUrl ? prev.certPin : undefined };
       db.write('settings', all);
       audit.record(user, 'settings', b.remove ? 'Unlinked the FTR Credits Command Center' : `Linked the FTR Credits Command Center at ${ftrUrl}${shown ? ' (new shared key)' : b.key ? ' (key pasted)' : ''}`);
       return send(res, 200, { ftrUrl, hasKey: Boolean(key), ready: Boolean(ftrUrl && key), key: shown });
@@ -1601,7 +1639,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         launched: updater.launched,
         disk,
         signedIn: users.sessionCount,
-        checks: healthChecks({ db, backups: backupStore, monitor, audit, updater, watchdog, version: VERSION, certValidTo: certValidTo(), drill: db.read('drill', null), integrity }),
+        checks: healthChecks({ db, backups: backupStore, monitor, audit, updater, watchdog, version: VERSION, certValidTo: certValidTo(), drill: db.read('drill', null), integrity, pull: db.read('backupPull', null) }),
         log: errorLog.tail(80),
         versions: { active: u.active ?? null, previous: u.previous ?? null, lastFailure: u.lastFailure ?? null, history: u.history ?? [] },
         corrections: watchdog.corrections,
@@ -1616,7 +1654,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     }
     if (route === 'GET /system/health') {
       need(user, 'settings.manage');
-      return send(res, 200, { checks: healthChecks({ db, backups: backupStore, monitor, audit, updater, watchdog, version: VERSION, certValidTo: certValidTo(), drill: db.read('drill', null), integrity }), corrections: watchdog.corrections, repairs: db.repairs, backups: backupStore.list(), offsite: backupStore.offsite, key: { source: db.vault.source, fingerprint: db.vault.fingerprint }, launched: updater.launched });
+      return send(res, 200, { checks: healthChecks({ db, backups: backupStore, monitor, audit, updater, watchdog, version: VERSION, certValidTo: certValidTo(), drill: db.read('drill', null), integrity, pull: db.read('backupPull', null) }), corrections: watchdog.corrections, repairs: db.repairs, backups: backupStore.list(), offsite: backupStore.offsite, key: { source: db.vault.source, fingerprint: db.vault.fingerprint }, launched: updater.launched });
     }
     if (route === 'POST /system/drill') {
       need(user, 'settings.manage');
@@ -1652,6 +1690,25 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       tar.stdout.pipe(res);
       tar.on('error', () => res.end());
       return;
+    }
+    if (route === 'GET /system/backup/pull') {
+      need(user, 'settings.manage');
+      const cfg = db.read('backupPull', null);
+      return send(res, 200, { set: Boolean(cfg?.hash), at: cfg?.at ?? null, by: cfg?.by ?? '', last: cfg?.last ?? null, https: Boolean(cert), selfSigned: Boolean(cert?.selfSigned), pin: cert?.selfSigned ? ownKeyPin() : '' });
+    }
+    if (route === 'POST /system/backup/pull') {
+      need(user, 'settings.manage');
+      const b = await readBody(req);
+      if (b.remove) {
+        db.write('backupPull', null);
+        audit.record(user, 'system', 'Turned off copying the backups to another machine (its key no longer works)');
+        return send(res, 200, { set: false });
+      }
+      const token = randomBytes(32).toString('base64url');
+      const prev = db.read('backupPull', null);
+      db.write('backupPull', { hash: tokenHash(token).toString('hex'), at: new Date().toISOString(), by: user.name, last: prev?.last ?? null });
+      audit.record(user, 'system', prev?.hash ? 'Made a new key for copying the backups to another machine (the old one stops working)' : 'Turned on copying the backups to another machine');
+      return send(res, 200, { set: true, token, pin: cert?.selfSigned ? ownKeyPin() : '', origin: publicUrl() || seenOrigin || '' });
     }
     if (route === 'GET /system/integrity') {
       need(user, 'settings.manage');
@@ -1994,31 +2051,26 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const seen = users.visibleIds(user);
       const effectiveness = sesNow().filter((u) => seen.has(u.id) && (!region || regionOf(u.id) === region)).map((u) => {
         const t = seToday(u);
-        const hist = Object.keys(st.days).sort().slice(-30).map((d) => ({ day: d, ...(st.days[d]?.[u.id] ?? {}) })).filter((x) => x.score !== undefined);
-        return { id: u.id, name: u.name, team: teamOf(u.id), score: t.eff.score, parts: t.eff.parts.map(({ key, label, weight, score }) => ({ key, label, weight, score })), ok: t.ok, items: t.items, running: t.running, late: t.late, streak: streakDays(st.streaks[u.id], tday), best: st.streaks[u.id]?.best ?? 0, badges: badgesHeld(st.streaks[u.id]), trend: hist.map((h) => h.score) };
-      }).sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || a.name.localeCompare(b.name));
+        return { id: u.id, name: u.name, team: teamOf(u.id), parts: t.eff.parts.map(({ key, label, ok, n }) => ({ key, label, ok, n })), ok: t.ok, items: t.items, running: t.running, late: t.late, streak: streakDays(st.streaks[u.id], tday), best: st.streaks[u.id]?.best ?? 0, badges: badgesHeld(st.streaks[u.id]) };
+      }).sort((a, b) => a.name.localeCompare(b.name));
       // The open POVs by the closing quarter the SEs gave (as in Salesforce).
       const quarters = new Map();
       for (const r of rows.filter((x) => !['won', 'lost', 'cancelled'].includes(x.stage))) {
         const k = r.closeQuarter || '';
-        if (!quarters.has(k)) quarters.set(k, { quarter: k, povs: 0, running: 0, expected: 0, amount: 0, acv: 0, acvWeighted: 0, late: 0, likely: 0, atRisk: 0, list: [] });
+        if (!quarters.has(k)) quarters.set(k, { quarter: k, povs: 0, running: 0, amount: 0, acv: 0, acvProven: 0, late: 0, status: {}, list: [] });
         const g = quarters.get(k);
         g.povs += 1;
         if (r.stage === 'pov') g.running += 1;
-        const sc = r.prediction?.score;
-        if (sc !== null && sc !== undefined) {
-          g.expected += sc / 100;
-          if (sc >= 70) g.likely += 1;
-          else if (sc >= 40) g.atRisk += 1;
-        }
+        const st = r.status?.key ?? '';
+        g.status[st] = (g.status[st] ?? 0) + 1;
         g.amount += r.sf?.amount?.value ?? 0;
         g.acv += r.acv ?? 0;
-        g.acvWeighted += ((r.acv ?? 0) * (sc ?? 0)) / 100;
+        if (['proven', 'successful'].includes(st)) g.acvProven += r.acv ?? 0;
         if (r.stage === 'pov' && r.daysLeft !== null && r.daysLeft < 0) g.late += 1;
-        g.list.push({ id: r.id, customer: r.customer, owner: r.owner.name, score: sc ?? null, stage: r.stage, acv: r.acv ?? null });
+        g.list.push({ id: r.id, customer: r.customer, owner: r.owner.name, status: st, label: r.status?.label ?? '', tone: r.status?.tone ?? '', stage: r.stage, acv: r.acv ?? null });
       }
-      const byQuarter = [...quarters.values()].map((g) => ({ ...g, expected: Math.round(g.expected * 10) / 10, amount: Math.round(g.amount), acvWeighted: Math.round(g.acvWeighted) })).sort((a, b) => (a.quarter || '9999').localeCompare(b.quarter || '9999'));
-      return send(res, 200, { at: o.at, ...rollups(rows, { teamOf, regionOf }), more, effectiveness, effectivenessParts: EFFECTIVENESS_PARTS, badges: BADGES, byQuarter, scoreRules: SCORE_RULES, regions: settings().salesRegions?.length ? settings().salesRegions : [...new Set(o.rows.map((r) => r.region).filter(Boolean))].sort() });
+      const byQuarter = [...quarters.values()].map((g) => ({ ...g, amount: Math.round(g.amount) })).sort((a, b) => (a.quarter || '9999').localeCompare(b.quarter || '9999'));
+      return send(res, 200, { at: o.at, ...rollups(rows, { teamOf, regionOf }), more, effectiveness, effectivenessParts: EFFECTIVENESS_PARTS, badges: BADGES, byQuarter, statuses: STATUSES.map(([key, label, tone]) => ({ key, label, tone })), leftOut: o.rows.filter((r) => r.insightsOff).length, regions: settings().salesRegions?.length ? settings().salesRegions : [...new Set(o.rows.map((r) => r.region).filter(Boolean))].sort() });
     }
     // Notes from the SE's manager on a POV: an action for the SE; the SE marks it done and replies.
     if (route === 'POST /opportunities/:id/manager-notes') {
@@ -2047,7 +2099,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const opp = opps.get(parts[2]);
       if (!opp || !opps.canView(user, opp)) throw fail(404, 'No such POV.');
       const r = row(opp);
-      return send(res, 200, { id: opp.id, customer: opp.customer, owner: users.get(opp.ownerId)?.name ?? '', stage: opp.stage, prediction: r.prediction, gaps: r.gaps ?? [], compliance: complianceOf(opp, r), rules: SCORE_RULES });
+      return send(res, 200, { id: opp.id, customer: opp.customer, owner: users.get(opp.ownerId)?.name ?? '', stage: opp.stage, status: r.status, gaps: r.gaps ?? [], compliance: complianceOf(opp, r) });
     }
     // One SE's effectiveness, part by part and POV by POV, their streak and badges, and the last 90 days.
     if (route === 'GET /insights/se/:id') {
@@ -2056,8 +2108,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const t = seToday(se);
       const st = seStore();
       const tday = clockIn(dailyCfg().tz).day;
-      const days = Object.keys(st.days).sort().slice(-90).map((d) => ({ day: d, ...(st.days[d]?.[se.id] ?? {}) })).filter((x) => x.score !== undefined);
-      return send(res, 200, { id: se.id, name: se.name, score: t.eff.score, parts: t.eff.parts, ok: t.ok, povs: t.povs, streak: streakDays(st.streaks[se.id], tday), best: st.streaks[se.id]?.best ?? 0, badges: badgesHeld(st.streaks[se.id]), allBadges: BADGES, days, mailOn: teamMailOn(se) });
+      const days = Object.keys(st.days).sort().slice(-90).map((d) => ({ day: d, ...(st.days[d]?.[se.id] ?? {}) })).filter((x) => x.ok !== undefined);
+      return send(res, 200, { id: se.id, name: se.name, parts: t.eff.parts, ok: t.ok, povs: t.povs, streak: streakDays(st.streaks[se.id], tday), best: st.streaks[se.id]?.best ?? 0, badges: badgesHeld(st.streaks[se.id]), allBadges: BADGES, days, mailOn: teamMailOn(se) });
     }
     // The end-of-day emails: Kendra's settings (Admin), the supervisor's own switch for their team, a preview, and a run now.
     // The order of the Portfolio's columns, for everyone (the Admin drags a heading). Empty: the default order.
@@ -2152,7 +2204,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         if (!se || !users.visibleIds(user).has(se.id)) throw fail(404, 'No such person.');
         const t = seToday(se);
         const boss = users.get(se.managerId);
-        return send(res, 200, seMail({ se, from: boss?.name ?? '', org, povs: t.povs, streak: { days: streakDays(st.streaks[se.id], day), best: st.streaks[se.id]?.best ?? 0 }, earned: [], score: t.eff.score, portfolioLink: linkTo('dashboard') }));
+        return send(res, 200, seMail({ se, from: boss?.name ?? '', org, povs: t.povs, streak: { days: streakDays(st.streaks[se.id], day), best: st.streaks[se.id]?.best ?? 0 }, earned: [], portfolioLink: linkTo('dashboard') }));
       }
       const bossId = url.searchParams.get('id') || user.id;
       if (bossId !== user.id && !can(user, 'settings.manage')) throw fail(403, 'Only your own team.');
@@ -3050,7 +3102,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const hist = weekDays.map((d) => st.days[d]?.[t.se.id]).filter(Boolean);
       const before = Object.keys(st.days).filter((d) => d < (weekly ? weekDays[0] ?? day : day)).sort().pop();
       const earnedWeek = (st.streaks[t.se.id]?.badges ?? []).filter((b) => weekDays.includes(b.at)).map((b) => BADGES.find((x) => x.key === b.key)).filter(Boolean);
-      return { name: t.se.name, ok: t.ok, items: t.items, score: t.eff.score, scoreBefore: before ? st.days[before]?.[t.se.id]?.score ?? null : null, streak: streakDays(st.streaks[t.se.id], day), badges: badgesHeld(st.streaks[t.se.id]), running: t.running, late: t.late, povs: t.povs, days: hist.length, okDays: hist.filter((h) => h.ok).length, earned: earnedWeek };
+      return { name: t.se.name, ok: t.ok, items: t.items, schedule: t.eff.parts.find((p) => p.key === 'schedule'), streak: streakDays(st.streaks[t.se.id], day), badges: badgesHeld(st.streaks[t.se.id]), running: t.running, late: t.late, povs: t.povs, days: hist.length, okDays: hist.filter((h) => h.ok).length, earned: earnedWeek };
     });
   };
   const dailyMails = async ({ force = false, now = Date.now() } = {}) => {
@@ -3067,7 +3119,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const s = streakStep(st.streaks[t.se.id], t.ok, day);
       st.streaks[t.se.id] = s.state;
       earnedOf[t.se.id] = s.earned;
-      st.days[day][t.se.id] = { ok: t.ok, items: t.items, score: t.eff.score };
+      st.days[day][t.se.id] = { ok: t.ok, items: t.items };
       if (s.earned.length) for (const b of s.earned) trail.change({ by: '', byName: 'Kendra', role: '', type: 'badge', what: `${t.se.name} earned the ${b.label} badge (every POV up to date for ${b.days} days)` });
     }
     for (const d of Object.keys(st.days)) if (d < new Date(now - 400 * 86_400_000).toISOString().slice(0, 10)) delete st.days[d];
@@ -3083,7 +3135,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     for (const t of ses) {
       if (!teamMailOn(t.se) || !canMail(t.se)) continue;
       const boss = users.get(t.se.managerId);
-      const msg = seMail({ se: t.se, from: boss?.name ?? '', org, povs: t.povs, streak: { days: streakDays(st.streaks[t.se.id], day), best: st.streaks[t.se.id]?.best ?? 0 }, earned: earnedOf[t.se.id], score: t.eff.score, portfolioLink: linkTo('dashboard') });
+      const msg = seMail({ se: t.se, from: boss?.name ?? '', org, povs: t.povs, streak: { days: streakDays(st.streaks[t.se.id], day), best: st.streaks[t.se.id]?.best ?? 0 }, earned: earnedOf[t.se.id], portfolioLink: linkTo('dashboard') });
       try {
         await deliver({ to: t.se.email, from: boss && canMail(boss) ? boss : null, msg });
         sent += 1;
@@ -3261,6 +3313,51 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   }
   const makePassSafe = (p) => encodeURIComponent(p);
 
+  // ——— A copy of the backups on another machine (an Ubuntu server, a NAS): it pulls the newest checked backup with
+  // its own key, on its own schedule. Nothing to mount into Kendra's container and nothing to restart. The records in
+  // a backup stay encrypted and the key is never in it.
+  const tokenHash = (t) => createHash('sha256').update(String(t)).digest();
+  let pulling = false;
+  function backupPull(req, res) {
+    const cfg = db.read('backupPull', null);
+    const given = String(req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+    const ok = Boolean(cfg?.hash && given && timingSafeEqual(tokenHash(given), Buffer.from(cfg.hash, 'hex')));
+    const ip = req.socket.remoteAddress ?? '';
+    if (!ok) {
+      audit.record(null, 'system', `A backup copy was refused (wrong or no key) from ${ip}`);
+      return send(res, 401, { error: 'Not allowed: the key is missing, wrong or was replaced.' });
+    }
+    if (pulling) return send(res, 429, { error: 'A copy is already being sent. Try again in a minute.' }, { 'Retry-After': '60' });
+    const newest = backupStore.list().find((b) => b.verified !== false);
+    if (!newest) return send(res, 404, { error: 'No checked backup yet.' });
+    pulling = true;
+    res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Disposition': `attachment; filename="kendra-backup-${newest.name}.tar.gz"`, 'Cache-Control': 'no-store', 'X-Backup-Name': newest.name });
+    const tar = spawn('tar', ['-czf', '-', '-C', path.join(backupStore.root, newest.name), '.']);
+    let bytes = 0;
+    tar.stdout.on('data', (c) => (bytes += c.length));
+    tar.stdout.pipe(res);
+    const done = (fine) => {
+      if (!pulling) return;
+      pulling = false;
+      const all = db.read('backupPull', null);
+      if (all && fine) db.write('backupPull', { ...all, last: { at: new Date().toISOString(), ip, name: newest.name, bytes } });
+      audit.record(null, 'system', fine ? `The backup ${newest.name} was copied to another machine (${ip}, ${Math.round(bytes / 1048576)} MB)` : `Copying the backup ${newest.name} to ${ip} stopped before the end`);
+    };
+    tar.on('close', (code) => done(code === 0));
+    tar.on('error', () => (res.end(), done(false)));
+    res.on('close', () => !res.writableFinished && done(false));
+  }
+  /** The SHA-256 of this server's public key, for curl --pinnedpubkey when its certificate is self-signed. */
+  function ownKeyPin() {
+    try {
+      if (!cert) return '';
+      const x = new X509Certificate(cert.options.cert ?? '');
+      return `sha256//${createHash('sha256').update(x.publicKey.export({ type: 'spki', format: 'der' })).digest('base64')}`;
+    } catch {
+      return '';
+    }
+  }
+
   const handler = async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     if (draining && url.pathname.startsWith('/api/')) return send(res, 503, { error: 'Kendra is restarting. Try again in a few seconds.', restarting: true }, { 'Retry-After': '3' });
@@ -3284,6 +3381,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       if (!seenOrigin && url.pathname.startsWith('/api/') && /^[\w.-]+(:\d+)?$/.test(req.headers.host ?? '')) seenOrigin = `${req.socket.encrypted || req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http'}://${req.headers.host}`;
       if (url.pathname.startsWith('/api/')) await acting.run({ req, rid: randomUUID(), path: url.pathname.replace(/[0-9a-f-]{36}/gi, ':id') }, () => api(req, res, url));
       else if (req.method === 'GET' && url.pathname.startsWith('/link/ftr')) linkRoute(req, res, url);
+      else if (req.method === 'GET' && url.pathname === '/backup/pull') backupPull(req, res);
       else if (url.pathname.startsWith('/saml/')) await samlRoute(req, res, url);
       else if (req.method === 'GET') serveStatic(req, res, url);
       else send(res, 405, { error: 'Method not allowed.' });
@@ -3624,7 +3722,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     db,
     mailer,
     org: settings().orgName,
-    checks: () => healthChecks({ db, backups: backupStore, monitor, audit, updater, watchdog, version: VERSION, certValidTo: certValidTo(), drill: db.read('drill', null), integrity }),
+    checks: () => healthChecks({ db, backups: backupStore, monitor, audit, updater, watchdog, version: VERSION, certValidTo: certValidTo(), drill: db.read('drill', null), integrity, pull: db.read('backupPull', null) }),
     corrections: () => watchdog.corrections,
     admins: () => users.list().filter((u) => u.role === 'admin' && u.active !== false && u.email && !u.email.endsWith('@meridian.local')).map((u) => u.email),
   });

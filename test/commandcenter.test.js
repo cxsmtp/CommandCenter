@@ -202,21 +202,26 @@ test('the Portfolio’s column order: set by an Admin for everyone, back to the 
   assert.deepEqual((await call('se1', '/api/meta')).body.portfolioColumns, []);
 });
 
-test('Insights: each POV’s score line by line; SE effectiveness with its parts, streaks and the end-of-day emails', async () => {
+test('Insights: each POV’s status from its records; SE effectiveness with its parts, streaks and the end-of-day emails', async () => {
   const ins = (await call('tl', '/api/insights')).body;
-  assert.ok(ins.scoreRules.length >= 6 && ins.effectivenessParts.length === 5 && ins.badges.length === 6);
+  assert.ok(!('scoreRules' in ins), 'no score rules: statuses from the records');
+  assert.equal(ins.effectivenessParts.length, 6);
+  assert.equal(ins.badges.length, 6);
+  assert.ok(ins.statuses.some((s) => s.key === 'proven') && ins.statuses.some((s) => s.key === 'behind'));
   const sam = ins.effectiveness.find((e) => e.id === ids.se1);
   assert.ok(sam, 'the team lead sees their SE');
-  assert.equal(sam.parts.length, 5);
+  assert.equal(sam.parts.length, 6);
+  assert.ok(sam.parts.every((p) => p.ok <= p.n), 'counts of how many');
+  assert.equal(sam.score, undefined);
   assert.ok(Array.isArray(ins.byQuarter));
+  assert.ok(ins.totals.status && typeof ins.more.outcomes.decided === 'number');
   const pov = (await call('tl', `/api/insights/pov/${ids.alpha}`)).body;
-  if (pov.prediction.explain) {
-    const sum = pov.prediction.explain.lines.reduce((t, l) => t + l.effect, 50);
-    assert.equal(sum, pov.prediction.explain.raw, 'the lines add up to the score');
-  }
+  assert.ok(pov.status?.key && pov.status.label, 'the POV has a status');
+  assert.ok(Array.isArray(pov.status.reasons) && Array.isArray(pov.status.facts));
+  assert.equal(pov.prediction, undefined);
   assert.ok(Array.isArray(pov.compliance));
   const se = (await call('tl', `/api/insights/se/${ids.se1}`)).body;
-  assert.equal(se.parts.length, 5);
+  assert.equal(se.parts.length, 6);
   assert.ok(se.povs.every((p) => p.items.every((i) => i.link.includes(`/#/opp/${p.id}/`))), 'every action links to where it is done');
   assert.equal((await call('se1', `/api/insights/se/${ids.lead}`)).status, 404, 'an SE does not see their supervisor’s');
   // The previews: the SE's email carries their supervisor's name; the supervisor's summary covers their own team.
@@ -1568,34 +1573,36 @@ test('Evidence from Checkmarx One: integrations, triage, supply chain and govern
   assert.ok(Object.keys(empty.files).filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n)).length <= 2);
 });
 
-test('Insights, deeper: forecast categories, outcomes, SE workload, capabilities, what ends soon and what moved', async () => {
+test('Insights, deeper: outcomes with their n and range, SE workload as counts, capabilities, what ends soon and what changed status', async () => {
   const { insightsMore, dayReading } = await import('../src/insights.js');
   const DAY = 86_400_000;
   const now = Date.parse('2026-11-24T12:00:00Z');
-  const row = (id, stage, score, extra = {}) => ({ id, customer: id.toUpperCase(), stage, owner: { id: extra.se ?? 'se1', name: extra.se === 'se2' ? 'Bo' : 'Al' }, prediction: score === null ? null : { score, drivers: [{ effect: score >= 70 ? 10 : -10, text: score >= 70 ? 'On pace' : 'No scans for 6 days' }] }, gaps: extra.gaps ?? [], daysLeft: extra.daysLeft ?? 20, endDate: '2026-12-14', startDate: '2026-11-01', progress: { met: 1, total: 3, must: 2, mustMet: 1 }, sf: extra.amount ? { amount: { value: extra.amount } } : null, povResult: extra.result ?? '' });
+  const st = (key, label, tone = '') => ({ key, label, tone, reasons: [`why ${key}`], since: '2026-11-20T00:00:00Z' });
+  const row = (id, stage, status, extra = {}) => ({ id, customer: id.toUpperCase(), stage, owner: { id: extra.se ?? 'se1', name: extra.se === 'se2' ? 'Bo' : 'Al' }, status, gaps: [], daysLeft: extra.daysLeft ?? 20, endDate: '2026-12-14', startDate: '2026-11-01', progress: { met: 1, total: 3, must: 2, mustMet: 1 }, sf: extra.amount ? { amount: { value: extra.amount } } : null, povResult: extra.result ?? '' });
   const rows = [
-    row('a', 'pov', 82, { amount: 100000, daysLeft: 5 }),
-    row('b', 'pov', 55, { se: 'se2', amount: 50000, gaps: [{ level: 'bad' }] }),
-    row('c', 'pov', 20, { se: 'se2' }),
-    row('d', 'won', 100, { result: 'successful' }),
-    row('e', 'lost', 0, { result: 'unsuccessful' }),
+    row('a', 'pov', st('proven', 'Proven', 'ok'), { amount: 100000, daysLeft: 5 }),
+    row('b', 'pov', st('behind', 'Behind', 'warn'), { se: 'se2', amount: 50000 }),
+    row('c', 'pov', st('blocked', 'Blocked', 'bad'), { se: 'se2' }),
+    row('d', 'won', st('successful', 'Successful', 'ok'), { result: 'successful' }),
+    row('e', 'lost', st('unsuccessful', 'Not successful', 'bad'), { result: 'unsuccessful' }),
   ];
-  const opps = { a: { criteria: [{ capabilityId: 'sast', status: 'met' }, { capabilityId: 'dast', status: 'not_met' }] }, b: { criteria: [{ capabilityId: 'sast', status: 'met' }, { capabilityId: 'dast', status: 'in_progress' }] }, c: { criteria: [] }, d: { criteria: [{ capabilityId: 'sast', status: 'met' }] }, e: { criteria: [] } };
+  const opps = { a: { criteria: [{ capabilityId: 'sast', status: 'met' }, { capabilityId: 'dast', status: 'not_met' }] }, b: { criteria: [{ capabilityId: 'sast', status: 'met' }] }, c: { criteria: [] }, d: { criteria: [{ capabilityId: 'sast', status: 'met' }, { capabilityId: 'dast', status: 'not_met' }] }, e: { criteria: [{ capabilityId: 'sast', status: 'not_met' }] } };
   const catalog = { get: (id) => ({ name: { sast: 'SAST', dast: 'DAST' }[id] }) };
   const weekAgo = new Date(now - 7 * DAY).toISOString().slice(0, 10);
-  const history = { [weekAgo]: { a: { s: 60, c: 0, a: 100000 }, b: { s: 70, c: 0, a: 50000 }, c: { s: 22, c: 0, a: 0 } }, [`${weekAgo}:at`]: 1 };
+  const history = { [weekAgo]: { _v: 2, a: { st: 'in-progress' }, b: { st: 'behind' }, c: { st: 'in-progress' } }, '2026-01-01': { a: { s: 60 } } };
   const m = insightsMore(rows, { oppOf: (id) => opps[id], catalog, history, now });
-  assert.deepEqual(m.categories, { commit: { count: 1, amount: 100000 }, best: { count: 1, amount: 50000 }, pipeline: { count: 1, amount: 0 } });
-  assert.equal(m.outcomes.techWinRate, 50, 'one successful of two decided');
-  assert.equal(m.outcomes.winAfterSuccess, 100);
-  assert.deepEqual(m.workload.map((w) => [w.name, w.running]), [['Bo', 2], ['Al', 1]]);
-  assert.deepEqual(m.capabilities.map((c) => [c.name, c.povs, c.rate]), [['SAST', 3, 100], ['DAST', 2, 0]]);
+  assert.equal(m.outcomes.successful, 1);
+  assert.equal(m.outcomes.decided, 2);
+  assert.equal(m.outcomes.rate, 50);
+  assert.ok(m.outcomes.range[0] < 50 && m.outcomes.range[1] > 50, 'two results: a wide range, shown');
+  assert.deepEqual(m.workload.map((w) => [w.name, w.running, w.behind, w.blocked]), [['Bo', 2, 1, 1], ['Al', 1, 0, 0]]);
+  assert.deepEqual(m.capabilities.map((c) => [c.name, c.met, c.n]), [['SAST', 1, 2], ['DAST', 0, 1]], 'finished POVs only, met of met + not met');
   assert.deepEqual(m.ending.map((e) => e.id), ['a', 'b', 'c']);
-  assert.equal(m.trend.since, weekAgo);
-  assert.deepEqual(m.trend.before, { likely: 1, atRisk: 1, expected: 1.5, critical: 0, weighted: 95000 });
-  assert.deepEqual(m.movers.map((x) => [x.id, x.delta]), [['a', 22], ['b', -15]], 'small moves are not news');
-  assert.equal(m.movers[1].why, 'No scans for 6 days');
-  assert.deepEqual(Object.keys(dayReading(rows)).sort(), ['a', 'b', 'c'], 'won and lost are not read');
+  assert.equal(m.trend.since, weekAgo, 'old readings (scores) are not compared');
+  assert.deepEqual(m.trend.before, { proven: 0, 'in-progress': 2, behind: 1, blocked: 0, 'must-failed': 0 });
+  assert.deepEqual(m.movers.map((x) => [x.id, x.from, x.to]), [['c', 'in-progress', 'blocked'], ['a', 'in-progress', 'proven']], 'what did not change is not news');
+  assert.equal(m.movers[0].why, 'why blocked');
+  assert.deepEqual(Object.keys(dayReading(rows)).sort(), ['_v', 'a', 'b', 'c'], 'won and lost are not read');
 });
 
 test('the tenant tab shows 30 days by default, and 60, 90 or the whole history on request', async () => {
@@ -1740,4 +1747,29 @@ test('an Admin views Kendra as someone else: their view, read-only, recorded', a
   const recs = (await call('admin', '/api/audit?kind=changes')).body.records;
   assert.ok(recs.some((r) => /Started viewing Kendra as Sam SE/.test(r.headline ?? r.what)));
   assert.ok(recs.some((r) => /Stopped viewing Kendra as Sam SE/.test(r.headline ?? r.what)));
+});
+
+test('backups copied to another machine: only with its key, the newest checked backup, audited, and the health check sees it', async () => {
+  assert.equal((await call('tl', '/api/system/backup/pull', { method: 'POST', body: {} })).status, 403, 'an Admin sets it up');
+  const r = (await call('admin', '/api/system/backup/pull', { method: 'POST', body: {} })).body;
+  assert.match(r.token, /^[\w-]{40,}$/);
+  const pull = (key) => fetch(`${base}/backup/pull`, { headers: key ? { Authorization: `Bearer ${key}` } : {} });
+  assert.equal((await pull('')).status, 401);
+  assert.equal((await pull('nope')).status, 401);
+  await call('admin', '/api/system/backup', { method: 'POST', body: {} });
+  const ok = await pull(r.token);
+  assert.equal(ok.status, 200);
+  const buf = Buffer.from(await ok.arrayBuffer());
+  assert.equal(buf[0], 0x1f, 'a gzip file');
+  assert.ok(ok.headers.get('x-backup-name'));
+  await new Promise((s) => setTimeout(s, 100));
+  const st = (await call('admin', '/api/system/backup/pull')).body;
+  assert.ok(st.set && st.last?.bytes > 0);
+  const checks = (await call('admin', '/api/system/health')).body.checks;
+  assert.equal(checks.find((c) => c.key === 'offsite').level, 'ok');
+  // A new key: the old one stops working. Turned off: no key works.
+  const r2 = (await call('admin', '/api/system/backup/pull', { method: 'POST', body: {} })).body;
+  assert.equal((await pull(r.token)).status, 401);
+  await call('admin', '/api/system/backup/pull', { method: 'POST', body: { remove: true } });
+  assert.equal((await pull(r2.token)).status, 401);
 });

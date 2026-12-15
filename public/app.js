@@ -195,17 +195,32 @@ async function renderNow() {
   lastHash = location.hash;
   lastRenderAt = Date.now();
   held = false;
+  // The same page drawn again (new data): what was open and where the page was are put back before the browser
+  // paints (a MutationObserver runs before the next frame), so nothing folds, jumps or flashes.
+  let keep = null;
+  if (folds) {
+    let done = false;
+    const put = () => {
+      if (done) return;
+      done = true;
+      keep?.disconnect();
+      restoreFolds(document, folds);
+      if (y !== null && Math.abs(scrollY - y) > 1) scrollTo(0, y);
+      restoreScrolls($('#main'), inner);
+    };
+    keep = new MutationObserver(put);
+    keep.observe($('#main'), { childList: true });
+    keep.put = put;
+  }
   if (r.view === 'opp') await renderOpportunity($('#main'), r.id, r.tab, { crumbs });
   else if (r.view === 'settings') await renderSettings($('#main'), r.id, { crumbs, applyLook });
   else if (r.view === 'insights') await renderInsights($('#main'), { crumbs });
   else if (r.view === 'audit' && can('audit.view')) await renderAudit($('#main'), { crumbs });
   else await renderDashboard($('#main'), { crumbs, open: r.open });
+  keep?.put();
+  const drawerFolds = folds && document.getElementById('drawer') ? foldsOf(document.getElementById('drawer')) : null;
   await renderDrawer(r);
-  if (folds) {
-    restoreFolds(document, folds);
-    if (y !== null) scrollTo(0, y);
-    restoreScrolls($('#main'), inner);
-  }
+  if (drawerFolds) restoreFolds(document.getElementById('drawer'), drawerFolds);
   refreshNote();
 }
 let lastHash = '';
@@ -274,9 +289,10 @@ function refreshNote() {
   const s = Math.max(0, Math.round((Math.min(...next) - Date.now()) / 1000));
   // A read already due (or a POV with no tenant to read) shows no frozen 0:00.
   if (!s) return (el.textContent = `Tenants read every ${state.overview.intervalMinutes} min`);
-  el.textContent = `Next read ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} · every ${state.overview.intervalMinutes} min`;
+  // In whole minutes: a clock ticking every second in the bar reads as the page refreshing.
+  el.textContent = `Next read in ${Math.max(1, Math.ceil(s / 60))} min · every ${state.overview.intervalMinutes} min`;
 }
-setInterval(refreshNote, 1000);
+setInterval(refreshNote, 30_000);
 document.addEventListener('click', (e) => {
   if (!e.target.closest('[data-show-new]')) return;
   state.overview = null;
@@ -284,13 +300,27 @@ document.addEventListener('click', (e) => {
 });
 // A held read is drawn once the page has stood 15 minutes.
 setInterval(() => {
-  if (held && document.visibilityState === 'visible' && Date.now() - lastRenderAt >= HOLD_MS && !$('#dialog').open && !document.activeElement?.matches('input, textarea, select')) {
+  if (held && document.visibilityState === 'visible' && Date.now() - lastRenderAt >= HOLD_MS && !busy()) {
     state.overview = null;
     render();
   }
 }, 30_000);
 
 // ——— Live updates ———
+// New reads are drawn at most every 30 s, and only once the person has left the page alone for a few seconds.
+const QUIET_MS = 30_000;
+let lastTouch = 0;
+for (const ev of ['pointerdown', 'keydown', 'wheel', 'touchstart', 'scroll']) addEventListener(ev, () => (lastTouch = Date.now()), { passive: true, capture: true });
+function busy() {
+  if (Date.now() - wanted < 120_000) return $('#dialog').open || document.activeElement?.matches('input, textarea, select');
+  return Boolean(
+    Date.now() - lastTouch < 8000 ||
+      $('#dialog').open ||
+      document.querySelector('dialog[open], #noticePanel') ||
+      document.activeElement?.matches('input, textarea, select, [contenteditable]') ||
+      String(getSelection?.() ?? '').length,
+  );
+}
 let pending;
 function connectStream() {
   const es = new EventSource('/api/stream');
@@ -300,8 +330,8 @@ function connectStream() {
   let lastDraw = 0;
   const draw = () => {
     if (!dirty || document.visibilityState !== 'visible') return;
-    // Never re-draw under someone's typing or an open dialog.
-    if ($('#dialog').open || document.activeElement?.matches('input, textarea, select')) return void setTimeout(draw, 3000);
+    // Never re-draw under someone's typing, an open dialog, a menu, or while they scroll, click or select text.
+    if (busy()) return void setTimeout(draw, 3000);
     // Someone reading a POV is not redrawn under them: the read waits up to 15 minutes, or until they ask for it.
     if (reading() && Date.now() - wanted > 120_000 && Date.now() - lastRenderAt < HOLD_MS) {
       held = true;
@@ -323,13 +353,17 @@ function connectStream() {
       if ($('#noticePanel')) openNotices(true);
     } catch {}
   });
-  es.addEventListener('update', () => {
+  es.addEventListener('update', (e) => {
+    // A read starting changes nothing on the page; only what it found does.
+    try {
+      if (JSON.parse(e.data)?.refreshing) return;
+    } catch {}
     dirty = true;
     if (pending) return;
     pending = setTimeout(() => {
       pending = null;
       draw();
-    }, Math.max(800, 5000 - (Date.now() - lastDraw)));
+    }, Math.max(800, (Date.now() - wanted < 120_000 ? 2000 : QUIET_MS) - (Date.now() - lastDraw)));
   });
   es.onerror = () => {
     es.close();
@@ -499,7 +533,8 @@ document.addEventListener('cc:signed-out', () => {
   showLogin();
 });
 // Relative times stay true between reads.
-setInterval(() => document.visibilityState === 'visible' && !reading() && !$('#dialog').open && !document.activeElement?.matches('input, textarea, select') && render(), 60_000);
+// (Every 5 minutes, and only when nobody is working on the page.)
+setInterval(() => document.visibilityState === 'visible' && !reading() && !busy() && render(), 5 * 60_000);
 
 // ——— Sign-in ———
 // ——— Before signing in: "Forgot your password?", a new password from the emailed link, joining with a work address ———

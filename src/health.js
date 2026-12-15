@@ -91,7 +91,7 @@ export function integrityCheck(integrity, version) {
   return c('ok', `${version} is the container image’s own version: its files are the image’s, checked when it was built.`);
 }
 
-export function healthChecks({ db, backups, monitor, audit, updater, watchdog, version, certValidTo = null, drill = null, integrity = null }) {
+export function healthChecks({ db, backups, monitor, audit, updater, watchdog, version, certValidTo = null, drill = null, integrity = null, pull = null }) {
   const out = [];
   const add = (key, label, level, text, fix = '') => out.push({ key, label, level, text, fix });
 
@@ -113,7 +113,10 @@ export function healthChecks({ db, backups, monitor, audit, updater, watchdog, v
   else if (Date.now() - Date.parse(auto.at) > 2 * hours * 3_600_000) add('backup', 'Backups', 'bad', `The newest automatic backup is from ${auto.at}.`, 'Look at the server log for the reason.');
   else if (auto.verified === false) add('backup', 'Backups', 'bad', `The newest backup did not pass its check: ${auto.problems.slice(0, 2).join('; ')}`);
   else add('backup', 'Backups', 'ok', `${list.length} kept, the newest checked and readable (${new Date(auto.at).toUTCString().slice(5, 22)} UTC). Every ${hours} h.`);
-  if (!backups.offsite) add('offsite', 'Copy off the server', 'warn', 'Backups are only on this server’s disk.', 'Set CC_BACKUP_DIR to a mounted share or another disk: each backup is copied there too.');
+  const pulled = pull?.last?.at ? Date.now() - Date.parse(pull.last.at) : null;
+  if (!backups.offsite && pull?.hash && pulled !== null && pulled <= 36 * 3_600_000) add('offsite', 'Copy off the server', 'ok', `The newest backup was copied to another machine (${pull.last.ip}) ${Math.max(1, Math.round(pulled / 3_600_000))} h ago.`);
+  else if (!backups.offsite && pull?.hash) add('offsite', 'Copy off the server', pulled === null ? 'warn' : 'bad', pulled === null ? 'Copying to another machine is on, but it has not taken a copy yet.' : `The other machine last took a copy ${Math.round(pulled / 3_600_000)} h ago.`, 'On that machine, run the script by hand and look at its log (Settings → Backups & health → Copy to another machine).');
+  else if (!backups.offsite) add('offsite', 'Copy off the server', 'warn', 'Backups are only on this server’s disk.', 'Copy them to another machine: Settings → Backups & health → Copy to another machine (an Ubuntu server takes a copy by itself every day).');
   else if (auto && auto.offsite === false) add('offsite', 'Copy off the server', 'bad', `The newest backup is not in ${backups.offsite}.`, 'Check the share is mounted and writable.');
   else add('offsite', 'Copy off the server', 'ok', `Each backup is also copied to ${backups.offsite}.`);
 
