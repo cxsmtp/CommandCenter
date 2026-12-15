@@ -1723,3 +1723,21 @@ test('the audit reads in words: one entry per action, its fields before → afte
   assert.ok(!recs.some((r) => r.type === 'data' && r.rid && r.rid === e.rid), 'the field changes are joined to their action');
   assert.ok(!JSON.stringify(e).includes('PATCH /api'), 'no API routes in the entry shown');
 });
+
+test('an Admin views Kendra as someone else: their view, read-only, recorded', async () => {
+  assert.equal((await call('tl', '/api/view-as', { method: 'POST', body: { id: ids.se1 } })).status, 403, 'only an Admin');
+  assert.equal((await call('admin', '/api/view-as', { method: 'POST', body: { id: ids.se1 } })).status, 200);
+  const s = (await call('admin', '/api/session')).body;
+  assert.equal(s.user.id, ids.se1);
+  assert.equal(s.viewing.name, 'Sam SE');
+  const seen = (await call('admin', '/api/overview')).body.rows.map((r) => r.owner.id);
+  assert.ok(seen.length && seen.every((id) => id === ids.se1), 'only what the SE sees');
+  const w = await call('admin', `/api/opportunities/${ids.alpha}`, { method: 'PATCH', body: { acv: '1K' } });
+  assert.equal(w.status, 403, 'nothing can be changed');
+  assert.match(w.body.error, /viewing Kendra as Sam SE/);
+  assert.equal((await call('admin', '/api/view-as/stop', { method: 'POST', body: {} })).status, 200);
+  assert.equal((await call('admin', '/api/session')).body.user.role, 'admin');
+  const recs = (await call('admin', '/api/audit?kind=changes')).body.records;
+  assert.ok(recs.some((r) => /Started viewing Kendra as Sam SE/.test(r.headline ?? r.what)));
+  assert.ok(recs.some((r) => /Stopped viewing Kendra as Sam SE/.test(r.headline ?? r.what)));
+});

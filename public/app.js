@@ -130,6 +130,7 @@ function shell() {
       <div class="nav-foot"><b>${esc(u.name)}</b>${esc(u.roleLabel)}<span class="nav-links"><a class="nav-help" href="#/settings/help">Get help</a><button data-action="signout">Sign out</button></span>${state.session.version ? `<a class="nav-version" href="#/settings/${can('settings.manage') ? 'updates' : 'about'}" title="${can('settings.manage') ? 'Update & recovery' : 'About Kendra'}">Kendra ${esc(state.session.version)}</a>` : ''}${state.session.stage === 'staging' ? '<span class="stage-pill" title="This installation is marked Staging: new versions are tried here first">Staging</span>' : ''}</div>
     </nav>
     <div>
+      ${state.session.viewing ? `<div class="viewas-bar" role="status"><span>👁 Viewing Kendra as <b>${esc(state.session.viewing.name)}</b>: what they see, read-only. Nothing can be changed.</span><button class="btn sm primary" data-action="viewas-stop">Back to my own view</button></div>` : ''}
       <header class="topbar">
         <button class="btn ghost menu-btn" data-action="menu" aria-label="Menu">☰</button>
         <div class="crumbs" id="crumbs"></div>
@@ -699,3 +700,14 @@ setInterval(() => {
   });
   document.body.append(warnBar);
 }, 30_000);
+
+// An Admin viewing Kendra as someone else goes back to their own view.
+document.addEventListener('click', async (e) => {
+  if (!e.target.closest('[data-action="viewas-stop"]')) return;
+  try {
+    await api('/view-as/stop', { method: 'POST', body: {} });
+  } finally {
+    location.hash = '#/settings/people';
+    location.reload();
+  }
+});

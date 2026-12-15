@@ -1034,15 +1034,37 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       return send(res, 404, { error: 'Not found.' });
     }
     // A look at the session that does not renew it (the browser's expiry warning).
-    const user = users.fromToken(cookie(req, 'cc_session'), { slide: req.headers['x-peek'] !== '1' });
+    const realUser = users.fromToken(cookie(req, 'cc_session'), { slide: req.headers['x-peek'] !== '1' });
+    // An Admin viewing Kendra as someone else: every answer is that person's, and nothing can be changed.
+    const asId = realUser?.role === 'admin' ? users.viewingAs(cookie(req, 'cc_session')) : null;
+    const asUser = asId && asId !== realUser.id ? users.get(asId) : null;
+    const user = asUser && asUser.active !== false ? { ...asUser, mustChangePassword: false } : realUser;
+    const viewing = user !== realUser ? { id: user.id, name: user.name, by: { id: realUser.id, name: realUser.name } } : null;
+    if (asId && !viewing && realUser) users.setViewAs(cookie(req, 'cc_session'), null);
     if (route === 'GET /session') {
       const linked = linkReady() ? { ftr: linkSettings().ftrUrl } : null;
-      return send(res, 200, user ? { user, permissions: users.permissionsOf(user, fullSettings()), settings: settings(), version: VERSION, expiresAt: users.expiresAt(cookie(req, 'cc_session')), sessionHours: settings().security.sessionHours, linked, stage: updater.stage, unread: notices.unread(user.id) } : { user: null, settings: { orgName: settings().orgName, defaultTheme: settings().defaultTheme, defaultMode: settings().defaultMode, lookForAll: settings().lookForAll, brand: brand() }, version: VERSION, linked });
+      return send(res, 200, user ? { user, viewing, canViewAs: realUser?.role === 'admin', permissions: users.permissionsOf(user, fullSettings()), settings: settings(), version: VERSION, expiresAt: users.expiresAt(cookie(req, 'cc_session')), sessionHours: settings().security.sessionHours, linked, stage: updater.stage, unread: notices.unread(user.id) } : { user: null, settings: { orgName: settings().orgName, defaultTheme: settings().defaultTheme, defaultMode: settings().defaultMode, lookForAll: settings().lookForAll, brand: brand() }, version: VERSION, linked });
     }
     if (!user) return send(res, 401, { error: 'Sign in first.' });
     // State-changing calls only from this page (with SameSite=Strict, no cross-site requests).
     if (m !== 'GET' && !['Kendra', 'Meridian', 'CommandCenter'].includes(req.headers['x-requested-with'])) return send(res, 403, { error: 'Missing request header.' });
 
+    if (route === 'POST /view-as') {
+      if (realUser.role !== 'admin') throw fail(403, 'Only an Admin views Kendra as someone else.');
+      const b = await readBody(req);
+      const who = users.get(String(b.id ?? ''));
+      if (!who || who.active === false) throw fail(404, 'That person is not active in Kendra.');
+      if (who.id === realUser.id) throw fail(400, 'That is you.');
+      users.setViewAs(cookie(req, 'cc_session'), who.id);
+      audit.record(realUser, 'auth', `Started viewing Kendra as ${who.name} (read-only)`);
+      return send(res, 200, { ok: true });
+    }
+    if (route === 'POST /view-as/stop') {
+      if (viewing) audit.record(realUser, 'auth', `Stopped viewing Kendra as ${viewing.name}`);
+      users.setViewAs(cookie(req, 'cc_session'), null);
+      return send(res, 200, { ok: true });
+    }
+    if (viewing && m !== 'GET' && route !== 'POST /logout') return send(res, 403, { error: `You are viewing Kendra as ${viewing.name}: nothing can be changed. Go back to your own view to make changes.` });
     if (route === 'POST /logout') {
       users.signOut(cookie(req, 'cc_session'));
       return send(res, 200, { ok: true }, { 'Set-Cookie': sessionCookie('', 0) });
@@ -3284,12 +3306,13 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     res.on('close', () => {
       try {
         const u = users.fromToken(cookie(req, 'cc_session'));
+        const as = u?.role === 'admin' ? users.get(users.viewingAs(cookie(req, 'cc_session')) ?? '') : null;
         const parts = url.pathname.split('/').filter(Boolean).slice(1);
         const oppId = parts[0] === 'opportunities' && /^[0-9a-f-]{36}$/i.test(parts[1] ?? '') ? parts[1] : null;
         const ip = (process.env.CC_TRUST_PROXY === 'true' && String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim()) || req.socket.remoteAddress || '';
         trail.access({
           by: u?.id ?? '',
-          byName: u?.name ?? (res.auditEmail ? `sign-in as ${res.auditEmail}` : ''),
+          byName: u ? `${u.name}${as ? ` (viewing as ${as.name})` : ''}` : res.auditEmail ? `sign-in as ${res.auditEmail}` : '',
           role: u?.role ?? '',
           ip: ip.replace(/^::ffff:/, ''),
           ua: shortAgent(req.headers['user-agent']),

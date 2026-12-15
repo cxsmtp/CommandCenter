@@ -2,6 +2,20 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.150 · 2026-12-15
+
+**Admins view Kendra as someone else, read-only**
+
+- People: an Admin's "View as" on a person shows Kendra exactly as they see it
+  (their Portfolio, POVs, Insights, settings), with a banner and "Back to my
+  own view"
+- Read-only: nothing can be changed while viewing as someone, so no change is
+  ever made in another person's name; their first-sign-in password step is
+  never shown
+- Starting and stopping are recorded in the audit log, and every request while
+  viewing records the Admin and whom they viewed as
+- Kept with the sign-in session, so an update does not end it
+
 ## 1.0.149 · 2026-12-15
 
 **Portfolio report card with targets; sales regions in Insights; the audit in plain words**

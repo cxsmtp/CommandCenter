@@ -508,6 +508,21 @@ export class Users {
     return user && user.active !== false ? publicUser(user) : null;
   }
 
+  /** Who an Admin's session is viewing Kendra as (their id), or null. */
+  viewingAs(token) {
+    return this.#sessions.get(hashToken(token ?? ''))?.viewAs ?? null;
+  }
+
+  /** An Admin's session views Kendra as another person (read-only), or as themselves again (null). */
+  setViewAs(token, userId) {
+    const s = this.#sessions.get(hashToken(token ?? ''));
+    if (!s) return;
+    if (userId) s.viewAs = userId;
+    else delete s.viewAs;
+    this.#dirty = true;
+    this.flush();
+  }
+
   /** When the current session ends (for the browser's warning). */
   expiresAt(token) {
     const s = this.#sessions.get(hashToken(token ?? ''));
