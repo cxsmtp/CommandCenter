@@ -2,6 +2,10 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.137 · 2026-12-15
+
+**Sign-in: the password link on its own line and the join button's words inside it**
+
 ## 1.0.136 · 2026-12-14
 
 **Credits used: from what is gone from the total and the projects' use, when the tenant answers "used" as 0**

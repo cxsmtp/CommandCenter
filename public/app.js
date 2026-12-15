@@ -505,9 +505,9 @@ function showLogin(message = '') {
     <p class="muted small" style="margin:0">First start? The Admin's password is in the server log.</p>
   </form></div>`;
   api('/auth/options').then((o) => {
-    const bits = [o.reset ? '<a href="#/forgot">Forgot your password?</a>' : '', o.join ? `<a class="btn join-btn" href="#/join">New here? Get access with your ${o.join.domains.map((d) => `@${esc(d)}`).join(' or ')} email</a>` : ''].filter(Boolean);
+    // The password link on its own line; joining as a button of its own below it (its words may wrap).
     const el = document.getElementById('ssLinks');
-    if (el) el.innerHTML = bits.join(' · ');
+    if (el) el.innerHTML = `${o.reset ? '<a href="#/forgot">Forgot your password?</a>' : ''}${o.join ? `<a class="btn join-btn" href="#/join"><span>New here? Get access</span><small>with your ${o.join.domains.map((d) => `@${esc(d)}`).join(' or ')} email</small></a>` : ''}`;
     if (o.sso && document.getElementById('loginForm')) {
       const btn = document.createElement('a');
       btn.className = 'btn sso-btn';

@@ -741,7 +741,10 @@ details.pd-sec > summary { cursor: pointer; list-style: none; }
 .wz-crit > span b { font-weight: 600; font-size: 13.5px; }
 .wz-crit.off b { text-decoration: line-through; opacity: .6; }
 /* Sign-in: getting access with a work address is a button, not a footnote */
-.join-btn { display: block; text-align: center; margin-top: 4px; text-decoration: none; }
+#ssLinks { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+#ssLinks:empty { display: none; }
+.join-btn { display: flex; flex-direction: column; align-items: center; gap: 2px; align-self: stretch; height: auto; min-height: 0; padding: 8px 12px; text-align: center; white-space: normal; line-height: 1.3; text-decoration: none; }
+.join-btn small { font-size: 12px; opacity: 0.75; overflow-wrap: anywhere; }
 /* A criterion's evidence: how it stands, what was seen, when, the scans behind it, where it was read and seen */
 .ev-panel { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--panel); }
 .ev-head { font-weight: 600; font-size: 13.5px; }
