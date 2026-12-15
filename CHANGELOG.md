@@ -2,6 +2,19 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.145 · 2026-12-15
+
+**Manager's notes on a POV: an action for the SE**
+
+- The SE's manager (or anyone above them, or an Admin) writes a note on the
+  POV for the SE to act on, with an optional date
+- The SE sees it first on the Overview (and as their main action), marks it
+  done with a reply; the manager is told on the bell, and can reopen or remove it
+- Open notes are in the SE's end-of-day email, with the link, and count in
+  their records-up-to-date score; overdue ones show as late
+- The Portfolio shows how many are open under the SE's name
+- Every note, reply and change is in the POV's history and the audit log
+
 ## 1.0.144 · 2026-12-15
 
 **Insights you can open, SE effectiveness, end-of-day emails with streaks and badges**

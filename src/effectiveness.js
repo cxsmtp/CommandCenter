@@ -76,6 +76,11 @@ export function compliance(opp, row = {}, { now = Date.now() } = {}) {
     if (!ahead && !(opp.endDate && opp.endDate <= today)) add('warn', 'next-meeting', recent ? 'No next meeting planned with the customer' : 'No meeting held this week and none planned', 'Plan the next meeting with the customer', 'notes');
     if (!(opp.stakeholders ?? []).some((x) => x.side === 'customer' && x.email)) add('warn', 'stakeholder', 'No customer contact with an email', 'Add the champion and decision makers', 'email');
   }
+  // What the SE's manager asked for on this POV, not done yet.
+  for (const n of (opp.managerNotes ?? []).filter((x) => !x.done)) {
+    const late = n.due && n.due < today;
+    add(late || !n.due || n.due <= today ? 'bad' : 'warn', `manager-${n.id}`, `${n.byName || 'Your manager'} asked${n.due ? ` (by ${n.due}${late ? ', overdue' : ''})` : ''}: “${n.text.slice(0, 160)}”`, 'Do what your manager asked, then mark it done', 'overview');
+  }
   const overdueTasks = (opp.tasks ?? []).filter((t) => !t.done && t.due && t.due < today);
   if (overdueTasks.length) add('warn', 'tasks', `${overdueTasks.length} overdue task${overdueTasks.length > 1 ? 's' : ''}: ${overdueTasks.slice(0, 2).map((t) => t.title).join(', ')}`, 'Close them or give them a new date', 'notes');
   if (opp.stage === 'completed' && !opp.povResult) add('bad', 'result', 'The POV is complete but its result is not recorded', 'Record whether the POV was successful', 'report');

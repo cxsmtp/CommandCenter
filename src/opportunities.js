@@ -244,6 +244,68 @@ export class Opportunities {
     return result ?? opp;
   }
 
+  // ——— Notes from the SE's manager: an action for the SE, done by the SE (with a reply), kept on the POV ———
+  /** Whether someone may write a manager's note on a POV: an Admin, or anyone the POV's SE reports to (at any level). */
+  canDirect(actor, opp) {
+    return Boolean(actor && opp && actor.id !== opp.ownerId && (actor.role === 'admin' || this.#users.isBelow(actor, opp.ownerId)));
+  }
+
+  addManagerNote(actor, id, body, settings) {
+    const opp = this.get(id);
+    if (!opp || !this.canView(actor, opp)) throw fail(404, 'No such opportunity.');
+    if (!this.canDirect(actor, opp)) throw fail(403, 'Only the SE’s manager (or someone above them) writes a manager’s note.');
+    const t = text(body.text, 4000);
+    if (!t) throw fail(400, 'Write what the SE should do.');
+    const due = dateOnly(body.due) || '';
+    return this.mutate({ ...actor, role: 'admin' }, id, settings, (o) => {
+      const note = { id: randomUUID(), text: t, due, at: new Date().toISOString(), by: actor.id, byName: actor.name ?? '', done: false, doneAt: null, doneBy: '', reply: '' };
+      (o.managerNotes ??= []).push(note);
+      log(o, actor, `Manager’s note for the SE: “${t.slice(0, 120)}”${due ? ` (by ${due})` : ''}`, this.onHistory);
+      return note;
+    });
+  }
+
+  /** The SE marks a note done (or not) and replies; the writer may change its words or date. */
+  answerManagerNote(actor, id, noteId, body, settings) {
+    const opp = this.get(id);
+    if (!opp || !this.canView(actor, opp)) throw fail(404, 'No such opportunity.');
+    const note = (opp.managerNotes ?? []).find((n) => n.id === noteId);
+    if (!note) throw fail(404, 'No such note.');
+    const isSe = actor.id === opp.ownerId;
+    const isWriter = this.canDirect(actor, opp);
+    if (!isSe && !isWriter) throw fail(403, 'Only the SE or their manager changes this note.');
+    return this.mutate({ ...actor, role: 'admin' }, id, settings, (o) => {
+      const n = o.managerNotes.find((x) => x.id === noteId);
+      if ('reply' in body) n.reply = text(body.reply, 4000);
+      if ('done' in body && Boolean(body.done) !== n.done) {
+        n.done = Boolean(body.done);
+        n.doneAt = n.done ? new Date().toISOString() : null;
+        n.doneBy = n.done ? actor.id : '';
+        log(o, actor, `${n.done ? 'Done' : 'Reopened'}: the manager’s note “${n.text.slice(0, 120)}”${n.reply ? ` — ${n.reply.slice(0, 160)}` : ''}`, this.onHistory);
+      } else if ('reply' in body) log(o, actor, `Replied to the manager’s note “${n.text.slice(0, 80)}”: ${n.reply.slice(0, 160)}`, this.onHistory);
+      if (isWriter && 'text' in body) {
+        const t = text(body.text, 4000);
+        if (!t) throw fail(400, 'Write what the SE should do.');
+        n.text = t;
+      }
+      if (isWriter && 'due' in body) n.due = dateOnly(body.due) || '';
+      return n;
+    });
+  }
+
+  removeManagerNote(actor, id, noteId, settings) {
+    const opp = this.get(id);
+    if (!opp || !this.canView(actor, opp)) throw fail(404, 'No such opportunity.');
+    const note = (opp.managerNotes ?? []).find((n) => n.id === noteId);
+    if (!note) throw fail(404, 'No such note.');
+    if (!(actor.role === 'admin' || (note.by === actor.id && this.canDirect(actor, opp)))) throw fail(403, 'Only who wrote it (or an Admin) removes a manager’s note.');
+    return this.mutate({ ...actor, role: 'admin' }, id, settings, (o) => {
+      o.managerNotes = o.managerNotes.filter((n) => n.id !== noteId);
+      log(o, actor, `Removed the manager’s note “${note.text.slice(0, 120)}”`, this.onHistory);
+      return note;
+    });
+  }
+
   update(actor, id, body, settings) {
     return this.mutate(actor, id, settings, (opp) => {
       const before = { stage: opp.stage, ownerId: opp.ownerId };

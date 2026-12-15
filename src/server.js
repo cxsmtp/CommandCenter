@@ -699,6 +699,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       salesforceUrl: opp.salesforceUrl,
       sfTaskUrl: opp.sfTaskUrl ?? '',
       closeQuarter: opp.closeQuarter ?? '',
+      managerOpen: (opp.managerNotes ?? []).filter((n) => !n.done).length,
       apma: opp.apma ? { file: Boolean(opp.apma.file), at: opp.apma.file?.at ?? null, name: opp.apma.file?.name ?? '' } : null,
       outcome: opp.outcome ? { result: opp.outcome.result, reason: opp.outcome.reason ?? '' } : null,
       sharepointUrl: opp.sharepointUrl,
@@ -807,11 +808,12 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     for (const s of snap?.scans ?? []) if (!lastScan.has(s.projectId)) lastScan.set(s.projectId, s);
     const credits = new Map((snap?.credits?.byProject ?? []).map((c) => [c.projectId, c]));
     const projects = (snap?.projects?.list ?? []).map((p) => ({ ...p, findings: byProject[p.id] ?? null, lastScan: lastScan.get(p.id) ?? null, credits: credits.get(p.id) ?? null, muted: (opp.mute?.projects ?? []).includes(p.id) }));
-    const ids = new Set([opp.ownerId, ...(opp.history ?? []).map((h) => h.by), ...(opp.notes ?? []).map((n) => n.by), ...(opp.criteria ?? []).map((c) => c.confirmedBy)].filter(Boolean));
+    const ids = new Set([opp.ownerId, ...(opp.managerNotes ?? []).flatMap((n) => [n.by, n.doneBy]), ...(opp.history ?? []).map((h) => h.by), ...(opp.notes ?? []).map((n) => n.by), ...(opp.criteria ?? []).map((c) => c.confirmedBy)].filter(Boolean));
     return {
       opportunity: publicOpp(placed(opp)),
       row: row(opp, now),
       canEdit: opps.canEdit(viewer, opp, fullSettings()),
+      canDirect: opps.canDirect(viewer, opp),
       people: Object.fromEntries([...ids].map((id) => [id, users.get(id)?.name ?? 'Former member'])),
       // The opportunity's SE: first in the POV team on the Customer tab.
       owner: users.get(opp.ownerId) ? { id: opp.ownerId, name: users.get(opp.ownerId).name, email: users.get(opp.ownerId).email ?? '', title: users.get(opp.ownerId).title ?? '' } : null,
@@ -1964,6 +1966,28 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       }
       const byQuarter = [...quarters.values()].map((g) => ({ ...g, expected: Math.round(g.expected * 10) / 10, amount: Math.round(g.amount) })).sort((a, b) => (a.quarter || '9999').localeCompare(b.quarter || '9999'));
       return send(res, 200, { at: o.at, ...rollups(rows, { teamOf, regionOf }), more, effectiveness, effectivenessParts: EFFECTIVENESS_PARTS, badges: BADGES, byQuarter, scoreRules: SCORE_RULES, regions: [...new Set(o.rows.map((r) => r.region).filter(Boolean))].sort(), tenantRegions: [...new Set(o.rows.map((r) => r.tenant?.regionLabel).filter(Boolean))].sort() });
+    }
+    // Notes from the SE's manager on a POV: an action for the SE; the SE marks it done and replies.
+    if (route === 'POST /opportunities/:id/manager-notes') {
+      const note = opps.addManagerNote(user, parts[1], await readBody(req), fullSettings());
+      const opp = opps.get(parts[1]);
+      if (opp.ownerId) notices.add(opp.ownerId, { oppId: opp.id, kind: 'manager', text: `${user.name} on ${opp.customer}: ${note.text.slice(0, 160)}${note.due ? ` (by ${note.due})` : ''}`, key: `mnote|${note.id}` });
+      notify({ id: opp.id });
+      return send(res, 201, { note, opportunity: publicOpp(placed(opp)) });
+    }
+    if (route === 'PATCH /opportunities/:id/manager-notes/:id') {
+      const b = await readBody(req);
+      const note = opps.answerManagerNote(user, parts[1], parts[3], b, fullSettings());
+      const opp = opps.get(parts[1]);
+      if ('done' in b && note.done && note.by && note.by !== user.id) notices.add(note.by, { oppId: opp.id, kind: 'manager-done', text: `${user.name} did it on ${opp.customer}: “${note.text.slice(0, 100)}”${note.reply ? ` — ${note.reply.slice(0, 120)}` : ''}`, key: `mdone|${note.id}|${note.doneAt}` });
+      else if ('reply' in b && note.by && note.by !== user.id) notices.add(note.by, { oppId: opp.id, kind: 'manager-reply', text: `${user.name} replied on ${opp.customer}: ${note.reply.slice(0, 160)}`, key: `mreply|${note.id}|${Date.now()}` });
+      notify({ id: opp.id });
+      return send(res, 200, { note, opportunity: publicOpp(placed(opp)) });
+    }
+    if (route === 'DELETE /opportunities/:id/manager-notes/:id') {
+      opps.removeManagerNote(user, parts[1], parts[3], fullSettings());
+      notify({ id: parts[1] });
+      return send(res, 200, { ok: true });
     }
     // One POV's score, line by line (from 50, each thing that moved it, to the score), and what stands in its way.
     if (route === 'GET /insights/pov/:id') {

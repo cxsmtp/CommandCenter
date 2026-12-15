@@ -124,11 +124,65 @@ const FIX = {
   stakeholders: 'add-person', tasks: 'go-notes', result: 'result', 'sf-lost': 'open-sf', 'sf-close': 'open-sf', 'sf-past': 'open-sf', 'sf-won': 'won',
 };
 const FIX_LABEL = { connect: 'Connect', 'add-caps': 'Add', 'go-criteria': 'Open', edit: 'Edit', 'go-tenant': 'Open', 'add-person': 'Add', 'go-notes': 'Open', result: 'Record', 'open-sf': 'Salesforce ↗', won: 'Mark won' };
+/** Notes from the SE's manager: what they asked the SE to do on this POV, the SE's reply, and done or not. */
+function managerNotesPanel(d) {
+  const o = d.opportunity;
+  const notes = [...(o.managerNotes ?? [])].sort((a, b) => Number(a.done) - Number(b.done) || b.at.localeCompare(a.at));
+  if (!notes.length && !d.canDirect) return '';
+  const me = state.session.user.id;
+  const isSe = me === o.ownerId;
+  const today = new Date().toISOString().slice(0, 10);
+  const open = notes.filter((n) => !n.done);
+  const item = (n) => {
+    const late = !n.done && n.due && n.due < today;
+    const acts = [
+      isSe && !n.done ? '<input class="mn-r" placeholder="Reply (optional): what you did" aria-label="Reply"><button class="btn sm primary" data-mn-done>Mark done</button>' : '',
+      n.done && (isSe || d.canDirect) ? '<button class="btn sm ghost" data-mn-undo>Reopen</button>' : '',
+      !isSe && d.canDirect && n.by === me ? '<button class="btn sm ghost" data-mn-del>Remove</button>' : '',
+    ].join('');
+    return `<li class="mn ${n.done ? 'done' : ''}" data-mn="${esc(n.id)}">
+      <div class="mn-head"><b>${esc(n.byName || person(n.by) || 'Manager')}</b><span class="small muted">${esc(ago(n.at))}${n.due ? ` · <span class="${late ? 'bad-t' : ''}">by ${esc(day(n.due))}${late ? ' (overdue)' : ''}</span>` : ''}</span>${n.done ? `<span class="badge ok">Done${n.doneBy ? ` · ${esc(person(n.doneBy))}` : ''}</span>` : '<span class="badge warn">For the SE</span>'}</div>
+      <div class="mn-text">${esc(n.text)}</div>
+      ${n.reply ? `<div class="mn-reply"><span class="small muted">${esc(person(o.ownerId) || 'SE')}:</span> ${esc(n.reply)}</div>` : ''}
+      ${acts ? `<div class="mn-acts">${acts}</div>` : ''}
+    </li>`;
+  };
+  const form = d.canDirect
+    ? `<form id="mnForm" class="mn-form"><textarea name="text" rows="2" required placeholder="What should ${esc(person(o.ownerId) || 'the SE')} do on this POV?" aria-label="Note for the SE"></textarea><div class="row center"><label class="small muted">By <input type="date" name="due" min="${today}"></label><span class="spacer"></span><button class="btn">Send to the SE</button></div></form>`
+    : '';
+  return `<section class="panel mnotes"><div class="head"><h3>Manager’s notes</h3><span class="small ${open.length ? 'warn-t' : 'muted'}">${open.length ? `${open.length} for the SE to do` : notes.length ? 'all done' : ''}</span></div>
+    ${form}
+    ${notes.length ? `<ul class="mn-list">${notes.map(item).join('')}</ul>` : ''}
+  </section>`;
+}
+function wireManagerNotes(main) {
+  const base = `/opportunities/${oid()}/manager-notes`;
+  $('#mnForm', main)?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const r = await attempt(() => api(base, { method: 'POST', body: { text: f.text.value, due: f.due.value } }), 'Sent to the SE: it is in their to-do and their end-of-day email');
+    if (r) rerender();
+  });
+  for (const li of $$('[data-mn]', main)) {
+    const id = li.dataset.mn;
+    const patch = async (body, msg) => (await attempt(() => api(`${base}/${id}`, { method: 'PATCH', body }), msg)) && rerender();
+    li.querySelector('[data-mn-done]')?.addEventListener('click', () => {
+      const reply = li.querySelector('.mn-r')?.value.trim();
+      patch({ done: true, ...(reply ? { reply } : {}) }, 'Done: your manager is told');
+    });
+    li.querySelector('[data-mn-undo]')?.addEventListener('click', () => patch({ done: false }, 'Reopened'));
+    li.querySelector('[data-mn-del]')?.addEventListener('click', async () => {
+      if (!(await ask('Remove this note? The SE no longer sees it.', { ok: 'Remove', danger: true }))) return;
+      if (await attempt(() => api(`${base}/${id}`, { method: 'DELETE' }), 'Note removed')) rerender();
+    });
+  }
+}
 /** The one thing to do now, for the button beside the name. */
 function nextAction(d) {
   const o = d.opportunity;
   const r = d.row;
   if (o.stage === 'cancelled') return { key: 'revive', label: 'Revive the POV' };
+  if (state.session.user.id === o.ownerId && (o.managerNotes ?? []).some((n) => !n.done)) return { key: 'manager-note', label: 'Do what your manager asked' };
   if (!o.sfTaskUrl && state.session.user.role !== 'admin' && !['won', 'lost'].includes(o.stage)) return { key: 'sf-task', label: 'Add the SFDC task link' };
   if (o.povResult === 'successful' && !['won', 'lost', 'cancelled'].includes(o.stage)) return { key: 'share', label: 'Share the results' };
   if (o.stage === 'completed' && !o.povResult) return { key: 'result', label: 'Record the result' };
@@ -140,6 +194,7 @@ function nextAction(d) {
 async function doFix(key, gap = null) {
   if (key === 'revive') return revivePov();
   if (key === 'sf-task') return addTaskLink();
+  if (key === 'manager-note') return document.querySelector('.mnotes')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   if (key === 'connect') return connectTenant();
   if (key === 'add-caps') return addCapabilities();
   if (key === 'edit') return editDetails();
@@ -294,6 +349,7 @@ function overview(d) {
   return `${success ? `<section class="panel success-banner"><div class="body row center"><div style="flex:1;min-width:220px"><b>The POV was successful</b><div class="small muted">${p.met} of ${p.total} criteria completed successfully. Share the final presentation with the stakeholders.</div></div><button class="btn" data-act="deck">Presentation</button>${current.canEdit ? '<button class="btn primary" data-act="share-deck">Email it</button>' : ''}</div></section>` : ''}
   ${o.stage === 'completed' && !o.povResult && current.canEdit ? '<section class="panel"><div class="body row center"><span style="flex:1">The POV is complete. Was it successful?</span><button class="btn primary" data-result="successful">Successful</button><button class="btn" data-result="unsuccessful">Not successful</button></div></section>' : ''}
   <div class="layout"><div class="stack">
+    ${managerNotesPanel(d)}
     <section class="panel"><div class="head"><h3>To do</h3><span class="small muted">${shown.length ? `${shown.length} thing${shown.length > 1 ? 's' : ''}` : ''}</span></div>
       <div class="todo">${shown.map(line).join('') || '<div class="all-good">✓ Nothing needs you on this one.</div>'}</div>
       ${later.length ? `<details class="todo-later"><summary class="small muted">${later.length} small thing${later.length > 1 ? 's' : ''} for later</summary><div class="todo">${later.map(line).join('')}</div></details>` : ''}
@@ -1275,6 +1331,7 @@ const WIRES = {
     wireAiTab(main, oid(), { canEdit: current.canEdit, rerender });
   },
   overview(main, d) {
+    wireManagerNotes(main);
     on(main, '[data-fix]', (b) => doFix(b.dataset.fix));
     const box = $('#summary');
     const state_ = $('#sumState');

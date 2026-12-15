@@ -158,6 +158,29 @@ test('a POV can be cancelled with a reason and reopened; cancelled counts as clo
   assert.equal(back.endDate, '2027-02-01');
 });
 
+test('a manager’s note on a POV: written by the SE’s manager, done by the SE with a reply, in the SE’s to-do and email', async () => {
+  const base = `/api/opportunities/${ids.alpha}/manager-notes`;
+  assert.equal((await call('se1', base, { method: 'POST', body: { text: 'Do it yourself' } })).status, 403, 'the SE does not write their own');
+  assert.equal((await call('tl', base, { method: 'POST', body: { text: '' } })).status, 400);
+  const made = await call('tl', base, { method: 'POST', body: { text: 'Book the executive readout before Friday', due: '2026-12-01' } });
+  assert.equal(made.status, 201);
+  const id = made.body.note.id;
+  const detail = (await call('se1', `/api/opportunities/${ids.alpha}`)).body;
+  assert.equal(detail.canDirect, false);
+  assert.equal((await call('tl', `/api/opportunities/${ids.alpha}`)).body.canDirect, true);
+  assert.equal(detail.opportunity.managerNotes[0].text, 'Book the executive readout before Friday');
+  const se = (await call('tl', `/api/insights/se/${ids.se1}`)).body;
+  const item = se.povs.find((p) => p.id === ids.alpha).items.find((i) => i.key === `manager-${id}`);
+  assert.ok(item && item.level === 'bad' && /overdue/.test(item.text), 'in the SE’s to-do, overdue');
+  assert.equal((await call('se1', '/api/overview')).body.rows.find((r) => r.id === ids.alpha).managerOpen, 1);
+  assert.equal((await call('se1', `${base}/${id}`, { method: 'DELETE' })).status, 403, 'the SE cannot remove it');
+  const done = await call('se1', `${base}/${id}`, { method: 'PATCH', body: { done: true, reply: 'Booked for Thursday' } });
+  assert.equal(done.body.note.done, true);
+  assert.equal(done.body.note.reply, 'Booked for Thursday');
+  assert.ok(!(await call('tl', `/api/insights/se/${ids.se1}`)).body.povs.find((p) => p.id === ids.alpha).items.some((i) => i.key === `manager-${id}`));
+  assert.equal((await call('tl', `${base}/${id}`, { method: 'DELETE' })).status, 200);
+});
+
 test('Insights: each POV’s score line by line; SE effectiveness with its parts, streaks and the end-of-day emails', async () => {
   const ins = (await call('tl', '/api/insights')).body;
   assert.ok(ins.scoreRules.length >= 6 && ins.effectivenessParts.length === 5 && ins.badges.length === 6);
