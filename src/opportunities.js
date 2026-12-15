@@ -657,6 +657,8 @@ function applyFields(opp, b) {
   if ('startDate' in b) set('startDate', dateOnly(b.startDate));
   if ('endDate' in b) set('endDate', dateOnly(b.endDate));
   if ('closeDate' in b) set('closeDate', dateOnly(b.closeDate));
+  // The quarter the deal is expected to close in, as Salesforce has it (given by the SE): "2027-Q1".
+  if ('closeQuarter' in b) set('closeQuarter', /^\d{4}-Q[1-4]$/.test(String(b.closeQuarter ?? '')) ? String(b.closeQuarter) : '');
   if ('summary' in b && text(b.summary, 4000) !== opp.summary) {
     set('summary', text(b.summary, 4000));
     opp.summaryAt = new Date().toISOString();

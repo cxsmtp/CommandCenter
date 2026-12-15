@@ -1,5 +1,5 @@
 // One opportunity, from discovery to the outcome: the micro view a manager drills into and the SE works in.
-import { $, $$, esc, fmt, api, pngFromSvg, state, can, ago, when, day, tc, toast, attempt, download, copy, openDialog, closeDialog, formData, HEALTH, sevBar, sevLegend, progressBar, ring, scanTypeBadge, stageBadge, daysBadge, alertList, table, peopleOptions, reloadPeople, ask } from '../core.js';
+import { $, $$, esc, fmt, api, pngFromSvg, state, can, ago, when, day, tc, toast, attempt, download, copy, openDialog, closeDialog, formData, HEALTH, sevBar, sevLegend, progressBar, ring, scanTypeBadge, stageBadge, daysBadge, alertList, table, peopleOptions, reloadPeople, ask, quarterSelect, quarterLabel } from '../core.js';
 
 const AM_ROLES = ['Account manager', 'Checkmarx sponsor'];
 const SE_ROLES = ['Solution engineer', 'Checkmarx technical lead'];
@@ -44,7 +44,7 @@ export async function renderOpportunity(main, id, tab, { crumbs, drawer = null }
         <div class="opp-line">
           ${d.canEdit ? `<label class="stage-pick" title="Move to another stage"><span class="sr">Stage</span><select id="stagePick">${Object.entries(state.meta.stages).map(([k, l]) => `<option value="${k}" ${k === o.stage ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>` : stageBadge(o.stage)}
           ${daysBadge(r)}${r.muted ? '<span class="badge">Muted</span>' : ''}${o.insightsOff ? '<span class="badge" title="Insights does not count this POV (••• to change)">Left out of Insights</span>' : ''}
-          <span class="muted">${esc(r.owner.name)}${o.name !== o.customer ? ` · ${esc(o.name)}` : ''}</span>
+          <span class="muted">${esc(r.owner.name)}${o.name !== o.customer ? ` · ${esc(o.name)}` : ''}${o.closeQuarter ? ` · closes ${esc(quarterLabel(o.closeQuarter))}` : ''}</span>
         </div>
         ${links.length || o.salesforce ? `<div class="opp-links">${links.join('')}${sfChip(o.salesforce)}</div>` : ''}
       </div>
@@ -1724,6 +1724,7 @@ function editDetails() {
     `<div class="row"><label class="field">Customer<input name="customer" value="${esc(o.customer)}" required></label><label class="field">Name<input name="name" value="${esc(o.name)}"></label></div>
      <div class="row">${can('opps.reassign') ? `<label class="field">SE (owner)<select name="ownerId">${peopleOptions(o.ownerId)}</select></label>` : ''}<label class="field">Stage<select name="stage">${Object.entries(state.meta.stages).map(([k, l]) => `<option value="${k}" ${o.stage === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label><label class="field">Value<input name="amount" value="${esc(o.amount)}" placeholder="e.g. $250k ARR"></label></div>
      <div class="row"><label class="field">POV start<input type="date" name="startDate" value="${esc(o.startDate)}"></label><label class="field">POV end<input type="date" name="endDate" value="${esc(o.endDate)}"></label><label class="field">Salesforce close date${o.salesforce?.closeDate ? ` <span class="small muted">the report says ${esc(day(o.salesforce.closeDate))}</span>` : ''}<input type="date" name="closeDate" value="${esc(o.closeDate ?? '')}"></label></div>
+     <label class="field">Closing quarter <span class="small muted">as in Salesforce</span>${quarterSelect('closeQuarter', o.closeQuarter ?? '')}</label>
      <label class="field">Salesforce opportunity link<input name="salesforceUrl" type="url" value="${esc(o.salesforceUrl)}"></label>
      <label class="field">SFDC task link${state.session.user.role === 'admin' ? ' <span class="muted">(optional for an Admin)</span>' : ''}<input name="sfTaskUrl" type="url" ${state.session.user.role === 'admin' ? '' : 'required'} value="${esc(o.sfTaskUrl ?? '')}" placeholder="${TASK_HINT}"></label>
      <label class="field">SharePoint site link<input name="sharepointUrl" type="url" value="${esc(o.sharepointUrl)}"></label>

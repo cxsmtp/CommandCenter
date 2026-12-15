@@ -4,6 +4,8 @@
  * One dependency (nodemailer). Everything it keeps lives in the data folder (CC_DATA_DIR, /data in the container).
  */
 import http from 'node:http';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { diff as dataDiff, summary as diffSummary, SKIP as UNRECORDED } from './changes.js';
 import https from 'node:https';
 import net from 'node:net';
 import { startMode, tlsOptions, certificateInfo, saveUploaded, removeUploaded } from './tls.js';
@@ -260,6 +262,42 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   // The audit trail: every change (kept for good) and every request (kept CC_ACCESS_DAYS days), chained and encrypted.
   const trail = new Trail({ dataDir, vault: db.vault });
   const audit = new Audit(db, trail);
+  // Every change to the data, field by field (src/changes.js): who made it (the request it came from, else Kendra
+  // itself), what each field was and became, and which POV or record it is in.
+  const acting = new AsyncLocalStorage();
+  const STORE_LABEL = { opportunities: 'POV', users: 'Person', settings: 'Settings', catalog: 'Capability', templates: 'Template', bank: 'Criteria bank', library: 'SEAL library', deckTemplates: 'Deck template', teams: 'Team' };
+  db.onWrite = (name, beforeText, afterText) => {
+    if (UNRECORDED.has(name)) return;
+    const ctx = acting.getStore();
+    const who = ctx ? (ctx.user ??= (() => { try { return users.fromToken(cookie(ctx.req, 'cc_session'), { slide: false }); } catch { return null; } })()) : null;
+    const via = ctx ? `${ctx.req.method} ${ctx.path}` : 'Kendra itself (a scheduled read or job)';
+    setImmediate(() => {
+      try {
+        const changes = dataDiff(JSON.parse(beforeText ?? 'null'), JSON.parse(afterText));
+        if (!changes.length) return;
+        const groups = new Map();
+        for (const c of changes) {
+          const k = c.top?.id ?? '';
+          if (!groups.has(k)) groups.set(k, { top: c.top, list: [] });
+          groups.get(k).list.push({ path: c.top ? c.path.replace(/^[^.[]*\[[^\]]*\]\.?/, '') || '(record)' : c.path, before: c.before, after: c.after });
+        }
+        for (const { top, list } of groups.values()) {
+          const isOpp = name === 'opportunities' && top;
+          trail.change({
+            by: who?.id ?? '',
+            byName: who?.name ?? (ctx ? '' : 'Kendra'),
+            role: who?.role ?? '',
+            type: 'data',
+            what: `${STORE_LABEL[name] ?? name}${top?.name && !isOpp ? ` “${top.name}”` : ''}: ${diffSummary(list)}`,
+            ...(isOpp ? { opp: top.id, customer: top.name } : {}),
+            detail: { store: name, record: top?.name ?? '', via, changes: list },
+          });
+        }
+      } catch (error) {
+        console.error(`Recording the change to ${name} failed: ${error.message}`);
+      }
+    });
+  };
   const templates = new Templates(db, { users, catalog });
   opps.onHistory = ({ opp, actor, what }) => {
     const who = actor?.id ? users.get(actor.id) ?? actor : null;
@@ -658,6 +696,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       closeFrom: opp.salesforce?.closeDate ? 'report' : opp.closeDate ? 'typed' : '',
       salesforceUrl: opp.salesforceUrl,
       sfTaskUrl: opp.sfTaskUrl ?? '',
+      closeQuarter: opp.closeQuarter ?? '',
       apma: opp.apma ? { file: Boolean(opp.apma.file), at: opp.apma.file?.at ?? null, name: opp.apma.file?.name ?? '' } : null,
       outcome: opp.outcome ? { result: opp.outcome.result, reason: opp.outcome.reason ?? '' } : null,
       sharepointUrl: opp.sharepointUrl,
@@ -1580,13 +1619,16 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const oppId = q.get('opp') ?? '';
       const writes = q.get('writes') === '1';
       const errors = q.get('errors') === '1';
+      const type = q.get('type') ?? '';
       const match = (r) => {
+        if (type === 'data' && r.type !== 'data') return false;
+        if (type === 'actions' && r.type === 'data') return false;
         if (visible && !(r.by && visible.has(r.by)) && !(r.opp && opps.canView(user, opps.get(r.opp) ?? null))) return false;
         if (who && r.by !== who) return false;
         if (oppId && r.opp !== oppId) return false;
         if (writes && r.method === 'GET') return false;
         if (errors && !(r.status >= 400)) return false;
-        return !words || [r.byName, r.what, r.type, r.path, r.customer, r.ip, r.ua].join(' ').toLowerCase().includes(words);
+        return !words || [r.byName, r.what, r.type, r.path, r.customer, r.ip, r.ua, r.detail?.changes ? JSON.stringify(r.detail.changes).slice(0, 4000) : ''].join(' ').toLowerCase().includes(words);
       };
       const from = /^\d{4}-\d{2}-\d{2}$/.test(q.get('from') ?? '') ? q.get('from') : '';
       const to = /^\d{4}-\d{2}-\d{2}$/.test(q.get('to') ?? '') ? q.get('to') : '';
@@ -2887,7 +2929,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         }
         return send(res, draining ? 503 : 200, { ok: !draining, restarting: draining || undefined, version: VERSION, reading: monitor.load(), memoryMb: Math.round(process.memoryUsage().rss / 1048576), signedIn: users.sessionCount });
       }
-      if (url.pathname.startsWith('/api/')) await api(req, res, url);
+      if (url.pathname.startsWith('/api/')) await acting.run({ req, path: url.pathname.replace(/[0-9a-f-]{36}/gi, ':id') }, () => api(req, res, url));
       else if (req.method === 'GET' && url.pathname.startsWith('/link/ftr')) linkRoute(req, res, url);
       else if (url.pathname.startsWith('/saml/')) await samlRoute(req, res, url);
       else if (req.method === 'GET') serveStatic(req, res, url);

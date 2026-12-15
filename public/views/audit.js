@@ -13,7 +13,7 @@ export async function renderAudit(main, { crumbs }) {
   const d = await api(`/audit?${q}`);
   const chain = d.chain;
   main.innerHTML = `
-    <div class="st-head"><h1>Audit log</h1><span class="st-sub">Every action, by everyone: sign-ins, changes to POVs, criteria, people, roles and settings, exports, updates and backups, and anything refused, with the reason. Newest first. Each entry is chained to the one before, so a changed or removed entry is found.</span></div>
+    <div class="st-head"><h1>Audit</h1><span class="st-sub">Every change, small or big, by everyone and by Kendra itself: each field of a POV, person, role, setting, template or capability with its value before and after, and every action (sign-ins, exports, updates, backups, anything refused, with the reason). Newest first. Secrets are never shown, only that they changed. Each entry is chained to the one before, so a changed or removed entry is found.</span></div>
     <div class="row center" style="margin:-4px 0 14px;gap:10px;flex-wrap:wrap">
       ${chain.ok ? `<span class="status on" title="${chain.records.toLocaleString()} entries since ${chain.from ? esc(when(chain.from)) : 'the start'}"><i></i>The log is intact · ${chain.records.toLocaleString()} ${d.kind === 'access' ? 'requests' : 'changes'}</span>` : `<span class="status off bad-t"><i></i>Broken at ${esc(chain.brokenAt ?? '?')}: ${esc(chain.reason ?? '')}</span>`}
       <span class="small muted">${d.keepDays ? `kept ${Math.round((d.keepDays / 365) * 10) / 10} years` : 'kept for good'}</span>
@@ -25,12 +25,14 @@ export async function renderAudit(main, { crumbs }) {
         <select id="aWho" aria-label="Who"><option value="">Everyone</option>${d.people.map((p) => `<option value="${esc(p.id)}" ${ui.who === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
         <label class="small muted">From <input type="date" id="aFrom" value="${esc(ui.from ?? '')}" style="width:auto"></label>
         <label class="small muted">To <input type="date" id="aTo" value="${esc(ui.to ?? '')}" style="width:auto"></label>
+        ${ui.kind !== 'access' ? `<select id="aType" aria-label="Kind of change"><option value="">Every change</option><option value="data" ${ui.type === 'data' ? 'selected' : ''}>Field changes (before → after)</option><option value="actions" ${ui.type === 'actions' ? 'selected' : ''}>Actions</option></select>` : ''}
         ${ui.kind === 'access' ? `<select id="aOutcome" aria-label="Outcome"><option value="">All</option><option value="writes" ${ui.writes ? 'selected' : ''}>Changes only</option><option value="errors" ${ui.errors ? 'selected' : ''}>Refused or failed</option></select>` : ''}
       </div>
       <div id="aList">${rowsTable(d.records)}</div>
       <div class="st-foot row center" id="aMore">${d.records.length} shown${d.next ? ` · <button class="btn sm" data-next="${d.next}">Older</button>` : d.records.length ? ' · that is everything that matches' : ''}</div></section>`;
   const set = (k, v) => ((ui[k] = v), save(), document.dispatchEvent(new CustomEvent('cc:rerender')));
   main.querySelector('#aWho').addEventListener('change', (e) => set('who', e.target.value));
+  main.querySelector('#aType')?.addEventListener('change', (e) => set('type', e.target.value));
   main.querySelector('#aFrom').addEventListener('change', (e) => set('from', e.target.value));
   main.querySelector('#aTo').addEventListener('change', (e) => set('to', e.target.value));
   main.querySelector('#aOutcome')?.addEventListener('change', (e) => {
@@ -46,6 +48,7 @@ function query(extra = {}) {
   const q = new URLSearchParams();
   q.set('kind', ui.kind === 'access' ? 'access' : 'changes');
   for (const k of ['q', 'who', 'from', 'to']) if (ui[k]) q.set(k, ui[k]);
+  if (ui.kind !== 'access' && ui.type) q.set('type', ui.type);
   if (ui.kind === 'access' && ui.writes) q.set('writes', '1');
   if (ui.kind === 'access' && ui.errors) q.set('errors', '1');
   for (const [k, v] of Object.entries(extra)) q.set(k, v);
@@ -65,8 +68,8 @@ const cols = () =>
     : [
         { label: 'When', html: (r) => `<span title="${esc(r.at)}">${esc(when(r.at))}</span>` },
         { label: 'Who', html: (r) => `${esc(r.byName || 'Kendra')}${r.role ? `<div class="small muted">${esc(state.meta?.roles?.[r.role] ?? r.role)}</div>` : ''}` },
-        { label: 'What', html: (r) => `${esc(r.what)}${r.imported ? ' <span class="small muted">(earlier log)</span>' : ''}` },
-        { label: 'POV', html: (r) => (r.opp ? `<a href="#/opp/${esc(r.opp)}">${esc(r.customer || 'opportunity')}</a>` : `<span class="small muted">${esc(r.type)}</span>`) },
+        { label: 'What', html: (r) => `${esc(r.what)}${r.imported ? ' <span class="small muted">(earlier log)</span>' : ''}${r.detail?.changes?.length ? `<div class="small muted">${r.detail.changes.length} field${r.detail.changes.length === 1 ? '' : 's'} changed · ${esc(r.detail.via ?? '')} · open for before → after</div>` : ''}` },
+        { label: 'Record', html: (r) => (r.opp ? `<a href="#/opp/${esc(r.opp)}">${esc(r.customer || 'opportunity')}</a>` : `<span class="small muted">${esc(r.detail?.record || r.type)}</span>`) },
       ];
 
 function rowsTable(records) {
@@ -111,9 +114,13 @@ function wire(main, d) {
     const r = (more.length ? more : all).find((x) => String(x.seq) === tr.dataset.seq);
     if (!r) return;
     const { detail, ...rest } = r;
+    const changes = detail?.changes ?? null;
+    const shownDetail = changes ? Object.fromEntries(Object.entries(detail).filter(([k]) => k !== 'changes')) : detail;
+    const cell = (v) => (v === null || v === undefined ? '<span class="muted">—</span>' : esc(typeof v === 'string' ? v : JSON.stringify(v)));
     openDialog(
       `<div class="dbody"><h2>Record ${esc(r.seq)}</h2>
-        <dl class="sf-fields">${Object.entries({ ...rest, ...(detail && Object.keys(detail).length ? { detail: JSON.stringify(detail) } : {}) }).map(([k, v]) => `<dt>${esc(k)}</dt><dd class="${['hash', 'prev'].includes(k) ? 'mono small' : ''}" style="overflow-wrap:anywhere">${esc(v)}</dd>`).join('')}</dl>
+        ${changes ? `<table class="mini-table small" style="width:100%;margin-bottom:12px"><thead><tr><th>Field</th><th>Before</th><th>After</th></tr></thead><tbody>${changes.map((c) => `<tr><td class="mono" style="overflow-wrap:anywhere">${esc(c.path)}</td><td style="overflow-wrap:anywhere">${cell(c.before)}</td><td style="overflow-wrap:anywhere">${cell(c.after)}</td></tr>`).join('')}</tbody></table>` : ''}
+        <dl class="sf-fields">${Object.entries({ ...rest, ...(shownDetail && Object.keys(shownDetail).length ? { detail: JSON.stringify(shownDetail) } : {}) }).map(([k, v]) => `<dt>${esc(k)}</dt><dd class="${['hash', 'prev'].includes(k) ? 'mono small' : ''}" style="overflow-wrap:anywhere">${esc(v)}</dd>`).join('')}</dl>
         <p class="small muted" style="margin:0">“prev” is the fingerprint of the record before this one; “hash” is this record’s. Changing or removing any record breaks every fingerprint after it.</p>
         <div class="dialog-actions"><button class="btn" data-close>Close</button></div></div>`,
       { onOpen: (dl) => dl.querySelector('[data-close]').addEventListener('click', () => closeDialog()) },

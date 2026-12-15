@@ -2,6 +2,20 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.143 · 2026-12-15
+
+**Audit tab, Portfolio tabs and grouping, closing quarter, kept views**
+
+- Audit in the left menu (audit.view, any role can be given it): every saved
+  change field by field, before and after, who made it and through what;
+  secrets never shown
+- Portfolio: In progress / Planned & on hold / Completed & cancelled tabs;
+  a POV past its end date shows red; group by any of stage, closing quarter,
+  SE, team, region, health, outlook, end month, APMA, task link; sort by any column
+- Closing quarter on every opportunity (this and the next five quarters, as in
+  Salesforce), shown on the Portfolio, sortable and groupable
+- How a person leaves the Portfolio is kept with them across sign-outs
+
 ## 1.0.142 · 2026-12-15
 
 **Portfolio: the SFDC task link under the SE's name**

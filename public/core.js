@@ -524,3 +524,25 @@ export async function pngFromSvg(file, { max = 1600, limit = 200 * 1024 } = {}) 
     throw new Error('That SVG is too detailed to fit in 200 KB as a picture.');
   }
 }
+
+/** "2027-Q1" as people say it: "Q1 2027". */
+export const quarterLabel = (q) => (/^\d{4}-Q[1-4]$/.test(String(q ?? '')) ? `${q.slice(5)} ${q.slice(0, 4)}` : '');
+/** The quarter a date falls in, and the next six quarters from this one (the closing quarters an SE can pick). */
+export const quarterOf = (d = new Date()) => `${d.getUTCFullYear()}-Q${Math.floor(d.getUTCMonth() / 3) + 1}`;
+export function nextQuarters(n = 6, from = new Date()) {
+  const out = [];
+  let y = from.getUTCFullYear();
+  let q = Math.floor(from.getUTCMonth() / 3) + 1;
+  for (let i = 0; i < n; i += 1) {
+    out.push(`${y}-Q${q}`);
+    q += 1;
+    if (q > 4) [q, y] = [1, y + 1];
+  }
+  return out;
+}
+/** A select of the closing quarter: the next six, and the one saved if it is outside them. */
+export function quarterSelect(name, value = '') {
+  const list = nextQuarters(6);
+  if (value && !list.includes(value)) list.unshift(value);
+  return `<select name="${name}"><option value="">Not set</option>${list.map((q) => `<option value="${q}" ${q === value ? 'selected' : ''}>${quarterLabel(q)}</option>`).join('')}</select>`;
+}

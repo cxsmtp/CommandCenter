@@ -158,6 +158,20 @@ test('a POV can be cancelled with a reason and reopened; cancelled counts as clo
   assert.equal(back.endDate, '2027-02-01');
 });
 
+test('the audit: every change to a POV, field by field, with who made it and its value before and after', async () => {
+  assert.equal((await call('tl', `/api/opportunities/${ids.beta}`, { method: 'PATCH', body: { amount: '$123k ARR' } })).status, 200);
+  await new Promise((r) => setTimeout(r, 50));
+  const a = (await call('admin', `/api/audit?type=data&opp=${ids.beta}`)).body;
+  const r = a.records.find((x) => x.detail?.changes?.some((c) => c.path === 'amount' && c.after === '$123k ARR'));
+  assert.ok(r, 'the change is in the audit');
+  assert.equal(r.byName, 'Tia Lead');
+  assert.equal(r.customer, 'Beta Corp');
+  assert.match(r.detail.via, /PATCH \/api\/opportunities\/:id/);
+  assert.ok(!JSON.stringify(a.records).includes('long-password'), 'no password');
+  // A leader sees the changes to their team's POVs; an associate has no audit.
+  assert.equal((await call('se1', '/api/audit?type=data')).status, 403);
+});
+
 test('the SFDC task link: required to create a POV (but of an Admin), checked, and not cleared but by an Admin', async () => {
   const none = await call('se1', '/api/opportunities', { method: 'POST', body: { customer: 'No Task Ltd' } });
   assert.equal(none.status, 400);
@@ -171,6 +185,21 @@ test('the SFDC task link: required to create a POV (but of an Admin), checked, a
   const adminOwn = await call('admin', '/api/opportunities', { method: 'POST', body: { customer: 'Admin Test Ltd' } });
   assert.equal(adminOwn.status, 201);
   for (const id of [ok.body.opportunity.id, adminOwn.body.opportunity.id]) await call('admin', `/api/opportunities/${id}`, { method: 'DELETE' });
+});
+
+test('the closing quarter: given by the SE as in Salesforce, shown on the Portfolio; the Portfolio as left is kept with the person', async () => {
+  const q = await call('se1', `/api/opportunities/${ids.alpha}`, { method: 'PATCH', body: { closeQuarter: '2027-Q2' } });
+  assert.equal(q.status, 200);
+  assert.equal(q.body.opportunity.closeQuarter, '2027-Q2');
+  const rows = (await call('se1', '/api/overview')).body.rows;
+  assert.equal(rows.find((r) => r.id === ids.alpha).closeQuarter, '2027-Q2');
+  const bad = await call('se1', `/api/opportunities/${ids.alpha}`, { method: 'PATCH', body: { closeQuarter: 'next year' } });
+  assert.equal(bad.body.opportunity.closeQuarter, '', 'what is not a quarter is not kept');
+  const kept = { tab: 'planned', groupBy: 'quarter', sortBy: 'quarter', sortDir: 'asc', at: 1 };
+  const me = await call('se1', `/api/users/${ids.se1}`, { method: 'PATCH', body: { prefs: { portfolio: kept } } });
+  assert.equal(me.status, 200);
+  assert.deepEqual(me.body.user.prefs.portfolio, kept);
+  assert.equal((await call('se1', `/api/users/${ids.se1}`, { method: 'PATCH', body: { prefs: { portfolio: { x: 'y'.repeat(30000) } } } })).body.user.prefs.portfolio.tab, 'planned', 'too much is not kept');
 });
 
 test('managers edit their team’s work; associates only their own', async () => {

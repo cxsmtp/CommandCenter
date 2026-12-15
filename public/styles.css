@@ -436,3 +436,16 @@ body.drawer-open { overflow: hidden; }
 .pov .who .task-link, .pov .who .warn-t { display: block; }
 .pov .who .warn-t { color: var(--warn); }
 .task-link:hover, .task-link:focus-visible { text-decoration-thickness: 2px; }
+
+/* Portfolio tabs: in progress, planned & on hold, completed & cancelled. */
+.ptabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 4px 0 12px; overflow-x: auto; }
+.ptabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 14px; font: inherit; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.ptabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+.fb-pick { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.fb-pick select { width: auto; }
+/* A POV whose end date passed without finishing: red, as it was not started (or not ended) in time. */
+tr.pt-late > td:first-child { box-shadow: inset 3px 0 0 var(--bad); }
+tr.pt-late .pt-timeline, tr.pt-late .pt-end { color: var(--bad); }
+tr.pt-startlate > td:first-child { box-shadow: inset 3px 0 0 var(--warn); }
+.pov.late { box-shadow: inset 3px 0 0 var(--bad); }
+.late-note { margin-top: 2px; }

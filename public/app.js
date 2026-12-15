@@ -4,6 +4,7 @@ import { renderOpportunity } from './views/opportunity.js';
 import { renderSettings } from './views/settings.js';
 import { openNewOpportunity } from './views/new-opportunity.js';
 import { renderInsights } from './views/insights.js';
+import { renderAudit } from './views/audit.js';
 
 // ——— The detail drawer: a POV opened from a list, on the right half, the list still in view ———
 let drawerFor = '';
@@ -81,7 +82,7 @@ export function route() {
   const [path, query = ''] = location.hash.split('?');
   let [, view = '', id = '', tab = ''] = path.split('/');
   // Pages that moved into Settings keep their old addresses.
-  const moved = { team: 'teams', people: 'people', catalog: 'capabilities', audit: 'audit' };
+  const moved = { team: 'teams', people: 'people', catalog: 'capabilities' };
   if (moved[view]) [view, id] = ['settings', moved[view]];
   const q = new URLSearchParams(query);
   return { view: view || homeView(), id, tab, open: q.get('open') ?? '', openTab: q.get('tab') ?? '' };
@@ -101,7 +102,7 @@ const ICON = {
   ftr: svg('<rect x="3.5" y="5" width="17" height="12" rx="2"/><path d="M8 21h8M12 17v4M7.5 13l3-3 2 2 4-4"/>'),
 };
 // As in the FTR command center: a short menu; People, Teams, Capabilities, the Audit log and the rest are in Settings.
-const NAV = [['Work', [['dashboard', ICON.dashboard, 'Portfolio'], ['insights', ICON.insights, 'Insights'], ['settings', ICON.settings, 'Settings']]]];
+const NAV = [['Work', [['dashboard', ICON.dashboard, 'Portfolio'], ['insights', ICON.insights, 'Insights'], ['audit', ICON.audit, 'Audit', 'audit.view'], ['settings', ICON.settings, 'Settings']]]];
 
 // The Kendra mark; its tooltip says what the name means.
 const KENDRA_MEANING = 'Kendra (केन्द्र, Sanskrit for “centre”): the centre for the best solution engineers to manage the growth.';
@@ -155,7 +156,7 @@ function openMore() {
     `<div class="dbody more-sheet"><div class="row center"><div style="flex:1"><b>${esc(u.name)}</b><div class="small muted">${esc(u.roleLabel)} · ${esc(u.email)}</div></div><button class="btn" data-close>Done</button></div>
       <nav class="more-list">
         <a href="#/settings/capabilities">${ICON.catalog}<span>Capabilities & templates</span></a>
-        ${can('audit.view') ? `<a href="#/settings/audit">${ICON.audit}<span>Audit log</span></a>` : ''}
+        ${can('audit.view') ? `<a href="#/audit">${ICON.audit}<span>Audit</span></a>` : ''}
         <a href="#/settings">${ICON.settings}<span>Settings</span></a>
         <button type="button" data-action="refresh-all">${ICON.refresh}<span>Read every POV tenant now</span></button>
         <button type="button" data-action="signout">${ICON.out}<span>Sign out</span></button>
@@ -196,6 +197,7 @@ async function renderNow() {
   if (r.view === 'opp') await renderOpportunity($('#main'), r.id, r.tab, { crumbs });
   else if (r.view === 'settings') await renderSettings($('#main'), r.id, { crumbs, applyLook });
   else if (r.view === 'insights') await renderInsights($('#main'), { crumbs });
+  else if (r.view === 'audit' && can('audit.view')) await renderAudit($('#main'), { crumbs });
   else await renderDashboard($('#main'), { crumbs, open: r.open });
   await renderDrawer(r);
   if (folds) {

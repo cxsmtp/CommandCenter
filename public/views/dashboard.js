@@ -1,6 +1,6 @@
 // The portfolio: every opportunity the viewer can see, most urgent first, each saying in one line what is going on.
 // Three numbers to narrow it, a search, and the rest of the filters in one sheet.
-import { esc, fmt, api, state, local, openDialog, closeDialog, download, attempt, ago, when, day, KIND, scanTypeBadge, stageBadge, daysBadge, peopleOptions, can } from '../core.js';
+import { esc, fmt, api, state, local, openDialog, closeDialog, download, attempt, ago, when, day, KIND, scanTypeBadge, stageBadge, daysBadge, peopleOptions, can, quarterLabel, quarterOf } from '../core.js';
 
 // Whole calendar days from today (UTC) to a date: 27 Nov → 18 Dec is 21, whatever the hour.
 const daysTo = (date, now = Date.now()) => Math.round((Date.parse(`${String(date).slice(0, 10)}T00:00:00Z`) - Date.parse(`${new Date(now).toISOString().slice(0, 10)}T00:00:00Z`)) / 86_400_000);
@@ -11,10 +11,33 @@ document.addEventListener('visibilitychange', () => document.visibilityState ===
 addEventListener('pagehide', markSeen);
 
 const ui = local.get('cc.dash', {});
-const save = () => local.set('cc.dash', ui);
+// The Portfolio as the person left it (tab, filters, grouping, sorting, columns) is kept with their account too, so
+// it is the same after signing out and on another computer. The newer of the two wins.
+const KEPT = ['view', 'ptab', 'groupBy', 'sort', 'colFilter', 'cols', 'colsKnown', 'closedGroups', 'focus', 'stage', 'region', 'owner', 'q', 'showColFilters', 'tableV', 'at'];
+let keepTimer;
+const save = () => {
+  ui.at = Date.now();
+  local.set('cc.dash', ui);
+  clearTimeout(keepTimer);
+  keepTimer = setTimeout(() => {
+    const me = state.session?.user;
+    if (!me) return;
+    const portfolio = Object.fromEntries(KEPT.filter((k) => ui[k] !== undefined).map((k) => [k, ui[k]]));
+    me.prefs = { ...(me.prefs ?? {}), portfolio };
+    api(`/users/${encodeURIComponent(me.id)}`, { method: 'PATCH', body: { prefs: { portfolio } } }).catch(() => {});
+  }, 1200);
+};
+function adoptKept() {
+  const kept = state.session?.user?.prefs?.portfolio;
+  if (kept && (kept.at ?? 0) > (ui.at ?? 0)) {
+    for (const k of KEPT) if (kept[k] !== undefined) ui[k] = kept[k];
+    local.set('cc.dash', ui);
+  }
+}
 const defaultView = () => state.session.user.prefs?.view || (state.session.user.role === 'associate' ? 'cards' : 'table');
 
 export async function renderDashboard(main, { crumbs, open = '' }) {
+  adoptKept();
   ui.open = open;
   crumbs('<h2 style="font-size:16px">Portfolio</h2>');
   const owner = ui.owner && state.users.some((u) => u.id === ui.owner) ? ui.owner : '';
@@ -35,9 +58,10 @@ export async function renderDashboard(main, { crumbs, open = '' }) {
     (!ui.region || (r.region || 'No region') === ui.region) &&
     (!ui.focus || FOCUS[ui.focus].test(r)) &&
     (!q || [r.customer, r.name, r.owner.name, r.tenant?.tenant, ...r.managers.map((m) => m.name)].join(' ').toLowerCase().includes(q));
-  const all = o.rows.filter(matches).sort(byUrgency);
-  const open_ = all.filter((r) => !isClosed(r));
-  const closed = all.filter(isClosed);
+  const everyRow = o.rows.filter(matches).sort(byUrgency);
+  const tabCounts = Object.fromEntries(PTABS.map(([k, , t]) => [k, everyRow.filter(t).length]));
+  const ptab = PTABS.some(([k]) => k === ui.ptab) ? ui.ptab : 'progress';
+  const all = sortRows(everyRow.filter(PTABS.find(([k]) => k === ptab)[2]));
   const counts = Object.fromEntries(Object.entries(FOCUS).map(([k, f]) => [k, o.rows.filter((r) => !isClosed(r) && f.test(r)).length]));
   const filters = activeFilters(owner, regions);
   const table = (ui.view ?? defaultView()) === 'table';
@@ -51,16 +75,19 @@ export async function renderDashboard(main, { crumbs, open = '' }) {
     <div class="headline" role="group" aria-label="Show">
       ${Object.entries(FOCUS).map(([k, f]) => `<button data-focus="${k}" aria-pressed="${ui.focus === k}" class="${counts[k] ? f.tone : ''}"><b>${counts[k]}</b><span>${f.label}</span></button>`).join('')}
     </div>
+    <div class="ptabs" role="tablist" aria-label="POVs">${PTABS.map(([k, l, t]) => { const lateN = everyRow.filter(t).filter(late).length; return `<button role="tab" data-ptab="${k}" aria-selected="${ptab === k}">${esc(l)} <span class="muted">${tabCounts[k]}</span>${lateN && k !== 'done' ? ` <span class="bad-t small" title="End date passed">· ${lateN} late</span>` : ''}</button>`; }).join('')}</div>
     <div class="findbar">
       <input type="search" id="fQ" placeholder="Find a customer, SE or tenant" value="${esc(ui.q ?? '')}" aria-label="Find">
       <div class="seg-toggle" role="group" aria-label="View"><button type="button" data-view="cards" aria-pressed="${!table}">List</button><button type="button" data-view="table" aria-pressed="${table}">Table</button></div>
       ${table ? '<button class="btn" data-act="cols">Columns</button><button class="btn" data-act="csv">Export CSV</button>' : ''}
+      <label class="small muted fb-pick">Group by <select id="fGroup" aria-label="Group by">${Object.entries(GROUPS).map(([k, l]) => `<option value="${k}" ${groupOf() === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+      <label class="small muted fb-pick">Sort by <select id="fSort" aria-label="Sort by"><option value="">Most urgent first</option>${COLS.map((c) => `<option value="${c.key}" ${ui.sort?.key === c.key ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}</select></label>
+      ${ui.sort ? `<button class="btn sm" data-sortdir title="Low to high, or high to low">${ui.sort.dir === 'desc' ? '↓ High to low' : '↑ Low to high'}</button>` : ''}
       <button class="btn" data-act="filters">Filters${filters.length ? ` <span class="count-dot">${filters.length}</span>` : ''}</button>
       <button class="btn ghost" data-act="tools" aria-label="More actions">•••</button>
     </div>
     ${filters.length ? `<div class="chips">${filters.map(([k, label]) => `<button class="chip-x" data-clear="${k}" aria-label="Remove filter ${esc(label)}">${esc(label)}</button>`).join('')}</div>` : ''}
-    ${table ? tableHtml(all, o.rows.length) : `<div class="list-scroll">${open_.length ? groupedRows(open_) : `<div class="panel empty-line" style="padding:16px">${ui.focus || filters.length || q ? 'Nothing matches. <button class="btn sm" data-act="reset">Show everything</button>' : 'No open opportunity.'}</div>`}
-    ${closed.length ? `<details class="closed-fold" ${ui.showClosed ? 'open' : ''}><summary>Won and lost <span class="muted">(${closed.length})</span></summary>${rowsHtml(closed)}</details>` : ''}</div>`}`;
+    ${table ? tableHtml(all, everyRow.length) : `<div class="list-scroll">${all.length ? groupedRows(all) : `<div class="panel empty-line" style="padding:16px">${ui.focus || filters.length || q ? 'Nothing matches. <button class="btn sm" data-act="reset">Show everything</button>' : `Nothing ${ptab === 'progress' ? 'in progress' : ptab === 'planned' ? 'planned or on hold' : 'completed or cancelled'}.`}</div>`}</div>`}`;
   wire(main, { owner, regions });
   if (table) wireTable(main, all);
 }
@@ -71,6 +98,18 @@ const FOCUS = {
   ending: { label: 'end within 7 days', tone: 'warn', test: (r) => r.stage === 'pov' && r.daysLeft !== null && r.daysLeft <= 7 },
   likely: { label: 'likely to win', tone: 'ok', test: (r) => (r.prediction?.score ?? 0) >= 70 && !['won', 'lost', 'cancelled'].includes(r.stage) },
 };
+// The Portfolio's three tabs: what is running (the default), what is planned or on hold, and what is over (last).
+const PTABS = [
+  ['progress', 'In progress', (r) => r.stage === 'pov'],
+  ['planned', 'Planned & on hold', (r) => ['first_call', 'discovery', 'technical', 'on_hold'].includes(r.stage)],
+  ['done', 'Completed & cancelled', (r) => ['completed', 'won', 'lost', 'cancelled'].includes(r.stage)],
+];
+const today = () => new Date().toISOString().slice(0, 10);
+/** A POV not finished whose end date has passed: planned ones were not started in time, running ones overran. */
+const late = (r) => !['completed', 'won', 'lost', 'cancelled'].includes(r.stage) && Boolean(r.endDate) && String(r.endDate).slice(0, 10) < today();
+const startLate = (r) => ['first_call', 'discovery', 'technical', 'on_hold'].includes(r.stage) && Boolean(r.startDate) && String(r.startDate).slice(0, 10) < today();
+const lateText = (r) => (late(r) ? (r.stage === 'pov' ? `End date passed (${day(r.endDate)}): overran` : `End date passed (${day(r.endDate)}): the POV was not started in time`) : startLate(r) ? `Start date passed (${day(r.startDate)}): not started yet` : '');
+const lateBadge = (r) => (late(r) ? `<div class="small bad-t late-note">${esc(lateText(r))}</div>` : startLate(r) ? `<div class="small warn-t late-note">${esc(lateText(r))}</div>` : '');
 const urgency = (r) => (r.muted ? 6 : FOCUS.needs.test(r) ? 0 : r.alerts.length || (r.gaps ?? []).some((g) => g.level === 'warn') ? 1 : r.stage === 'pov' ? 2 : r.stage === 'completed' ? 3 : 4);
 const byUrgency = (a, b) => urgency(a) - urgency(b) || (a.daysLeft ?? 999) - (b.daysLeft ?? 999) || a.customer.localeCompare(b.customer);
 
@@ -79,7 +118,6 @@ function activeFilters(owner, regions) {
   if (owner) out.push(['owner', state.users.find((u) => u.id === owner)?.name ?? 'One person']);
   if (ui.region && regions.length > 1) out.push(['region', ui.region]);
   if (ui.stage) out.push(['stage', state.meta.stages[ui.stage] ?? ui.stage]);
-  if (ui.groupBy && ui.groupBy !== 'none') out.push(['groupBy', GROUPS[ui.groupBy]]);
   return out;
 }
 
@@ -137,9 +175,9 @@ function rowsHtml(rows) {
       const scoreTone = score === null || score === undefined ? '' : score >= 70 ? 'ok' : score >= 40 ? 'warn' : 'bad';
       const p = r.progress;
       const pct = p.total ? Math.round((100 * p.met) / p.total) : 0;
-      return `<a class="pov${ui.open === r.id ? ' selected' : ''}" href="${wide() ? `#/dashboard?open=${esc(r.id)}` : `#/opp/${esc(r.id)}`}">
+      return `<a class="pov${ui.open === r.id ? ' selected' : ''}${late(r) ? ' late' : ''}" href="${wide() ? `#/dashboard?open=${esc(r.id)}` : `#/opp/${esc(r.id)}`}">
         <span class="dot ${tone}" aria-hidden="true"></span>
-        <span class="who"><b>${esc(r.customer)}</b><span>${esc([r.owner.name, r.tenant ? r.tenant.tenant : r.stage === 'pov' ? 'no tenant yet' : ''].filter(Boolean).join(' · '))}</span>${taskLink(r)}</span>
+        <span class="who"><b>${esc(r.customer)}</b><span>${esc([r.owner.name, r.tenant ? r.tenant.tenant : r.stage === 'pov' ? 'no tenant yet' : ''].filter(Boolean).join(' · '))}</span>${taskLink(r)}${lateBadge(r)}</span>
         <span class="stg"><span>${stageText(r)}${days(r) ? ` · ${days(r)}` : ''}</span></span>
         <span class="crit">${p.total ? `<span class="meter" title="${p.met} of ${p.total} criteria met"><i style="width:${pct}%"></i></span><span class="n">${p.met}/${p.total}</span>` : '<span class="muted">—</span>'}</span>
         <span class="dts">${datesLine(r) || '<span class="muted">—</span>'}</span>
@@ -240,7 +278,7 @@ document.addEventListener('keydown', (e) => {
   open(t.dataset.task, '_blank', 'noopener');
 });
 const COLS = [
-  { key: 'pov', label: 'POV', on: true, filter: 'text', v: (r) => `${r.customer} ${r.owner.name} ${r.tenant?.tenant ?? ''}`, sortV: (r) => r.customer, html: (r) => `<b>${esc(r.customer)}</b><div class="small muted">${esc(r.owner.name)}${r.tenant ? ` · ${esc(r.tenant.tenant)}` : ''}${r.insightsOff ? ' · <span title="Insights does not count it">left out of Insights</span>' : ''}</div><div>${taskLink(r)}</div>` },
+  { key: 'pov', label: 'POV', on: true, filter: 'text', v: (r) => `${r.customer} ${r.owner.name} ${r.tenant?.tenant ?? ''}`, sortV: (r) => r.customer, html: (r) => `<b>${esc(r.customer)}</b><div class="small muted">${esc(r.owner.name)}${r.tenant ? ` · ${esc(r.tenant.tenant)}` : ''}${r.insightsOff ? ' · <span title="Insights does not count it">left out of Insights</span>' : ''}</div><div>${taskLink(r)}</div>${lateBadge(r)}` },
   { key: 'timeline', label: 'Ends', on: true, num: true, filter: 'num', v: (r) => (['pov', 'technical', 'discovery', 'first_call'].includes(r.stage) ? r.daysLeft : null), html: timelineCell },
   { key: 'progress', label: 'Criteria', on: true, num: true, filter: 'num', v: (r) => (r.progress.total ? Math.round((100 * r.progress.met) / r.progress.total) : null), html: progressCell },
   { key: 'licence', label: 'Tenant', on: true, filter: 'text', v: (r) => r.live?.summary?.license?.end ?? (r.tenant ? '' : 'none'), html: licenceCell },
@@ -264,6 +302,7 @@ const COLS = [
   { key: 'users', label: 'Users active', on: false, num: true, filter: 'num', v: (r) => n0(r.live?.summary?.users?.active), html: (r) => (r.live?.summary?.users?.total != null ? `${r.live.summary.users.active}/${r.live.summary.users.total}` : '—') },
   { key: 'credits', label: 'Credits used', on: false, num: true, filter: 'num', v: (r) => n0(r.live?.summary?.credits?.used) },
   { key: 'saved', label: 'AI saved (h)', on: false, num: true, filter: 'num', v: (r) => (r.value?.hours ? Math.round(r.value.hours) : null) },
+  { key: 'quarter', label: 'Closes', tip: 'Closing quarter, as in Salesforce (given by the SE)', on: true, filter: 'select', v: (r) => quarterLabel(r.closeQuarter) || '', sortV: (r) => r.closeQuarter || null, html: (r) => (r.closeQuarter ? `<span class="${r.closeQuarter < quarterOf() && !['won', 'lost', 'cancelled'].includes(r.stage) ? 'bad-t' : ''}">${esc(quarterLabel(r.closeQuarter))}</span>` : '<span class="muted">—</span>') },
   { key: 'ftr', label: 'FTR', on: true, filter: 'select', v: (r) => (r.ftr?.state === 'done' ? r.ftr.letters : r.ftr?.state === 'none' ? '✕' : 'NA'), sortV: (r) => (r.ftr?.state === 'done' ? r.ftr.letters.length : r.ftr?.state === 'none' ? 0 : -1), html: ftrCell },
   { key: 'povCredits', label: 'Credits', tip: 'POV credits: available / total on the POV tenant, and what the last 30 days used', on: true, num: true, filter: 'num', v: (r) => r.creditUse?.used30d ?? r.creditUse?.used ?? null, html: povCreditsCell },
   { key: 'apma', label: 'APMA', tip: 'APMA report: Yes when one is attached to the POV (Customer tab)', on: true, filter: 'select', v: (r) => (r.apma ? 'Yes' : 'No'), html: (r) => (r.apma ? `<span class="badge ok" title="${esc(`APMA report${r.apma.name ? `: ${r.apma.name}` : ''}${r.apma.at ? `, added ${new Date(r.apma.at).toLocaleDateString()}` : ''}`)}">Yes</span>` : '<span class="muted">No</span>') },
@@ -318,6 +357,20 @@ function passes(col, r, want) {
 }
 /** A number filter that is not one (">x", "abc") says so instead of quietly matching nothing. */
 const badNum = (col, want) => col.filter === 'num' && want && !/^\s*(>=|<=|>|<|=)?\s*-?\d+(?:\.\d+)?\s*$/.test(want);
+/** The rows in the order asked (Sort by, or a column's heading), else the most urgent first. */
+function sortRows(rows) {
+  const s = ui.sort && COLS.find((c) => c.key === ui.sort.key);
+  if (!s) return rows;
+  const dir = ui.sort.dir === 'desc' ? -1 : 1;
+  return [...rows].sort((a, b) => {
+    const x = (s.sortV ?? s.v)(a);
+    const y = (s.sortV ?? s.v)(b);
+    if (x === y) return 0;
+    if (x === null || x === undefined || x === '') return 1;
+    if (y === null || y === undefined || y === '') return -1;
+    return (s.num ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true })) * dir;
+  });
+}
 function tableRows(rows) {
   const cols = shownCols();
   const f = ui.colFilter ?? {};
@@ -361,16 +414,18 @@ function tableHtml(rows, everything = rows.length) {
       ${groupedBodies(list, cols)}
       <tbody hidden>${[].map((r) => `<tr data-row="${esc(r.id)}" class="${ui.open === r.id ? 'selected' : ''}" tabindex="0">${cols.map((c) => `<td class="${c.num ? 'n' : ''}" title="${esc(String(c.v(r) ?? ''))}">${c.html ? c.html(r) : esc(c.v(r) ?? '—') || '—'}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${cols.length}" class="muted">Nothing matches these filters.</td></tr>`}</tbody></table></div></div>`;
 }
-/** The table's rows by stage group, each group under a heading row with its count. */
+/** The table's rows under a heading row per group (Group by), each with its count; a group can be folded. */
 function groupedBodies(list, cols) {
-  const row = (r) => `<tr data-row="${esc(r.id)}" class="${ui.open === r.id ? 'selected' : ''}" tabindex="0">${cols.map((c) => `<td class="${c.num ? 'n' : ''} pt-${c.key}">${c.html ? c.html(r) : esc(c.v(r) ?? '—') || '—'}</td>`).join('')}</tr>`;
+  const row = (r) => `<tr data-row="${esc(r.id)}" class="${ui.open === r.id ? 'selected' : ''}${late(r) ? ' pt-late' : startLate(r) ? ' pt-startlate' : ''}" tabindex="0"${late(r) || startLate(r) ? ` title="${esc(lateText(r))}"` : ''}>${cols.map((c) => `<td class="${c.num ? 'n' : ''} pt-${c.key}">${c.html ? c.html(r) : esc(c.v(r) ?? '—') || '—'}</td>`).join('')}</tr>`;
   if (!list.length) return `<tbody><tr><td colspan="${cols.length}" class="muted">Nothing matches these filters.</td></tr></tbody>`;
-  return STAGE_GROUPS.map(([key, label, test]) => {
-    const inGroup = list.filter(test);
-    if (!inGroup.length) return '';
+  const by = groupOf();
+  if (by === 'none') return `<tbody>${list.map(row).join('')}</tbody>`;
+  return groupsOf(list, by).map(([name, inGroup]) => {
+    const key = `${by}:${name}`;
     const closed = (ui.closedGroups ?? []).includes(key);
     const needs = inGroup.filter((r) => healthOf(r) === 'Needs you').length;
-    return `<tbody class="pt-group"><tr class="pt-ghead"><th colspan="${cols.length}"><button type="button" data-group="${key}" aria-expanded="${!closed}">${closed ? '▸' : '▾'} ${esc(label)} <span class="muted">${inGroup.length}</span>${needs ? ` <span class="bad-t small">· ${needs} need you</span>` : ''}</button></th></tr>${closed ? '' : inGroup.map(row).join('')}</tbody>`;
+    const lateN = inGroup.filter(late).length;
+    return `<tbody class="pt-group"><tr class="pt-ghead"><th colspan="${cols.length}"><button type="button" data-group="${esc(key)}" aria-expanded="${!closed}">${closed ? '▸' : '▾'} ${esc(name)} <span class="muted">${inGroup.length}</span>${needs ? ` <span class="bad-t small">· ${needs} need you</span>` : ''}${lateN ? ` <span class="bad-t small">· ${lateN} late</span>` : ''}</button></th></tr>${closed ? '' : inGroup.map(row).join('')}</tbody>`;
   }).join('');
 }
 function wireTable(main, rows) {
@@ -452,15 +507,9 @@ function wireTable(main, rows) {
 }
 
 function groupedRows(rows) {
-  const by = ui.groupBy ?? 'none';
+  const by = groupOf();
   if (by === 'none') return rowsHtml(rows);
-  const groups = new Map();
-  for (const r of rows) {
-    const k = groupKey(by, r);
-    if (!groups.has(k)) groups.set(k, []);
-    groups.get(k).push(r);
-  }
-  return [...groups].map(([name, list]) => `<div class="group-title"><h2>${esc(name)}</h2><span>${list.length}</span></div>${rowsHtml(list)}`).join('');
+  return groupsOf(rows, by).map(([name, list]) => `<div class="group-title"><h2>${esc(name)}</h2><span>${list.length}</span></div>${rowsHtml(list)}`).join('');
 }
 
 function wire(main, { owner, regions }) {
@@ -488,6 +537,10 @@ function wire(main, { owner, regions }) {
   });
   main.querySelector('.closed-fold')?.addEventListener('toggle', (e) => ((ui.showClosed = e.target.open), save()));
   for (const b of main.querySelectorAll('[data-view]')) b.addEventListener('click', () => ((ui.view = b.dataset.view), save(), rerender()));
+  for (const b of main.querySelectorAll('[data-ptab]')) b.addEventListener('click', () => ((ui.ptab = b.dataset.ptab), save(), rerender()));
+  main.querySelector('#fGroup')?.addEventListener('change', (e) => ((ui.groupBy = e.target.value), save(), rerender()));
+  main.querySelector('#fSort')?.addEventListener('change', (e) => ((ui.sort = e.target.value ? { key: e.target.value, dir: ui.sort?.dir ?? 'asc' } : null), save(), rerender()));
+  main.querySelector('[data-sortdir]')?.addEventListener('click', () => ((ui.sort = { ...ui.sort, dir: ui.sort.dir === 'desc' ? 'asc' : 'desc' }), save(), rerender()));
   main.querySelector('[data-act="filters"]').addEventListener('click', () => openFilters(owner, regions));
   main.querySelector('[data-act="tools"]').addEventListener('click', () => openTools());
   pageDrop();
@@ -501,14 +554,14 @@ function openFilters(owner, regions) {
       <label class="field">Whose POVs<select name="owner">${peopleOptions(owner, { any: true, anyLabel: state.session.user.role === 'associate' ? 'Mine' : 'Everyone I can see' })}</select></label>
       ${regions.length > 1 ? `<label class="field">Region${sel('region', [['', 'Every region'], ...regions.map((x) => [x, x])], ui.region ?? '')}</label>` : ''}
       <label class="field">Stage${sel('stage', [['', 'Every stage'], ...Object.entries(state.meta.stages)], ui.stage ?? '')}</label>
-      <label class="field">Group the list${sel('groupBy', Object.entries(GROUPS), ui.groupBy ?? 'none')}</label>
+      <label class="field">Group by${sel('groupBy', Object.entries(GROUPS), groupOf())}</label>
       <div class="dialog-actions"><button type="button" class="btn ghost" data-reset>Clear all</button><span class="spacer"></span><button class="btn primary">Show</button></div>
     </form>`,
     {
       onOpen(d) {
         const f = d.querySelector('form');
         d.querySelector('[data-reset]').addEventListener('click', () => {
-          Object.assign(ui, { owner: '', region: '', stage: '', groupBy: 'none' });
+          Object.assign(ui, { owner: '', region: '', stage: '', groupBy: 'stage' });
           save();
           closeDialog();
           document.dispatchEvent(new CustomEvent('cc:rerender'));
@@ -571,8 +624,31 @@ async function openResults() {
   );
 }
 
-const GROUPS = { none: 'One list', owner: 'By SE', team: 'By team', region: 'By region', stage: 'By stage', outlook: 'By outlook' };
-const groupKey = (by, r) => (by === 'owner' ? r.owner.name : by === 'team' ? r.managers[0]?.name ?? r.owner.name : by === 'region' ? r.region || r.tenant?.regionLabel || 'No region' : by === 'stage' ? state.meta.stages[r.stage] : by === 'outlook' ? r.prediction?.label ?? '—' : '');
+const GROUPS = { stage: 'Stage', quarter: 'Closing quarter', owner: 'SE', team: 'Team (manager)', region: 'Region', health: 'Health', outlook: 'Outlook', endMonth: 'End month', apma: 'APMA report', task: 'SFDC task link', none: 'No grouping' };
+const groupOf = () => (GROUPS[ui.groupBy] ? ui.groupBy : 'stage');
+const STAGE_ORDER = ['pov', 'first_call', 'discovery', 'technical', 'on_hold', 'completed', 'won', 'lost', 'cancelled'];
+const groupKey = (by, r) =>
+  by === 'owner' ? r.owner.name
+  : by === 'team' ? r.managers[0]?.name ?? r.owner.name
+  : by === 'region' ? r.region || r.tenant?.regionLabel || 'No region'
+  : by === 'stage' ? state.meta.stages[r.stage] ?? r.stage
+  : by === 'outlook' ? r.prediction?.label ?? 'No outlook'
+  : by === 'health' ? healthOf(r)
+  : by === 'endMonth' ? (r.endDate ? new Date(`${String(r.endDate).slice(0, 7)}-15T12:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }) : 'No end date')
+  : by === 'quarter' ? (quarterLabel(r.closeQuarter) || 'No closing quarter')
+  : by === 'apma' ? (r.apma ? 'APMA report attached' : 'No APMA report')
+  : by === 'task' ? (r.sfTaskUrl ? 'SFDC task link given' : 'No SFDC task link')
+  : '';
+/** The rows in their groups, the groups in a sensible order (stages as the work goes, months by date, else A–Z). */
+function groupsOf(rows, by) {
+  const groups = new Map();
+  for (const r of rows) {
+    const k = groupKey(by, r);
+    if (!groups.has(k)) groups.set(k, { list: [], order: by === 'stage' ? STAGE_ORDER.indexOf(r.stage) : by === 'endMonth' ? String(r.endDate || '9999').slice(0, 7) : by === 'quarter' ? r.closeQuarter || '9999' : by === 'health' ? STATUS_RANK[k] ?? 9 : k });
+    groups.get(k).list.push(r);
+  }
+  return [...groups].sort((a, b) => (typeof a[1].order === 'number' ? a[1].order - b[1].order : String(a[1].order).localeCompare(String(b[1].order)))).map(([k, g]) => [k, g.list]);
+}
 
 export function feed(events, rows, { showOpp = true } = {}) {
   const byId = new Map(rows.map((r) => [r.id, r]));

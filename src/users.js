@@ -541,6 +541,13 @@ function cleanPrefs(p) {
   if (p.home === 'auto') out.home = undefined;
   // Notifications by email too (the bell in Kendra always has them).
   if (typeof p.notifyEmail === 'boolean') out.notifyEmail = p.notifyEmail;
+  // How the person left the Portfolio (tab, filters, grouping, sorting, columns): kept with them, not the browser.
+  if (p.portfolio && typeof p.portfolio === 'object' && !Array.isArray(p.portfolio)) {
+    try {
+      const json = JSON.stringify(p.portfolio);
+      if (json.length <= 20_000) out.portfolio = JSON.parse(json);
+    } catch {}
+  }
   return out;
 }
 

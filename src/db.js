@@ -130,14 +130,42 @@ export class Db {
     return fallback;
   }
 
+  /**
+   * Called after each save with (name, before, after) as text: what the store held before and holds now. The audit
+   * trail records the difference (src/changes.js).
+   */
+  onWrite = null;
+  #shadow = new Map();
+
   write(name, value) {
     this.#cache.set(name, value);
-    this.#vault.writeFile(path.join(this.#dir, `${name}.json`), JSON.stringify(value));
+    const file = path.join(this.#dir, `${name}.json`);
+    const json = JSON.stringify(value);
+    let before = this.#shadow.get(name);
+    if (before === undefined && this.onWrite) {
+      try {
+        before = fs.existsSync(file) ? JSON.stringify(this.#vault.readJson(file)) : 'null';
+      } catch {
+        before = 'null';
+      }
+    }
+    this.#vault.writeFile(file, json);
+    if (this.onWrite) {
+      this.#shadow.set(name, json);
+      if (before !== json) {
+        try {
+          this.onWrite(name, before, json);
+        } catch (error) {
+          console.error(`Recording the change to ${name} failed: ${error.message}`);
+        }
+      }
+    }
   }
 
   /** Forget what is held in memory (after a restore). */
   reload() {
     this.#cache.clear();
+    this.#shadow.clear();
   }
 
   seal(plain) {
