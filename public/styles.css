@@ -544,3 +544,29 @@ iframe.mailprev { width: 100%; height: 60vh; border: 1px solid var(--line, #e5e7
 .spill.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
 .spill.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
 .spill.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, transparent); }
+
+/* The side menu, as in the FTR command center: four places, then the linked app, help, the version and the licence. */
+.nav { gap: 2px; }
+.nav .brand { padding: 4px 10px 22px; }
+.nav .brand-tag { text-transform: uppercase; letter-spacing: 0.1em; font-size: 10px; }
+.nav-main, .nav-low { display: flex; flex-direction: column; gap: 2px; }
+.nav-low { margin-top: auto; }
+.nav a { font-weight: 500; padding: 9px 12px; }
+.nav .ico svg { stroke-width: 1.6; }
+.nav a.nav-version { display: block; padding: 2px 12px; margin-top: 12px; font-family: var(--mono, ui-monospace, monospace); font-size: 11.5px; color: var(--nav-muted); font-weight: 400; }
+.nav a.nav-version:hover { background: none; color: var(--nav-ink); }
+.nav-links { display: flex; gap: 6px; padding: 6px 12px 2px; font-size: 12px; color: var(--nav-muted); }
+.nav .nav-links a { display: inline; padding: 0; color: var(--nav-muted); font-weight: 400; border-radius: 0; }
+.nav .nav-links a:hover { background: none; color: var(--nav-ink); text-decoration: underline; }
+.nav-lic { padding: 2px 12px; font-size: 11px; color: var(--nav-muted); opacity: 0.8; }
+.nav .stage-pill { margin: 4px 12px 0; align-self: flex-start; }
+.tb-me { position: relative; }
+.tb-who { display: grid; text-align: right; background: none; border: 0; color: var(--ink); cursor: pointer; padding: 2px 6px; border-radius: 8px; font: inherit; line-height: 1.2; }
+.tb-who b { font-size: 13px; font-weight: 600; }
+.tb-who small { font-size: 11px; color: var(--muted); }
+.tb-who:hover { background: var(--panel-2); }
+.tb-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 190px; display: grid; padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.15); }
+.tb-menu[hidden] { display: none; }
+.tb-menu a, .tb-menu button { text-align: left; padding: 8px 10px; border-radius: 6px; color: var(--ink); background: none; border: 0; font: inherit; cursor: pointer; text-decoration: none; }
+.tb-menu a:hover, .tb-menu button:hover { background: var(--panel-2); }
+@media (max-width: 900px) { .tb-me { display: none; } }

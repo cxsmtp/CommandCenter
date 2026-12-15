@@ -2,6 +2,14 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.152 · 2026-12-15
+
+**A cleaner side menu, as in the FTR command center; no Show everything button**
+
+- Four places (Portfolio, Insights, Audit, Settings), then the FTR command center, Get help, the version, About and the licence
+- The person and Sign out move to a menu at the top right; New opportunity stays the Portfolio's main action
+- The Portfolio's count line no longer offers Show everything: each filter has its own cross
+
 ## 1.0.151 · 2026-12-15
 
 **Insights from facts, seamless refresh, trusted FTR certificate, backups copied to an Ubuntu server**

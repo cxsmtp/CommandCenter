@@ -96,6 +96,8 @@ const ICON = {
   plus: svg('<path d="M12 5v14M5 12h14"/>'),
   more: svg('<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>'),
   refresh: svg('<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>'),
+  ext: svg('<path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>'),
+  help: svg('<circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.5a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.4"/><circle cx="12" cy="17" r="0.6" fill="currentColor"/>'),
   out: svg('<path d="M15 4h4v16h-4"/><path d="M10 8l-4 4 4 4M6 12h10"/>'),
   audit: svg('<path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/>'),
   insights: svg('<path d="M4 19h16"/><path d="M7 15l3.5-4 3 2.5L18 8"/><circle cx="18" cy="8" r="1.4"/>'),
@@ -123,11 +125,14 @@ function shell() {
   root.innerHTML = `<div class="shell">
     <nav class="nav" id="nav" aria-label="Main">
       <div class="brand" title="${KENDRA_MEANING}">${markHtml()}<span><span class="brand-name">${esc(state.session.settings.orgName || 'Kendra')}</span><span class="brand-tag">${esc(state.session.settings.brand?.tagline ?? 'One line of sight')}</span></span></div>
-      ${NAV.map(([group, items]) => `<div class="nav-group">${group}</div>${items.filter(([, , , need]) => !need || can(need)).map(([id, ico, label]) => `<a href="#/${id}" ${r.view === id || (id === 'dashboard' && r.view === 'opp') ? 'aria-current="page"' : ''}><span class="ico">${ico}</span>${label}${id === 'dashboard' && attention ? `<span class="badge-n" title="Need attention">${attention}</span>` : ''}</a>`).join('')}`).join('')}
-      ${state.session.linked?.ftr ? `<div class="nav-group">Linked</div><a href="/link/ftr?to=%2F" target="_blank" rel="noopener" title="The FTR Credits Command Center, signed in as you"><span class="ico">${ICON.ftr}</span>FTR command center<span class="ext">↗</span></a>` : ''}
-      <div class="nav-group">Act</div>
-      ${can('opps.create') ? `<a href="#" data-action="new-opp"><span class="ico">${ICON.plus}</span>New opportunity</a>` : ''}
-      <div class="nav-foot"><b>${esc(u.name)}</b>${esc(u.roleLabel)}<span class="nav-links"><a class="nav-help" href="#/settings/help">Get help</a><button data-action="signout">Sign out</button></span>${state.session.version ? `<a class="nav-version" href="#/settings/${can('settings.manage') ? 'updates' : 'about'}" title="${can('settings.manage') ? 'Update & recovery' : 'About Kendra'}">Kendra ${esc(state.session.version)}</a>` : ''}${state.session.stage === 'staging' ? '<span class="stage-pill" title="This installation is marked Staging: new versions are tried here first">Staging</span>' : ''}</div>
+      <div class="nav-main">${NAV[0][1].filter(([, , , need]) => !need || can(need)).map(([id, ico, label]) => `<a href="#/${id}" ${r.view === id || (id === 'dashboard' && r.view === 'opp') ? 'aria-current="page"' : ''}><span class="ico">${ico}</span>${label}${id === 'dashboard' && attention ? `<span class="badge-n" title="Need attention">${attention}</span>` : ''}</a>`).join('')}</div>
+      <div class="nav-low">
+        ${state.session.linked?.ftr ? `<a href="/link/ftr?to=%2F" target="_blank" rel="noopener" title="The FTR Credits Command Center, signed in as you"><span class="ico">${ICON.ext}</span>FTR command center</a>` : ''}
+        <a href="#/settings/help"><span class="ico">${ICON.help}</span>Get help</a>
+        ${state.session.version ? `<a class="nav-version" href="#/settings/${can('settings.manage') ? 'updates' : 'about'}" title="${can('settings.manage') ? 'Versions and updates' : 'About Kendra'}">Kendra ${esc(state.session.version)}</a>` : ''}${state.session.stage === 'staging' ? '<span class="stage-pill" title="This installation is marked Staging: new versions are tried here first">Staging</span>' : ''}
+        <div class="nav-links"><a href="#/settings/about">About</a><span>·</span><a href="#/settings/about">Licence</a></div>
+        <div class="nav-lic">Internal use only</div>
+      </div>
     </nav>
     <div>
       ${state.session.viewing ? `<div class="viewas-bar" role="status"><span>👁 Viewing Kendra as <b>${esc(state.session.viewing.name)}</b>: what they see, read-only. Nothing can be changed.</span><button class="btn sm primary" data-action="viewas-stop">Back to my own view</button></div>` : ''}
@@ -136,6 +141,8 @@ function shell() {
         <div class="crumbs" id="crumbs"></div>
         <span class="refresh-note" id="refreshNote" aria-live="polite"></span>
         <button class="btn ghost" data-action="refresh-all" title="Read every POV tenant you can see, now">Refresh</button>
+        <span class="tb-me"><button class="tb-who" data-action="me" aria-haspopup="true" aria-expanded="false"><b>${esc(u.name)}</b><small>${esc(u.roleLabel)}</small></button>
+          <span class="tb-menu" id="meMenu" hidden><a href="#/settings/profile">Your profile &amp; look</a><a href="#/settings/help">Get help</a><button type="button" data-action="signout">Sign out</button></span></span>
         <button class="btn ghost bell" data-action="notices" aria-label="Notifications" aria-haspopup="dialog" title="Notifications"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0"/></svg><span class="badge-n" id="bellN" ${state.session.unread ? '' : 'hidden'}>${state.session.unread > 99 ? '99+' : state.session.unread || ''}</span></button>
       </header>
       <main id="main"></main>
@@ -490,6 +497,13 @@ document.addEventListener('click', async (e) => {
   const action = a?.dataset.action;
   if (action === 'menu') return $('#nav').classList.toggle('open');
   if (action === 'more') return openMore();
+  if (action === 'me') {
+    const m = $('#meMenu');
+    m.hidden = !m.hidden;
+    a.setAttribute('aria-expanded', String(!m.hidden));
+    return;
+  }
+  if (!e.target.closest('.tb-me') && $('#meMenu') && !$('#meMenu').hidden) $('#meMenu').hidden = true;
   if (action === 'signout') {
     // What was being typed stays on this browser no longer than the session.
     purgeDrafts({ all: true });
