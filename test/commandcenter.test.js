@@ -158,6 +158,47 @@ test('a POV can be cancelled with a reason and reopened; cancelled counts as clo
   assert.equal(back.endDate, '2027-02-01');
 });
 
+test('Insights: each POV’s score line by line; SE effectiveness with its parts, streaks and the end-of-day emails', async () => {
+  const ins = (await call('tl', '/api/insights')).body;
+  assert.ok(ins.scoreRules.length >= 6 && ins.effectivenessParts.length === 5 && ins.badges.length === 6);
+  const sam = ins.effectiveness.find((e) => e.id === ids.se1);
+  assert.ok(sam, 'the team lead sees their SE');
+  assert.equal(sam.parts.length, 5);
+  assert.ok(Array.isArray(ins.byQuarter));
+  const pov = (await call('tl', `/api/insights/pov/${ids.alpha}`)).body;
+  if (pov.prediction.explain) {
+    const sum = pov.prediction.explain.lines.reduce((t, l) => t + l.effect, 50);
+    assert.equal(sum, pov.prediction.explain.raw, 'the lines add up to the score');
+  }
+  assert.ok(Array.isArray(pov.compliance));
+  const se = (await call('tl', `/api/insights/se/${ids.se1}`)).body;
+  assert.equal(se.parts.length, 5);
+  assert.ok(se.povs.every((p) => p.items.every((i) => i.link.includes(`/#/opp/${p.id}/`))), 'every action links to where it is done');
+  assert.equal((await call('se1', `/api/insights/se/${ids.lead}`)).status, 404, 'an SE does not see their supervisor’s');
+  // The previews: the SE's email carries their supervisor's name; the supervisor's summary covers their own team.
+  const mail = (await call('se1', '/api/daily-mail/preview?kind=se')).body;
+  assert.match(mail.text, /Tia Lead/);
+  const summary = (await call('tl', '/api/daily-mail/preview?kind=summary')).body;
+  assert.match(summary.text, /Sam SE/);
+  assert.equal((await call('se1', `/api/daily-mail/preview?kind=summary&id=${ids.lead}`)).status, 403);
+  // The supervisor turns their team's emails off and on; an SE cannot.
+  assert.equal((await call('se1', '/api/daily-mail/team', { method: 'PUT', body: { on: false } })).status, 400);
+  assert.equal((await call('tl', '/api/daily-mail/team', { method: 'PUT', body: { on: false } })).body.teamMail, false);
+  assert.equal((await call('tl', `/api/insights/se/${ids.se1}`)).body.mailOn, false);
+  await call('tl', '/api/daily-mail/team', { method: 'PUT', body: { on: true } });
+  // Only an Admin sets the time and who else gets the summaries.
+  assert.equal((await call('tl', '/api/daily-mail', { method: 'PUT', body: { hour: 17 } })).status, 403);
+  assert.equal((await call('admin', '/api/daily-mail', { method: 'PUT', body: { tz: 'Not/AZone' } })).status, 400);
+  assert.equal((await call('admin', '/api/daily-mail', { method: 'PUT', body: { hour: 17, tz: 'Asia/Kolkata', alsoTo: [{ name: 'Ops', email: 'ops@x.com', team: ids.lead }, { email: 'bad' }] } })).status, 200);
+  const cfg = (await call('admin', '/api/daily-mail')).body;
+  assert.equal(cfg.hour, 17);
+  assert.deepEqual(cfg.alsoTo, [{ name: 'Ops', email: 'ops@x.com', team: ids.lead }]);
+  // Run now: the day's check and the streaks are kept even with no email server.
+  const run = (await call('admin', '/api/daily-mail/run', { method: 'POST', body: {} })).body;
+  assert.equal(run.skipped, 'no email server');
+  assert.ok((await call('admin', '/api/daily-mail')).body.last);
+});
+
 test('the audit: every change to a POV, field by field, with who made it and its value before and after', async () => {
   assert.equal((await call('tl', `/api/opportunities/${ids.beta}`, { method: 'PATCH', body: { amount: '$123k ARR' } })).status, 200);
   await new Promise((r) => setTimeout(r, 50));

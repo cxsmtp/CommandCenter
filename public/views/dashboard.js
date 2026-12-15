@@ -211,12 +211,25 @@ function tenantEnd(end, povEnd) {
 // The table's default columns are few and each answers a question: which POV (and whose, on which tenant), where
 // it stands, how long is left, how far it got, whether the tenant's licence holds, how it is likely to end, and what
 // needs doing. The single-value columns stay available under Columns.
-const timelineCell = (r) => {
-  if (!r.endDate) return '<span class="muted">—</span>';
-  const live = ['pov', 'technical', 'discovery', 'first_call'].includes(r.stage);
+// Short dates for the table: "1 Dec 26".
+const tableDay = (d) => {
+  const t = new Date(`${String(d).slice(0, 10)}T00:00:00Z`);
+  return Number.isNaN(t.getTime()) ? '' : `${t.getUTCDate()} ${t.toLocaleString('en', { month: 'short', timeZone: 'UTC' })} ${String(t.getUTCFullYear()).slice(2)}`;
+};
+const span = (a, b) => Math.round((Date.parse(`${String(b).slice(0, 10)}T00:00:00Z`) - Date.parse(`${String(a).slice(0, 10)}T00:00:00Z`)) / 86_400_000);
+// The POV's dates, start over end, and its days in a column of their own: how many left (or over), of how many.
+const datesCell = (r) => (!r.startDate && !r.endDate ? '<span class="muted">—</span>' : `<div class="pdates"><span><i>Start</i>${r.startDate ? tableDay(r.startDate) : '—'}</span><span class="${late(r) ? 'bad-t' : ''}"><i>End</i>${r.endDate ? tableDay(r.endDate) : '—'}</span></div>`);
+const daysCell = (r) => {
+  const total = r.startDate && r.endDate ? span(r.startDate, r.endDate) + 1 : null;
+  const live = ['pov', 'technical', 'discovery', 'first_call', 'on_hold'].includes(r.stage);
   const d = r.daysLeft;
-  const tag = !live || d == null ? '' : d < 0 ? `<span class="bad-t">${-d} d over</span>` : d === 0 ? '<span class="warn-t">ends today</span>' : `<span class="${d <= 7 ? 'warn-t' : 'muted'}">${d} d left</span>`;
-  return `${day(r.endDate)}${tag ? `<div class="small">${tag}</div>` : ''}`;
+  const toStart = r.startDate ? span(today(), r.startDate) : null;
+  const top = !live || d == null ? '<span class="muted">—</span>'
+    : r.stage !== 'pov' && toStart !== null && toStart > 0 ? `<b>${toStart}</b> <span class="muted">to start</span>`
+    : d < 0 ? `<b class="bad-t">${-d}</b> <span class="bad-t">over</span>`
+    : d === 0 ? '<b class="warn-t">ends today</b>'
+    : `<b class="${d <= 7 ? 'warn-t' : ''}">${d}</b> <span class="muted">left</span>`;
+  return `<div class="pdays"><span>${top}</span>${total ? `<span class="small muted">of ${total} d</span>` : ''}</div>`;
 };
 const progressCell = (r) => {
   const p = r.progress;
@@ -279,7 +292,8 @@ document.addEventListener('keydown', (e) => {
 });
 const COLS = [
   { key: 'pov', label: 'POV', on: true, filter: 'text', v: (r) => `${r.customer} ${r.owner.name} ${r.tenant?.tenant ?? ''}`, sortV: (r) => r.customer, html: (r) => `<b>${esc(r.customer)}</b><div class="small muted">${esc(r.owner.name)}${r.tenant ? ` · ${esc(r.tenant.tenant)}` : ''}${r.insightsOff ? ' · <span title="Insights does not count it">left out of Insights</span>' : ''}</div><div>${taskLink(r)}</div>${lateBadge(r)}` },
-  { key: 'timeline', label: 'Ends', on: true, num: true, filter: 'num', v: (r) => (['pov', 'technical', 'discovery', 'first_call'].includes(r.stage) ? r.daysLeft : null), html: timelineCell },
+  { key: 'timeline', label: 'POV dates', on: true, filter: 'text', v: (r) => `${r.startDate || ''} ${r.endDate || ''}`.trim(), sortV: (r) => r.endDate || null, html: datesCell },
+  { key: 'povdays', label: 'Days', tip: 'Days left (or over) of the POV’s length; planned POVs show the days to their start', on: true, num: true, filter: 'num', v: (r) => (['pov', 'technical', 'discovery', 'first_call', 'on_hold'].includes(r.stage) ? r.daysLeft : null), html: daysCell },
   { key: 'progress', label: 'Criteria', on: true, num: true, filter: 'num', v: (r) => (r.progress.total ? Math.round((100 * r.progress.met) / r.progress.total) : null), html: progressCell },
   { key: 'licence', label: 'Tenant', on: true, filter: 'text', v: (r) => r.live?.summary?.license?.end ?? (r.tenant ? '' : 'none'), html: licenceCell },
   { key: 'customer', label: 'Customer', on: false, filter: 'text', v: (r) => r.customer, html: (r) => `<b>${esc(r.customer)}</b>${r.name && r.name !== r.customer ? `<div class="small muted">${esc(r.name)}</div>` : ''}` },

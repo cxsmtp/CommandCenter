@@ -20,6 +20,17 @@ const clamp = (v) => Math.max(0, Math.min(100, Math.round(v)));
  * @param {object} row     its row in the portfolio (live summary, forecast, alerts, value…)
  * @param {object} ctx     { facts: tenantFacts(snapshot) or null, people: peopleActivity(snapshot) or null, now }
  */
+/** How the POV score is made, said once for the "How the score works" page. Every POV starts at 50. */
+export const SCORE_RULES = [
+  { factor: 'Pace', rules: ['Every criterion completed +30', 'On pace to finish by the end date +20', 'A little behind −10', 'No pace yet (nothing completed) −12', 'Behind: will not finish by the end date −25', 'No success criteria agreed −20'] },
+  { factor: 'Must-haves', rules: ['Share of must-haves completed: from −5 (none) to +15 (all)', 'More than half completed only by demonstration −4'] },
+  { factor: 'Tenant', rules: ['No tenant connected −20', 'Tenant cannot be read −15', 'Scanning in the last 2 days +8', 'No scans for more than 5 days −12', 'Failed scans in the last day −4'] },
+  { factor: 'Customer use', rules: ['Half or more of the customer’s users active this week +8', 'No customer user active this week −10'] },
+  { factor: 'Engagement', rules: ['No customer stakeholder recorded −5', 'Two or more sessions held +4'] },
+  { factor: 'Time left', rules: ['3 days or less left with criteria open −6'] },
+  { factor: 'Result', rules: ['70 and above: likely success · 40–69: at risk · below 40: unlikely', 'The score is kept between 0 and 100; a POV marked successful is 92, won 100, lost 0', 'Before the POV starts there is no score (too early)'] },
+];
+
 export function predict(opp, row, { now = Date.now() } = {}) {
   if (opp.stage === 'won') return { score: 100, label: 'Won', tone: 'ok', drivers: [] };
   if (opp.stage === 'lost') return { score: 0, label: 'Lost', tone: 'bad', drivers: [] };
@@ -27,45 +38,55 @@ export function predict(opp, row, { now = Date.now() } = {}) {
   if (['discovery', 'technical'].includes(opp.stage)) return { score: null, label: 'Too early', tone: '', drivers: [{ effect: 0, text: 'The POV has not started' }] };
   let score = 50;
   const drivers = [];
-  const add = (effect, text) => {
+  const add = (effect, text, factor = '') => {
     score += effect;
-    drivers.push({ effect, text });
+    drivers.push({ effect, text, factor });
   };
+  // What was looked at and changed nothing: shown in the breakdown so the score adds up in front of people.
+  const same = (text, factor) => drivers.push({ effect: 0, text, factor });
   const p = progressOf(opp);
   const f = row.forecast?.criteria;
   const s = row.live?.summary;
-  if (!p.total) add(-20, 'No success criteria agreed');
+  if (!p.total) add(-20, 'No success criteria agreed', 'Pace');
   else {
-    if (f?.state === 'done') add(30, 'Every criterion completed');
-    else if (f?.state === 'on-track') add(20, f.label);
-    else if (f?.state === 'at-risk') add(-10, f.label);
-    else if (f?.state === 'no-pace') add(-12, f.label);
-    else if (f?.state === 'late') add(-25, f.label);
-    if (p.must) add(Math.round((p.mustMet / p.must) * 20) - 5, `${p.mustMet} of ${p.must} must-haves completed`);
-    if (p.demonstrated && p.demonstrated / Math.max(1, p.met) > 0.5) add(-4, `${p.demonstrated} of ${p.met} completed only by demonstration`);
+    if (f?.state === 'done') add(30, 'Every criterion completed', 'Pace');
+    else if (f?.state === 'on-track') add(20, f.label, 'Pace');
+    else if (f?.state === 'at-risk') add(-10, f.label, 'Pace');
+    else if (f?.state === 'no-pace') add(-12, f.label, 'Pace');
+    else if (f?.state === 'late') add(-25, f.label, 'Pace');
+    else same(`${p.met} of ${p.total} criteria completed`, 'Pace');
+    if (p.must) add(Math.round((p.mustMet / p.must) * 20) - 5, `${p.mustMet} of ${p.must} must-haves completed`, 'Must-haves');
+    else same('No criterion marked must-have', 'Must-haves');
+    if (p.demonstrated && p.demonstrated / Math.max(1, p.met) > 0.5) add(-4, `${p.demonstrated} of ${p.met} completed only by demonstration`, 'Must-haves');
   }
-  if (!opp.tenant) add(-20, 'No Checkmarx One tenant connected');
-  else if (row.live?.health === 'failed') add(-15, 'The tenant cannot be read');
+  if (!opp.tenant) add(-20, 'No Checkmarx One tenant connected', 'Tenant');
+  else if (row.live?.health === 'failed') add(-15, 'The tenant cannot be read', 'Tenant');
   else if (s) {
     const quietDays = s.lastActivityAt ? (now - Date.parse(s.lastActivityAt)) / DAY : Infinity;
-    if (quietDays <= 2) add(8, 'Scanning in the last 2 days');
-    else if (quietDays > 5) add(-12, quietDays === Infinity ? 'No scans yet' : `No scans for ${Math.floor(quietDays)} days`);
-    if (s.failed24h) add(-4, `${s.failed24h} failed scan${s.failed24h > 1 ? 's' : ''} in the last day`);
+    if (quietDays <= 2) add(8, 'Scanning in the last 2 days', 'Tenant');
+    else if (quietDays > 5) add(-12, quietDays === Infinity ? 'No scans yet' : `No scans for ${Math.floor(quietDays)} days`, 'Tenant');
+    else same(`Last scan ${Math.floor(quietDays)} days ago`, 'Tenant');
+    if (s.failed24h) add(-4, `${s.failed24h} failed scan${s.failed24h > 1 ? 's' : ''} in the last day`, 'Tenant');
     const u = s.users;
     if (u?.total) {
       const share = (u.active + u.quiet) / u.total;
-      if (share >= 0.5) add(8, `${u.active + u.quiet} of ${u.total} customer users active this week`);
-      else if (u.active + u.quiet === 0) add(-10, 'No customer user active this week');
+      if (share >= 0.5) add(8, `${u.active + u.quiet} of ${u.total} customer users active this week`, 'Customer use');
+      else if (u.active + u.quiet === 0) add(-10, 'No customer user active this week', 'Customer use');
+      else same(`${u.active + u.quiet} of ${u.total} customer users active this week`, 'Customer use');
     }
   }
   const customers = (opp.stakeholders ?? []).filter((x) => x.side === 'customer');
-  if (!customers.length) add(-5, 'No customer stakeholder recorded');
-  if ((opp.sessions ?? []).length >= 2) add(4, `${opp.sessions.length} sessions held`);
-  if (row.daysLeft !== null && row.daysLeft <= 3 && p.total > p.met) add(-6, `${Math.max(0, row.daysLeft)} days left with ${p.total - p.met} criteria open`);
+  if (!customers.length) add(-5, 'No customer stakeholder recorded', 'Engagement');
+  else same(`${customers.length} customer stakeholder${customers.length === 1 ? '' : 's'} recorded`, 'Engagement');
+  if ((opp.sessions ?? []).length >= 2) add(4, `${opp.sessions.length} sessions held`, 'Engagement');
+  else same(`${(opp.sessions ?? []).length} session${(opp.sessions ?? []).length === 1 ? '' : 's'} recorded (2 or more add 4)`, 'Engagement');
+  if (row.daysLeft !== null && row.daysLeft <= 3 && p.total > p.met) add(-6, `${Math.max(0, row.daysLeft)} days left with ${p.total - p.met} criteria open`, 'Time left');
+  const raw = score;
+  const lines = [...drivers];
   score = clamp(score);
   const label = score >= 70 ? 'Likely success' : score >= 40 ? 'At risk' : 'Unlikely';
-  drivers.sort((a, b) => Math.abs(b.effect) - Math.abs(a.effect));
-  return { score, label, tone: score >= 70 ? 'ok' : score >= 40 ? 'warn' : 'bad', drivers: drivers.slice(0, 6) };
+  const moved = drivers.filter((d) => d.effect).sort((a, b) => Math.abs(b.effect) - Math.abs(a.effect));
+  return { score, label, tone: score >= 70 ? 'ok' : score >= 40 ? 'warn' : 'bad', drivers: moved.slice(0, 6), explain: { base: 50, lines, raw, capped: raw !== score } };
 }
 
 /** What is missing or going wrong now, most serious first. */

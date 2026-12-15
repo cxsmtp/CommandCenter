@@ -2,6 +2,25 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.144 · 2026-12-15
+
+**Insights you can open, SE effectiveness, end-of-day emails with streaks and badges**
+
+- Each POV's score opens line by line: from 50, each thing that moved it, to
+  the score; with what to update today and what stands in its way
+- "How the score works": every rule, the effectiveness parts and the badges
+- SE effectiveness (0-100) from POV progress, meetings, notes, time to closure
+  and records up to date; each part explained POV by POV; kept every day
+- By closing quarter: POVs, running, expected successes, likely, late
+- End-of-day email to each SE: what to update with a direct link and the
+  action, or a thank-you with their streak; badges at 2 and 4 weeks, a quarter,
+  6 and 9 months and a year. Sent in the supervisor's name, replies to them
+- The supervisor gets a daily summary of their SEs, and a weekly one
+- Supervisors turn their team's emails on or off; Admins set the time, the
+  time zone, the weekly day and anyone else who gets the summaries
+- Portfolio: POV start and end on two short lines, and the days left of the
+  POV's length in their own column
+
 ## 1.0.143 · 2026-12-15
 
 **Audit tab, Portfolio tabs and grouping, closing quarter, kept views**

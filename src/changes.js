@@ -6,7 +6,7 @@
  */
 
 /** Stores not recorded field by field: sign-in sessions, notifications and alerts, caches and the trail itself. */
-export const SKIP = new Set(['sessions', 'audit', 'insightsHistory', 'notices', 'alerts', 'ftrProjections', 'outbox', 'drill']);
+export const SKIP = new Set(['sessions', 'audit', 'insightsHistory', 'notices', 'alerts', 'ftrProjections', 'outbox', 'drill', 'seDaily']);
 
 const SECRET_KEY = /pass(word)?|secret|token|api_?key|apikey|salt|hash|private|credential|totp|otp|cookie/i;
 const SEALED = /^[A-Za-z0-9+/]{16}\.[A-Za-z0-9+/=]{20,}\.[A-Za-z0-9+/=]*$/;

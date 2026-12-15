@@ -27,7 +27,7 @@ const MANAGE = () => can('settings.manage');
 const ALL = () => true;
 const TABS = [
   ['You', [['profile', 'Your profile & look', ALL]]],
-  ['People', [['people', 'People', ALL], ['teams', 'Teams', ALL], ['roles', 'Roles & permissions', () => can('roles.manage')], ['signin', 'Sign-in', MANAGE]]],
+  ['People', [['people', 'People', ALL], ['teams', 'Teams', ALL], ['dailymail', 'Daily emails', ALL], ['roles', 'Roles & permissions', () => can('roles.manage')], ['signin', 'Sign-in', MANAGE]]],
   ['POVs', [['capabilities', 'Capabilities & criteria', ALL], ['presentations', 'Presentation templates', () => can('templates.manage')], ['salesforce', 'Salesforce', MANAGE]]],
   ['Records', [['audit', 'Audit log', () => can('audit.view')]]],
   ['System', [['general', 'General', MANAGE], ['branding', 'Branding', MANAGE], ['email', 'Email (SMTP)', MANAGE], ['sso', 'Single sign-on', MANAGE], ['linked', 'Linked apps', MANAGE], ['https', 'HTTPS & network', MANAGE], ['updates', 'Updates', MANAGE], ['backups', 'Backups & health', MANAGE], ['help', 'Get help', ALL], ['about', 'About', ALL]]],
@@ -42,6 +42,7 @@ const META = {
   teams: ['The team structure: each leader and everyone below them. A leader sees their team’s POVs, and every team below it.'],
   roles: ['What each role may do. Admins may do everything; what people see always follows the reporting tree.'],
   signin: [ADMINS, true],
+  dailymail: ['At the end of each working day, each SE gets what to update on their POVs (or a thank-you), and their supervisor a summary of the team; each week too.'],
   presentations: ['The decks shared with customers: each template’s slides as they will look, their order, the design of each slide and its words. A new PowerPoint is read by itself.'],
   capabilities: ['What a POV can prove (and how Kendra reads it from Checkmarx One), the business goals, the success criteria templates and the customer presentations.'],
   salesforce: [ADMINS, true],
@@ -121,6 +122,7 @@ export async function renderSettings(main, tab, { crumbs, applyLook }) {
   const linked = state.session.linked ?? null;
   const pages = {
     profile, general: organisation, branding, email, roles, salesforce, backups: system, signin: security, https: network, updates, about, linked: linkedPage, help: helpPage, sso: ssoPage,
+    dailymail: () => dailyMailPage(body),
     people: () => renderPeople(body, { linked }),
     teams: () => renderTeams(body, { linked }),
     audit: () => renderAudit(body, { crumbs: () => {} }),
@@ -885,4 +887,66 @@ async function sharePointPanel(body) {
       sharePointPanel(body);
     }
   });
+}
+
+// ——— Daily emails: the supervisor's switch for their team; Kendra's time and who else gets the summaries (Admin) ———
+async function dailyMailPage(body) {
+  const { mailPreview } = await import('./insights.js');
+  const d = await api('/daily-mail');
+  const DAYS = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+  const team = d.supervisor
+    ? `<section class="panel st-panel"><div class="st-ph"><h2>Your team</h2><span class="st-aside"><span class="status ${d.teamMail && d.enabled ? 'on' : 'off'}"><i></i>${d.teamMail && d.enabled ? 'On' : 'Off'}</span></span></div>
+      <p class="st-note">${d.team.length} ${d.team.length === 1 ? 'person reports' : 'people report'} to you. Each gets, at the end of each working day, what to update on their POVs with a direct link and the action needed, or a thank-you when everything is up to date (with their streak and badges). The email carries your name, and replies come to you. You get the summary of their day, and of their week on ${DAYS[d.weeklyOn]}.</p>
+      <form id="dmTeam" class="st-form"><label class="opt"><input type="checkbox" name="on" ${d.teamMail ? 'checked' : ''}><span><b>Send the end-of-day emails to my team, and the summary to me</b><small>Off: nobody in your team gets them, and you get no summary.</small></span></label></form>
+      <div class="st-form dm-acts"><button type="button" class="btn" data-prev="kind=summary">Preview my daily summary</button><button type="button" class="btn" data-prev="kind=weekly">Preview my weekly summary</button>${d.team.length ? `<select id="dmSe" aria-label="Preview the email of">${d.team.map((u) => `<option value="${esc(u.id)}">${esc(u.name)}</option>`).join('')}</select><button type="button" class="btn" id="dmSePrev">Preview their email</button>` : ''}</div>
+      <div class="st-foot" id="dmTeamSaved">Saved as you change it.</div></section>`
+    : `<section class="panel st-panel"><div class="st-ph"><h2>Your end-of-day email</h2></div><p class="st-note">At the end of each working day you get what to update on your POVs, each with a direct link and the action needed, or a thank-you when everything is up to date. Two weeks in a row up to date earns your first badge. Your supervisor turns these on or off for the team.</p>
+      <div class="st-form dm-acts"><button type="button" class="btn" data-prev="kind=se">Preview my email today</button></div></section>`;
+  const admin = d.admin
+    ? `<section class="panel st-panel" style="margin-top:16px"><div class="st-ph"><h2>For everyone</h2><span class="st-aside">Admins only</span></div>
+      ${d.mailReady ? '' : '<p class="st-note warn-t">No email server is set up yet (System → Email): nothing is sent until one is. The daily check, the streaks and the badges run anyway.</p>'}
+      ${d.linksTo ? `<p class="st-note">Links in the emails open ${esc(d.linksTo)}.</p>` : '<p class="st-note warn-t">Set CC_PUBLIC_URL to the address people use, so the links in the emails open Kendra.</p>'}
+      <form id="dmAll" class="st-form">
+        <label class="opt"><input type="checkbox" name="enabled" ${d.enabled ? 'checked' : ''}><span><b>Send the end-of-day emails</b><small>Off: no SE or supervisor gets them, whatever their own setting.</small></span></label>
+        <div class="row" style="gap:12px;flex-wrap:wrap">
+          <label class="field">Sent at<select name="hour">${Array.from({ length: 12 }, (_, i) => i + 12).map((h) => `<option value="${h}" ${h === d.hour ? 'selected' : ''}>${h}:00</option>`).join('')}</select></label>
+          <label class="field">Time zone<input name="tz" value="${esc(d.tz)}" placeholder="Asia/Kolkata"></label>
+          <label class="field">Weekly summary on<select name="weeklyOn">${[1, 2, 3, 4, 5].map((n) => `<option value="${n}" ${n === d.weeklyOn ? 'selected' : ''}>${DAYS[n]}</option>`).join('')}</select></label>
+        </div>
+        <div class="field"><b>Others who get the summaries</b> <span class="small muted">Only each SE and their own supervisor get them, unless you add someone here.</span>
+          <table class="itable dm-table"><thead><tr><th>Name</th><th>Email</th><th>For the team of</th><th></th></tr></thead><tbody id="dmExtra">${d.alsoTo.map((x, i) => extraRow(x, i, d.managers)).join('')}</tbody></table>
+          </div><div class="dm-acts" style="padding:0"><button type="button" class="btn sm" id="dmAdd">Add someone</button></div>
+      </form>
+      <div class="st-form dm-acts"><button type="button" class="btn" id="dmRun">Send today’s emails now</button><span class="small muted">${d.last ? `Last sent for ${esc(d.last)}` : 'Not sent yet'}</span></div>
+      <div class="st-foot" id="dmAllSaved">Saved as you change it.</div>
+      ${d.managers.length ? `<div class="st-form"><b>Each supervisor’s team</b><table class="itable dm-table"><thead><tr><th>Supervisor</th><th>Their team’s emails</th></tr></thead><tbody>${d.managers.map((m) => `<tr><td>${esc(m.name)}</td><td><label><input type="checkbox" data-mgr="${esc(m.id)}" ${m.teamMail ? 'checked' : ''}> On</label></td></tr>`).join('')}</tbody></table></div>` : ''}
+    </section>`
+    : '';
+  body.innerHTML = `${SAVES}${team}${admin}`;
+  for (const b of body.querySelectorAll('[data-prev]')) b.addEventListener('click', () => mailPreview(b.dataset.prev));
+  body.querySelector('#dmSePrev')?.addEventListener('click', () => mailPreview(`kind=se&id=${encodeURIComponent($('#dmSe').value)}`));
+  if ($('#dmTeam')) autosave($('#dmTeam'), async (f) => api('/daily-mail/team', { method: 'PUT', body: { on: f.on.checked } }), $('#dmTeamSaved'));
+  if (!d.admin) return;
+  const extras = () => [...body.querySelectorAll('#dmExtra tr')].map((tr) => ({ name: tr.querySelector('[name=xname]').value, email: tr.querySelector('[name=xemail]').value, team: tr.querySelector('[name=xteam]').value }));
+  const form = $('#dmAll');
+  const { run } = autosave(form, async (f) => api('/daily-mail', { method: 'PUT', body: { enabled: f.enabled.checked, hour: f.hour.value, tz: f.tz.value, weeklyOn: f.weeklyOn.value, alsoTo: extras().filter((x) => x.email) } }), $('#dmAllSaved'));
+  $('#dmAdd').addEventListener('click', () => {
+    $('#dmExtra').insertAdjacentHTML('beforeend', extraRow({ name: '', email: '', team: '' }, Date.now(), d.managers));
+  });
+  body.querySelector('#dmExtra').addEventListener('click', (e) => {
+    if (!e.target.closest('[data-del]')) return;
+    e.target.closest('tr').remove();
+    run();
+  });
+  $('#dmRun').addEventListener('click', async () => {
+    const r = await attempt(() => api('/daily-mail/run', { method: 'POST', body: {} }));
+    if (r) toast(r.skipped ? `Not sent: ${r.skipped}` : `${r.sent} email${r.sent === 1 ? '' : 's'} sent${r.failed?.length ? `, ${r.failed.length} not sent (see Backups & health)` : ''}`);
+  });
+  for (const c of body.querySelectorAll('[data-mgr]')) c.addEventListener('change', async () => {
+    const r = await attempt(() => api('/daily-mail/team', { method: 'PUT', body: { managerId: c.dataset.mgr, on: c.checked } }));
+    if (!r) c.checked = !c.checked;
+  });
+}
+function extraRow(x, i, managers) {
+  return `<tr><td><input name="xname" value="${esc(x.name)}" aria-label="Name"></td><td><input name="xemail" type="email" value="${esc(x.email)}" aria-label="Email"></td><td><select name="xteam" aria-label="For the team of"><option value="">Everyone</option>${managers.map((m) => `<option value="${esc(m.id)}" ${m.id === x.team ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></td><td><button type="button" class="btn sm" data-del aria-label="Remove">✕</button></td></tr>`;
 }

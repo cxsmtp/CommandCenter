@@ -252,8 +252,10 @@ export class Mailer {
     await this.#transport().sendMail({ from: this.#from(), to, subject: 'Kendra test email', text: 'Your email server works with Kendra.' });
   }
 
-  async send(msg, { replyTo, attachments = [], bcc = [] } = {}) {
-    const info = await this.#transport().sendMail({ from: this.#from(), replyTo: replyTo || undefined, to: msg.to, cc: msg.cc, bcc: bcc.length ? bcc : undefined, subject: msg.subject, text: msg.body, attachments });
+  /** `fromName` shows another name on the server's own address (the email still comes from that address). */
+  async send(msg, { replyTo, attachments = [], bcc = [], fromName = '' } = {}) {
+    const from = fromName && this.settings.from ? { name: fromName, address: this.settings.from } : this.#from();
+    const info = await this.#transport().sendMail({ from, replyTo: replyTo || undefined, to: msg.to, cc: msg.cc, bcc: bcc.length ? bcc : undefined, subject: msg.subject, text: msg.body, html: msg.html || undefined, attachments });
     return info.messageId ?? '';
   }
 

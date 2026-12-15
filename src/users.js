@@ -541,6 +541,8 @@ function cleanPrefs(p) {
   if (p.home === 'auto') out.home = undefined;
   // Notifications by email too (the bell in Kendra always has them).
   if (typeof p.notifyEmail === 'boolean') out.notifyEmail = p.notifyEmail;
+  // A supervisor's switch for their team's end-of-day emails (on unless they turn it off).
+  if (typeof p.teamMail === 'boolean') out.teamMail = p.teamMail;
   // How the person left the Portfolio (tab, filters, grouping, sorting, columns): kept with them, not the browser.
   if (p.portfolio && typeof p.portfolio === 'object' && !Array.isArray(p.portfolio)) {
     try {
