@@ -50,6 +50,8 @@ import { lockDataDir, preflight, AdminAlerts, ErrorLog, verifyManifest } from '.
 import { readApma, cleanApma, forAnotherCustomer } from './apma.js';
 import { TOOLCHAIN, POV_ROLES, PLAN_DEFAULTS, DEVSECOPS } from './toolchain.js';
 import { predict, gaps, rollups, dayReading, insightsMore, SCORE_RULES } from './insights.js';
+import { readable as auditReadable, merged as auditMerged } from './audit-view.js';
+import { reportCard, targetOf, cleanTarget, quarterSpan } from './report-card.js';
 import { compliance as complianceOf, effectiveness as effectivenessOf, streak as streakStep, streakDays, badgesHeld, BADGES, EFFECTIVENESS_PARTS } from './effectiveness.js';
 import { seMail, summaryMail } from './daily-mail.js';
 import { flowView } from './flow.js';
@@ -80,7 +82,7 @@ const MAX_BODY = 512 * 1024;
 const DAY = 86_400_000;
 const KINDS = new Set(['stakeholders', 'sessions', 'notes', 'tasks', 'criteria']);
 const POLLED_STAGES = new Set(['pov']);
-const DEFAULT_SETTINGS = { orgName: 'Kendra', refreshMinutes: 10, defaultTheme: 'orbit', defaultMode: 'light', lookForAll: false, weeklyDrafts: true, reportStyle: 'classic' };
+const DEFAULT_SETTINGS = { orgName: 'Kendra', refreshMinutes: 10, defaultTheme: 'orbit', defaultMode: 'light', lookForAll: false, weeklyDrafts: true, reportStyle: 'classic', salesRegions: ['AMA', 'AMS', 'Europe'] };
 
 export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT, 'data'), collectFn, verifyKey = defaultVerify, secureCookies = process.env.CC_SECURE_COOKIES === 'true', updaterOptions = null, backupOptions = null, startBackground = true, tls = false } = {}) {
   // HTTPS served here (src/tls.js): the given certificate, else a self-signed one; cookies are then always Secure.
@@ -264,6 +266,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   // The audit trail: every change (kept for good) and every request (kept CC_ACCESS_DAYS days), chained and encrypted.
   const trail = new Trail({ dataDir, vault: db.vault });
   const audit = new Audit(db, trail);
+  // Each entry carries the request it came from, so an action and the fields it changed read as one (src/audit-view.js).
+  audit.ridOf = () => acting.getStore()?.rid;
   // Every change to the data, field by field (src/changes.js): who made it (the request it came from, else Kendra
   // itself), what each field was and became, and which POV or record it is in.
   const acting = new AsyncLocalStorage();
@@ -273,6 +277,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     const ctx = acting.getStore();
     const who = ctx ? (ctx.user ??= (() => { try { return users.fromToken(cookie(ctx.req, 'cc_session'), { slide: false }); } catch { return null; } })()) : null;
     const via = ctx ? `${ctx.req.method} ${ctx.path}` : 'Kendra itself (a scheduled read or job)';
+    const rid = ctx?.rid;
     setImmediate(() => {
       try {
         const changes = dataDiff(JSON.parse(beforeText ?? 'null'), JSON.parse(afterText));
@@ -290,6 +295,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
             byName: who?.name ?? (ctx ? '' : 'Kendra'),
             role: who?.role ?? '',
             type: 'data',
+            ...(rid ? { rid } : {}),
             what: `${STORE_LABEL[name] ?? name}${top?.name && !isOpp ? ` “${top.name}”` : ''}: ${diffSummary(list)}`,
             ...(isOpp ? { opp: top.id, customer: top.name } : {}),
             detail: { store: name, record: top?.name ?? '', via, changes: list },
@@ -303,7 +309,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   const templates = new Templates(db, { users, catalog });
   opps.onHistory = ({ opp, actor, what }) => {
     const who = actor?.id ? users.get(actor.id) ?? actor : null;
-    trail.change({ by: who?.id ?? '', byName: who?.name ?? 'Kendra', role: who?.role ?? '', type: 'opportunity', what, opp: opp.id, customer: opp.customer });
+    const rid = acting.getStore()?.rid;
+    trail.change({ by: who?.id ?? '', byName: who?.name ?? 'Kendra', role: who?.role ?? '', type: 'opportunity', what, opp: opp.id, customer: opp.customer, ...(rid ? { rid } : {}) });
   };
   const ai = new AiActions({ db });
   const orgRates = () => ratesFor(db.read('settings', {}).valueRates ?? {});
@@ -798,7 +805,24 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const own = rows.filter((r) => r.owner.id === u.id);
       return { id: u.id, name: u.name, role: u.role, roleLabel: u.roleLabel, managerId: u.managerId, opportunities: own.length, povs: own.filter((r) => r.stage === 'pov').length, attention: own.filter((r) => !r.muted && r.alerts.some((a) => a.level === 'bad')).length };
     });
-    return { at: new Date(now).toISOString(), intervalMinutes: monitor.intervalMs / 60_000, totals, forecast: portfolioForecast(rows, now), rows, events, activity, people };
+    return { at: new Date(now).toISOString(), intervalMinutes: monitor.intervalMs / 60_000, totals, forecast: portfolioForecast(rows, now), rows, events, activity, people, reportCard: cardFor(viewer, list, rows, owner, now) };
+  }
+
+  /** The quarter's report card for what the viewer sees: their own, or their team's with each SE's. */
+  function cardFor(viewer, list, rows, owner, now) {
+    const pairs = list.map((o, i) => ({ opp: o, row: rows[i] }));
+    const self = !owner && !users.descendants(viewer.id).size && viewer.role !== 'admin';
+    const ids = new Set(list.map((o) => o.ownerId).filter(Boolean));
+    if (self) ids.add(viewer.id);
+    const seen = users.visibleIds(viewer);
+    const people = [...ids].filter((id) => seen.has(id)).map((id) => ({ id, name: users.get(id)?.name ?? 'Former member' })).sort((a, b) => a.name.localeCompare(b.name));
+    const card = reportCard(self ? pairs.filter(({ opp }) => opp.ownerId === viewer.id) : pairs, self ? people.filter((p) => p.id === viewer.id) : people, db.read('targets', {}), { now });
+    const st = seStore();
+    const tday = clockIn(dailyCfg().tz).day;
+    for (const p of card.people) p.streak = streakDays(st.streaks[p.id], tday);
+    card.team.streak = self ? card.people[0]?.streak ?? 0 : null;
+    const slim = (f) => ({ ...f, won: { ...f.won, list: undefined }, pipeline: { ...f.pipeline, list: undefined }, winRate: { ...f.winRate, list: undefined }, onTime: { ...f.onTime, list: undefined }, upToDate: { ...f.upToDate, list: undefined }, meetings: { count: f.meetings.count } });
+    return { self, span: card.span, team: card.team, people: card.people.map(slim), canTarget: can(viewer, 'settings.manage') || users.descendants(viewer.id).size > 0 };
   }
 
   function detail(viewer, opp) {
@@ -1174,6 +1198,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       if ('lookForAll' in b) all.lookForAll = Boolean(b.lookForAll);
       if ('weeklyDrafts' in b) all.weeklyDrafts = Boolean(b.weeklyDrafts);
       if (['classic', 'team'].includes(b.reportStyle)) all.reportStyle = b.reportStyle;
+      if ('salesRegions' in b) all.salesRegions = [...new Set((Array.isArray(b.salesRegions) ? b.salesRegions : String(b.salesRegions ?? '').split(',')).map((r) => text(r, 40)).filter(Boolean))].slice(0, 20);
       db.write('settings', all);
       audit.record(user, 'settings', `Changed organisation settings: ${Object.keys(b).join(', ')}`);
       monitor.setInterval(all.refreshMinutes);
@@ -1638,7 +1663,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const from = /^\d{4}-\d{2}-\d{2}$/.test(q.get('from') ?? '') ? q.get('from') : '';
       const to = /^\d{4}-\d{2}-\d{2}$/.test(q.get('to') ?? '') ? q.get('to') : '';
       if (route === 'GET /audit/export') {
-        const { records } = trail.query(stream, { match, from, to, limit: 50_000 });
+        const nameOf = (id) => users.get(id)?.name ?? opps.get(id)?.customer ?? '';
+        const records = stream === 'access' ? trail.query(stream, { match, from, to, limit: 50_000 }).records : auditMerged(trail.query(stream, { match, from, to, limit: 50_000 }).records, { nameOf }).map((r) => ({ ...r, what: [r.headline, ...r.lines.map((l) => `${l.field}: ${l.before} → ${l.after}`)].join(' | ') }));
         audit.record(user, 'audit', `Exported ${records.length} ${stream === 'access' ? 'requests' : 'changes'} from the audit trail`);
         const cols = stream === 'access' ? ['seq', 'at', 'byName', 'role', 'ip', 'ua', 'method', 'path', 'status', 'ms', 'customer', 'hash'] : ['seq', 'at', 'byName', 'role', 'type', 'what', 'customer', 'hash'];
         const cell = (v) => `"${String(v ?? '').replace(/"/g, '""').replace(/^[=+\-@]/, "'$&")}"`;
@@ -1648,7 +1674,9 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const before = Number(q.get('before')) || Infinity;
       const page = trail.query(stream, { match, before, from, to, limit: Math.min(200, Number(q.get('limit')) || 100) });
       const chain = trail.verify(stream);
-      return send(res, 200, { kind: stream, records: page.records, next: page.next, chain, keepDays: stream === 'access' ? trail.accessDays : null, people: user.role === 'admin' ? state_people() : state_people(visible) });
+      const nameOf = (id) => users.get(id)?.name ?? opps.get(id)?.customer ?? '';
+      const records = stream === 'access' ? page.records : type ? page.records.map((r) => ({ ...r, ...auditReadable(r, { nameOf }) })).filter((r) => !r.empty) : auditMerged(page.records, { nameOf });
+      return send(res, 200, { kind: stream, records, next: page.next, chain, keepDays: stream === 'access' ? trail.accessDays : null, people: user.role === 'admin' ? state_people() : state_people(visible) });
     }
 
     // Capability catalogue
@@ -1935,7 +1963,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const region = url.searchParams.get('region');
       // POVs left out of Insights (tests, internal, demos) count nowhere here.
       const counted = o.rows.filter((r) => !r.insightsOff);
-      const rows = region ? counted.filter((r) => r.region === region || r.tenant?.regionLabel === region) : counted;
+      const rows = region ? counted.filter((r) => r.region === region) : counted;
       recordReading();
       const more = insightsMore(rows, { oppOf: (id) => opps.get(id), catalog, history: db.read('insightsHistory', {}) });
       // SE effectiveness of the SEs the viewer can see (themselves and their team), with today's check and streak.
@@ -1968,7 +1996,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         g.list.push({ id: r.id, customer: r.customer, owner: r.owner.name, score: sc ?? null, stage: r.stage, acv: r.acv ?? null });
       }
       const byQuarter = [...quarters.values()].map((g) => ({ ...g, expected: Math.round(g.expected * 10) / 10, amount: Math.round(g.amount), acvWeighted: Math.round(g.acvWeighted) })).sort((a, b) => (a.quarter || '9999').localeCompare(b.quarter || '9999'));
-      return send(res, 200, { at: o.at, ...rollups(rows, { teamOf, regionOf }), more, effectiveness, effectivenessParts: EFFECTIVENESS_PARTS, badges: BADGES, byQuarter, scoreRules: SCORE_RULES, regions: [...new Set(o.rows.map((r) => r.region).filter(Boolean))].sort(), tenantRegions: [...new Set(o.rows.map((r) => r.tenant?.regionLabel).filter(Boolean))].sort() });
+      return send(res, 200, { at: o.at, ...rollups(rows, { teamOf, regionOf }), more, effectiveness, effectivenessParts: EFFECTIVENESS_PARTS, badges: BADGES, byQuarter, scoreRules: SCORE_RULES, regions: settings().salesRegions?.length ? settings().salesRegions : [...new Set(o.rows.map((r) => r.region).filter(Boolean))].sort() });
     }
     // Notes from the SE's manager on a POV: an action for the SE; the SE marks it done and replies.
     if (route === 'POST /opportunities/:id/manager-notes') {
@@ -2011,6 +2039,45 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     }
     // The end-of-day emails: Kendra's settings (Admin), the supervisor's own switch for their team, a preview, and a run now.
     // The order of the Portfolio's columns, for everyone (the Admin drags a heading). Empty: the default order.
+    // The quarter's targets: one for every SE (Admin) and one per person (Admin, or the person's supervisor).
+    if (route === 'GET /targets') {
+      const span = quarterSpan();
+      const quarters = [0, 1, 2, 3].map((i) => { const d = new Date(`${span.start}T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + 3 * i); return `${d.getUTCFullYear()}-Q${Math.floor(d.getUTCMonth() / 3) + 1}`; });
+      const quarter = quarters.includes(url.searchParams.get('quarter')) ? url.searchParams.get('quarter') : span.quarter;
+      const all = db.read('targets', {});
+      const t = all[quarter] ?? {};
+      const manage = can(user, 'settings.manage');
+      const below = users.descendants(user.id);
+      const list = users.list().filter((u) => u.active !== false && (manage || below.has(u.id) || u.id === user.id));
+      return send(res, 200, {
+        quarter, quarters, manage,
+        default: { wins: t.wins ?? null, acv: t.acv ?? null },
+        people: list.map((u) => ({ id: u.id, name: u.name, team: teamOf(u.id), own: { wins: t.people?.[u.id]?.wins ?? null, acv: t.people?.[u.id]?.acv ?? null }, target: targetOf(all, u.id, quarter), editable: manage || below.has(u.id) })).sort((a, b) => a.team.localeCompare(b.team) || a.name.localeCompare(b.name)),
+      });
+    }
+    if (route === 'PUT /targets') {
+      const b = await readBody(req);
+      if (!/^\d{4}-Q[1-4]$/.test(String(b.quarter ?? ''))) throw fail(400, 'Choose the quarter.');
+      const who = String(b.who ?? '');
+      if (who === 'default') need(user, 'settings.manage');
+      else if (!users.get(who)) throw fail(404, 'That person is not in Kendra.');
+      else if (!can(user, 'settings.manage') && !users.descendants(user.id).has(who)) throw fail(403, 'Only an Admin, or the person’s supervisor, sets their target.');
+      const wins = cleanTarget(b.wins);
+      const acv = cleanTarget(b.acv, { money: true });
+      const all = db.read('targets', {});
+      const q = (all[b.quarter] ??= {});
+      if (who === 'default') Object.assign(q, { wins, acv });
+      else {
+        q.people ??= {};
+        if (wins === null && acv === null) delete q.people[who];
+        else q.people[who] = { wins, acv };
+      }
+      db.write('targets', all);
+      const label = `${b.quarter.slice(5)} ${b.quarter.slice(0, 4)}`;
+      const what = [wins !== null ? `${wins} won` : '', acv !== null ? `ACV $${acv >= 1e6 ? `${acv / 1e6}M` : `${Math.round(acv / 1e3)}K`}` : ''].filter(Boolean).join(', ') || 'none (the default applies)';
+      audit.record(user, 'settings', who === 'default' ? `Set every SE’s ${label} target: ${what}` : `Set ${users.get(who).name}’s ${label} target: ${what}`);
+      return send(res, 200, { ok: true });
+    }
     if (route === 'PUT /settings/portfolio-columns') {
       need(user, 'settings.manage');
       const b = await readBody(req);
@@ -3193,7 +3260,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       }
       // Where people open Kendra, for the links in emails when CC_PUBLIC_URL is not set.
       if (!seenOrigin && url.pathname.startsWith('/api/') && /^[\w.-]+(:\d+)?$/.test(req.headers.host ?? '')) seenOrigin = `${req.socket.encrypted || req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http'}://${req.headers.host}`;
-      if (url.pathname.startsWith('/api/')) await acting.run({ req, path: url.pathname.replace(/[0-9a-f-]{36}/gi, ':id') }, () => api(req, res, url));
+      if (url.pathname.startsWith('/api/')) await acting.run({ req, rid: randomUUID(), path: url.pathname.replace(/[0-9a-f-]{36}/gi, ':id') }, () => api(req, res, url));
       else if (req.method === 'GET' && url.pathname.startsWith('/link/ftr')) linkRoute(req, res, url);
       else if (url.pathname.startsWith('/saml/')) await samlRoute(req, res, url);
       else if (req.method === 'GET') serveStatic(req, res, url);

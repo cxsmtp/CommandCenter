@@ -27,7 +27,7 @@ const MANAGE = () => can('settings.manage');
 const ALL = () => true;
 const TABS = [
   ['You', [['profile', 'Your profile & look', ALL]]],
-  ['People', [['people', 'People', ALL], ['teams', 'Teams', ALL], ['dailymail', 'Daily emails', ALL], ['roles', 'Roles & permissions', () => can('roles.manage')], ['signin', 'Sign-in', MANAGE]]],
+  ['People', [['people', 'People', ALL], ['teams', 'Teams', ALL], ['dailymail', 'Daily emails', ALL], ['targets', 'Targets', ALL], ['roles', 'Roles & permissions', () => can('roles.manage')], ['signin', 'Sign-in', MANAGE]]],
   ['POVs', [['capabilities', 'Capabilities & criteria', ALL], ['presentations', 'Presentation templates', () => can('templates.manage')], ['salesforce', 'Salesforce', MANAGE]]],
   ['Records', [['audit', 'Audit log', () => can('audit.view')]]],
   ['System', [['general', 'General', MANAGE], ['branding', 'Branding', MANAGE], ['email', 'Email (SMTP)', MANAGE], ['sso', 'Single sign-on', MANAGE], ['linked', 'Linked apps', MANAGE], ['https', 'HTTPS & network', MANAGE], ['updates', 'Updates', MANAGE], ['backups', 'Backups & health', MANAGE], ['help', 'Get help', ALL], ['about', 'About', ALL]]],
@@ -123,6 +123,7 @@ export async function renderSettings(main, tab, { crumbs, applyLook }) {
   const pages = {
     profile, general: organisation, branding, email, roles, salesforce, backups: system, signin: security, https: network, updates, about, linked: linkedPage, help: helpPage, sso: ssoPage,
     dailymail: () => dailyMailPage(body),
+    targets: () => targetsPage(body),
     people: () => renderPeople(body, { linked }),
     teams: () => renderTeams(body, { linked }),
     audit: () => renderAudit(body, { crumbs: () => {} }),
@@ -139,13 +140,14 @@ function organisation(body, data) {
     <form id="orgForm" class="st-form">
       <label class="field">Read each running POV tenant every <span class="small muted">minutes, 1 to 1,440</span><input type="number" name="refreshMinutes" min="1" max="1440" value="${esc(s.refreshMinutes)}"></label>
       <label class="field">Results presentation<select name="reportStyle"><option value="classic" ${s.reportStyle !== 'team' ? 'selected' : ''}>Classic (Kendra’s own design)</option><option value="team" ${s.reportStyle === 'team' ? 'selected' : ''}>Team template (the WIP design, in the uploaded template)</option></select></label>
+      <label class="field">Sales regions <span class="small muted">separated by commas; Insights and the people’s regions use these</span><input name="salesRegions" value="${esc((s.salesRegions ?? []).join(', '))}" placeholder="AMA, AMS, Europe"></label>
       <label class="opt"><input type="checkbox" name="weeklyDrafts" ${s.weeklyDrafts ? 'checked' : ''}><span><b>Weekly status drafts</b><small>Every Monday, a draft for each running POV waits in its Email tab. It is never sent by itself.</small></span></label>
     </form><div class="st-foot" id="orgSaved">Saved as you change it.</div></section></div><div class="stack" id="orgRight"></div></div>`;
   wipTemplate($('#orgLeft', body));
   sharePointPanel($('#orgRight', body));
   autosave($('#orgForm', body), async (f) => {
     const b = formData(f);
-    const r = await api('/settings', { method: 'PUT', body: { refreshMinutes: Number(b.refreshMinutes), reportStyle: b.reportStyle, weeklyDrafts: b.weeklyDrafts } });
+    const r = await api('/settings', { method: 'PUT', body: { refreshMinutes: Number(b.refreshMinutes), reportStyle: b.reportStyle, weeklyDrafts: b.weeklyDrafts, salesRegions: b.salesRegions } });
     state.session.settings = r.settings;
   }, $('#orgSaved', body));
 }
@@ -339,7 +341,7 @@ function profile(body, data, applyLook) {
     <section class="panel"><div class="head"><h3>Profile</h3></div><form id="profForm" class="body stack" style="gap:10px">
       <label class="field">Name<input name="name" value="${esc(u.name)}"></label>
       <label class="field">Title (signs your emails)<input name="title" value="${esc(u.title ?? '')}"></label>
-      <label class="field">Sales region<input name="region" list="myRegions" value="${esc(u.region ?? '')}" placeholder="e.g. EMEA"><datalist id="myRegions">${['NA', 'LATAM', 'EMEA', 'UK & I', 'DACH', 'Nordics', 'APAC', 'ANZ', 'India', 'Japan', 'Middle East'].map((r) => `<option value="${r}">`).join('')}</datalist></label>
+      <label class="field">Sales region<input name="region" list="myRegions" value="${esc(u.region ?? '')}" placeholder="e.g. Europe"><datalist id="myRegions">${(state.session.settings.salesRegions ?? []).map((r) => `<option value="${r}">`).join('')}</datalist></label>
       <div class="small muted">${esc(u.email)} · ${esc(u.roleLabel)}</div>
       <div><button class="btn primary">Save profile</button></div>
     </form>
@@ -949,4 +951,44 @@ async function dailyMailPage(body) {
 }
 function extraRow(x, i, managers) {
   return `<tr><td><input name="xname" value="${esc(x.name)}" aria-label="Name"></td><td><input name="xemail" type="email" value="${esc(x.email)}" aria-label="Email"></td><td><select name="xteam" aria-label="For the team of"><option value="">Everyone</option>${managers.map((m) => `<option value="${esc(m.id)}" ${m.id === x.team ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></td><td><button type="button" class="btn sm" data-del aria-label="Remove">✕</button></td></tr>`;
+}
+
+// ——— Targets: what each SE is to win in a quarter, for the Portfolio's report card ———
+async function targetsPage(body, quarter = '') {
+  const d = await api(`/targets${quarter ? `?quarter=${encodeURIComponent(quarter)}` : ''}`);
+  const label = (q) => `${q.slice(5)} ${q.slice(0, 4)}`;
+  const money = (n) => (n === null || n === undefined ? '' : n >= 1e6 ? `${+(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${+(n / 1e3).toFixed(1)}K` : String(n));
+  const editable = d.people.filter((p) => p.editable);
+  body.innerHTML = `${editable.length || d.manage ? SAVES : ''}
+    <section class="panel st-panel"><div class="st-ph"><h2>Targets for</h2><select id="tgQ" aria-label="Quarter">${d.quarters.map((q) => `<option value="${q}" ${q === d.quarter ? 'selected' : ''}>${label(q)}</option>`).join('')}</select></div>
+      <p class="st-note">What each SE is to win in the quarter: the number of POVs won and their ACV. The Portfolio’s report card counts each SE’s wins against it, and a team’s against the sum of its SEs’. ${d.manage ? 'The target for every SE applies to anyone without their own.' : 'An Admin sets the target for every SE; you set your team’s own.'}</p>
+      ${d.manage ? `<form id="tgDefault" class="st-form"><div class="row" style="gap:12px;flex-wrap:wrap"><label class="field">Every SE: POVs won<input name="wins" inputmode="numeric" value="${esc(d.default.wins ?? '')}" placeholder="Not set"></label><label class="field">Every SE: ACV won<input name="acv" value="${esc(money(d.default.acv))}" placeholder="e.g. 500K"></label></div></form><div class="st-foot" id="tgDefaultSaved">Saved as you type.</div>` : ''}
+    </section>
+    <section class="panel st-panel" style="margin-top:16px"><div class="st-ph"><h2>${d.manage ? 'Each person' : editable.length ? 'Your team' : 'Your target'}</h2></div>
+      <p class="st-note">Leave a field empty for the target for every SE.</p>
+      <div class="table-wrap"><table class="itable"><thead><tr><th>Name</th><th>Team</th><th>POVs won</th><th>ACV won</th><th>Applies</th></tr></thead><tbody>${d.people.map((p) => `<tr data-who="${esc(p.id)}"><td>${esc(p.name)}</td><td>${esc(p.team)}</td>${p.editable
+        ? `<td><input name="wins" inputmode="numeric" value="${esc(p.own.wins ?? '')}" placeholder="${esc(d.default.wins ?? '—')}" aria-label="POVs won for ${esc(p.name)}" style="width:90px"></td><td><input name="acv" value="${esc(money(p.own.acv))}" placeholder="${esc(money(d.default.acv) || '—')}" aria-label="ACV won for ${esc(p.name)}" style="width:110px"></td>`
+        : `<td>${esc(p.own.wins ?? '—')}</td><td>${esc(money(p.own.acv) || '—')}</td>`}<td class="small muted" data-applies>${p.target.wins ?? '—'} won · ${p.target.acv !== null ? `$${esc(money(p.target.acv))}` : '—'}</td></tr>`).join('')}</tbody></table></div>
+      <div class="st-foot" id="tgSaved">${editable.length ? 'Saved as you type.' : ''}</div>
+    </section>`;
+  $('#tgQ').addEventListener('change', (e) => targetsPage(body, e.target.value));
+  if ($('#tgDefault')) autosave($('#tgDefault'), (f) => api('/targets', { method: 'PUT', body: { quarter: d.quarter, who: 'default', wins: f.wins.value, acv: f.acv.value } }), $('#tgDefaultSaved'));
+  const status = $('#tgSaved');
+  for (const tr of body.querySelectorAll('tr[data-who]')) {
+    const inputs = tr.querySelectorAll('input');
+    if (!inputs.length) continue;
+    let timer;
+    const run = async () => {
+      status.textContent = 'Saving…';
+      status.classList.remove('bad');
+      try {
+        await api('/targets', { method: 'PUT', body: { quarter: d.quarter, who: tr.dataset.who, wins: tr.querySelector('[name=wins]').value, acv: tr.querySelector('[name=acv]').value } });
+        status.textContent = `All changes are saved ✓ ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+      } catch (error) {
+        status.textContent = `${error.message} Nothing was changed.`;
+        status.classList.add('bad');
+      }
+    };
+    for (const i of inputs) i.addEventListener('input', () => (clearTimeout(timer), (timer = setTimeout(run, 700))));
+  }
 }

@@ -24,6 +24,7 @@ export class Audit {
       what: text(what, 400),
       ...(opp ? { opp: opp.id, customer: opp.customer } : {}),
       detail,
+      ...(this.ridOf?.() ? { rid: this.ridOf() } : {}),
     });
   }
 

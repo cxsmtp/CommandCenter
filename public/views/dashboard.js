@@ -1,5 +1,6 @@
 // The portfolio: every opportunity the viewer can see, most urgent first, each saying in one line what is going on.
 // Three numbers to narrow it, a search, and the rest of the filters in one sheet.
+import { reportCardHtml, wireReportCard } from './report-card.js';
 import { esc, fmt, api, state, local, openDialog, closeDialog, download, attempt, ago, when, day, KIND, scanTypeBadge, stageBadge, daysBadge, peopleOptions, can, quarterLabel, quarterOf, acvText } from '../core.js';
 
 // Whole calendar days from today (UTC) to a date: 27 Nov → 18 Dec is 21, whatever the hour.
@@ -13,7 +14,7 @@ addEventListener('pagehide', markSeen);
 const ui = local.get('cc.dash', {});
 // The Portfolio as the person left it (tab, filters, grouping, sorting, columns) is kept with their account too, so
 // it is the same after signing out and on another computer. The newer of the two wins.
-const KEPT = ['view', 'ptab', 'groupBy', 'sort', 'colFilter', 'cols', 'colsKnown', 'closedGroups', 'focus', 'stage', 'region', 'owner', 'q', 'showColFilters', 'tableV', 'at'];
+const KEPT = ['view', 'ptab', 'groupBy', 'sort', 'colFilter', 'cols', 'colsKnown', 'closedGroups', 'focus', 'stage', 'region', 'owner', 'q', 'showColFilters', 'tableV', 'rcOpen', 'at'];
 let keepTimer;
 const save = () => {
   ui.at = Date.now();
@@ -67,11 +68,12 @@ export async function renderDashboard(main, { crumbs, open = '' }) {
   const table = (ui.view ?? defaultView()) === 'table';
 
   const running = o.rows.filter((r) => r.stage === 'pov').length;
-  const summary = [`${o.rows.filter((r) => !isClosed(r)).length} open`, `${running} POV${running === 1 ? '' : 's'} running`, counts.needs ? `<span class="bad-t">${counts.needs} need${counts.needs === 1 ? 's' : ''} you</span>` : '<span class="ok-t">nothing needs you</span>', o.totals?.value?.hours ? `<span title="Time the AI actions in running tenants saved, at the value rates">AI saved ${Math.round(o.totals.value.hours)} h${o.totals.value.value ? ` (${new Intl.NumberFormat('en', { style: 'currency', currency: o.totals.value.currency || 'USD', maximumFractionDigits: 0 }).format(o.totals.value.value)})` : ''}</span>` : ''].filter(Boolean).join(' · ');
+  const summary = [`${o.rows.filter((r) => !isClosed(r)).length} open`, `${running} POV${running === 1 ? '' : 's'} running`].join(' · ');
 
   main.innerHTML = `
     <div class="page-head"><div class="grow"><div class="sub" style="margin:0">${summary}</div></div>
       <div class="actions desk-only">${can('opps.create') ? '<button class="btn primary" data-action="new-opp">New opportunity</button>' : ''}</div></div>
+    ${reportCardHtml(o.reportCard, { open: ui.rcOpen })}
     <div class="headline" role="group" aria-label="Show">
       ${Object.entries(FOCUS).map(([k, f]) => `<button data-focus="${k}" aria-pressed="${ui.focus === k}" class="${counts[k] ? f.tone : ''}"><b>${counts[k]}</b><span>${f.label}</span></button>`).join('')}
     </div>
@@ -89,6 +91,7 @@ export async function renderDashboard(main, { crumbs, open = '' }) {
     ${filters.length ? `<div class="chips">${filters.map(([k, label]) => `<button class="chip-x" data-clear="${k}" aria-label="Remove filter ${esc(label)}">${esc(label)}</button>`).join('')}</div>` : ''}
     ${table ? tableHtml(all, everyRow.length) : `<div class="list-scroll">${all.length ? groupedRows(all) : `<div class="panel empty-line" style="padding:16px">${ui.focus || filters.length || q ? 'Nothing matches. <button class="btn sm" data-act="reset">Show everything</button>' : `Nothing ${ptab === 'progress' ? 'in progress' : ptab === 'planned' ? 'planned or on hold' : 'completed or cancelled'}.`}</div>`}</div>`}`;
   wire(main, { owner, regions });
+  wireReportCard(main, o.reportCard, { rows: o.rows, onSe: (id, open) => { if (id) ui.owner = id; else ui.rcOpen = open; save(); if (id) document.dispatchEvent(new CustomEvent('cc:rerender')); } });
   if (table) wireTable(main, all);
 }
 

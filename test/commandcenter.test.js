@@ -1681,3 +1681,45 @@ test('credits: used of the total is the balance; the 30 days by project split in
     m.server.close();
   }
 });
+
+test('targets: an Admin sets every SE’s, a supervisor their team’s, an SE none; the report card counts against them', async () => {
+  const q = (await call('se1', '/api/targets')).body.quarter;
+  assert.equal((await call('se1', '/api/targets', { method: 'PUT', body: { quarter: q, who: ids.se1, wins: 9 } })).status, 403);
+  assert.equal((await call('tl', '/api/targets', { method: 'PUT', body: { quarter: q, who: 'default', wins: 9 } })).status, 403);
+  assert.equal((await call('admin', '/api/targets', { method: 'PUT', body: { quarter: q, who: 'default', wins: 2, acv: '300K' } })).status, 200);
+  assert.equal((await call('tl', '/api/targets', { method: 'PUT', body: { quarter: q, who: ids.se1, wins: 4 } })).status, 200);
+  assert.equal((await call('tl', '/api/targets', { method: 'PUT', body: { quarter: q, who: ids.se1, acv: 'lots' } })).status, 400);
+  const mine = (await call('se1', '/api/overview')).body.reportCard;
+  assert.equal(mine.self, true);
+  assert.deepEqual(mine.team.target, { wins: 4, acv: 300000 });
+  const team = (await call('tl', '/api/overview')).body.reportCard;
+  assert.equal(team.self, false);
+  assert.ok(team.people.some((p) => p.id === ids.se1 && p.target.wins === 4));
+  assert.ok(team.team.target.wins >= 6);
+  const t = (await call('tl', '/api/targets')).body;
+  assert.ok(t.people.find((p) => p.id === ids.se1).editable);
+  assert.ok((await call('admin', '/api/audit')).status === 200);
+  await call('tl', '/api/targets', { method: 'PUT', body: { quarter: q, who: ids.se1, wins: '', acv: '' } });
+  await call('admin', '/api/targets', { method: 'PUT', body: { quarter: q, who: 'default', wins: '', acv: '' } });
+});
+
+test('Insights regions are the sales regions (AMA, AMS, Europe by default), never the tenants’ regions', async () => {
+  const d = (await call('tl', '/api/insights')).body;
+  assert.deepEqual(d.regions, ['AMA', 'AMS', 'Europe']);
+  assert.equal(d.tenantRegions, undefined);
+  const r = await call('admin', '/api/settings', { method: 'PUT', body: { salesRegions: 'AMA, AMS, Europe, AMA' } });
+  assert.deepEqual(r.body.settings.salesRegions, ['AMA', 'AMS', 'Europe']);
+});
+
+test('the audit reads in words: one entry per action, its fields before → after, no bookkeeping', async () => {
+  await call('se1', `/api/opportunities/${ids.alpha}`, { method: 'PATCH', body: { endDate: '2027-03-31', acv: '250K' } });
+  await new Promise((r) => setTimeout(r, 300));
+  const recs = (await call('admin', '/api/audit?kind=changes')).body.records;
+  const e = recs.find((r) => r.opp === ids.alpha && (r.lines ?? []).some((l) => l.field === 'End date'));
+  assert.ok(e, 'the change is there with its fields');
+  assert.equal(e.lines.find((l) => l.field === 'End date').after, '31 Mar 2027');
+  assert.equal(e.lines.find((l) => l.field === 'ACV').after, '$250K');
+  assert.ok(!e.lines.some((l) => /Updated at|History/.test(l.field)), 'no bookkeeping fields');
+  assert.ok(!recs.some((r) => r.type === 'data' && r.rid && r.rid === e.rid), 'the field changes are joined to their action');
+  assert.ok(!JSON.stringify(e).includes('PATCH /api'), 'no API routes in the entry shown');
+});

@@ -2,6 +2,27 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.149 · 2026-12-15
+
+**Portfolio report card with targets; sales regions in Insights; the audit in plain words**
+
+- Portfolio: the vague summary line (and the AI-savings figure) is replaced by
+  the quarter's report card, counted only from the records: POVs won and their
+  ACV against the target (with today's pace), what closes this quarter and how
+  much of the gap it covers, win rate over 12 months (n shown), POVs closed by
+  their end date, open POVs up to date today, customer meetings held. Each
+  figure opens the POVs it is counted from and how it is counted. An SE sees
+  their own; a supervisor their team, with a line per SE
+- Settings → Targets: an Admin sets the quarter's target for every SE, an Admin
+  or a supervisor each person's own; recorded in the audit log
+- Insights: the region picker lists the sales regions (AMA, AMS and Europe by
+  default; Settings → General), never the tenants' regions; the people forms
+  offer the same regions
+- Audit: one entry per action, with its fields before → after in words (dates,
+  stages, people by name, ACV in dollars); Kendra's own bookkeeping
+  (update times, the POV's history copy) and API routes are no longer shown;
+  "Every request" is marked technical
+
 ## 1.0.148 · 2026-12-15
 
 **Portfolio: the opportunity's name opens it in Salesforce**

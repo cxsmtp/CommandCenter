@@ -508,3 +508,30 @@ iframe.mailprev { width: 100%; height: 60vh; border: 1px solid var(--line, #e5e7
 /* The opportunity's name opens it in Salesforce */
 .opp-link { cursor: pointer; text-decoration: underline; text-decoration-color: var(--line, currentColor); text-underline-offset: 3px; }
 .opp-link:hover { color: var(--accent, inherit); text-decoration-color: currentColor; }
+
+/* The quarter's report card on the Portfolio */
+.rc { padding: 14px 16px; margin-bottom: 14px; }
+.rc-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; margin-bottom: 10px; }
+.rc-head h2 { font-size: 15px; margin: 0; }
+.rc-head h2 .muted { font-weight: 500; }
+.rc-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.rc-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; cursor: pointer; font: inherit; color: inherit; }
+.rc-tile:hover { border-color: var(--accent); }
+.rc-l { font-size: 12px; color: var(--muted); }
+.rc-v { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; font-family: var(--font-head); line-height: 1.15; }
+.rc-v small { font-size: 13px; font-weight: 500; color: var(--muted); }
+.rc-s { font-size: 11px; color: var(--muted); }
+.rc-tile.ok .rc-v { color: var(--ok); } .rc-tile.warn .rc-v { color: var(--warn); } .rc-tile.bad .rc-v { color: var(--bad); }
+.rc-bar { position: relative; width: 100%; height: 6px; border-radius: 3px; background: var(--line); margin: 2px 0; }
+.rc-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--accent); }
+.rc-bar i.warn { background: var(--warn); } .rc-bar i.ok { background: var(--ok); }
+.rc-bar b { position: absolute; top: -3px; width: 2px; height: 12px; background: var(--ink); margin-left: -1px; }
+.rc-fold { margin-top: 10px; }
+.rc-fold summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+.rc-table td, .rc-table th { white-space: nowrap; }
+
+/* The audit: what changed, in words */
+.au-lines { list-style: none; margin: 4px 0 0; padding: 0; font-size: 12px; color: var(--muted); }
+.au-lines li { margin: 1px 0; overflow-wrap: anywhere; }
+.au-lines b { color: var(--ink); font-weight: 600; }
+.au-lines s { color: var(--muted); }

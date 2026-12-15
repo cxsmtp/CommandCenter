@@ -13,7 +13,7 @@ const SEALED = /^[A-Za-z0-9+/]{16}\.[A-Za-z0-9+/=]{20,}\.[A-Za-z0-9+/=]*$/;
 const MAX_CHANGES = 200;
 /** Fields that change by themselves as people use Kendra, not by anyone changing anything: the time of the last
  * sign-in (each sign-in is in the trail already) and how a person left their own Portfolio (tab, filters, sorting). */
-const NOT_A_CHANGE = /(^|\.)(lastSignInAt|lastSignInMethod|prefs\.portfolio)$/;
+const NOT_A_CHANGE = /(^|\.)(lastSignInAt|lastSignInMethod|prefs\.portfolio|updatedAt|updatedBy|history)$/;
 const MAX_VALUE = 400;
 
 /** A value as the audit shows it: short, and never a secret. */
@@ -27,7 +27,7 @@ function shown(value, key = '') {
 }
 
 /** How an item in a list is named: its title, name or id. */
-const label = (x) => (x && typeof x === 'object' ? String(x.customer || x.title || x.name || x.email || x.label || x.id || '').slice(0, 80) : '');
+const label = (x) => (x && typeof x === 'object' ? String(x.customer || x.title || x.name || x.email || x.label || (typeof x.text === 'string' ? x.text.slice(0, 60) : '') || x.id || '').slice(0, 80) : '');
 const keyed = (list) => Array.isArray(list) && list.length > 0 && list.every((x) => x && typeof x === 'object' && !Array.isArray(x) && (typeof x.id === 'string' || typeof x.id === 'number'));
 
 /**

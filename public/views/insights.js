@@ -37,7 +37,7 @@ export async function renderInsights(main, { crumbs }) {
   const before = m.trend.before;
   const series = m.trend.series;
   const cur = (n) => `${rv.currency === 'USD' ? '$' : `${rv.currency} `}${n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : fmt(Math.round(n))}`;
-  const regions = [...new Set([...d.regions, ...d.tenantRegions])];
+  const regions = d.regions ?? [];
   // Each POV opens its score, line by line, in place; the POV itself is one click on from there.
   const go = (id) => `#/opp/${encodeURIComponent(id)}" data-pov="${esc(id)}`;
   const pill = (s) => (s === null || s === undefined ? '<span class="muted">—</span>' : `<span class="sc ${s >= 70 ? 'ok' : s >= 40 ? 'warn' : 'bad'}">${s}</span>`);
@@ -82,9 +82,9 @@ export async function renderInsights(main, { crumbs }) {
     : '<p class="muted pad">Nobody you see carries a POV yet.</p>';
   const LOAD = { stretched: ['bad', 'Stretched'], busy: ['warn', 'Busy'], room: ['ok', 'Has room'] };
   const loadHtml = `<table class="itable"><thead><tr><th>SE</th><th class="n" title="POVs running">Running</th><th class="n" title="Ending within 14 days">≤14 d</th><th class="n" title="Must-haves still open">Musts</th><th class="n" title="Average score of their running POVs">Score</th><th></th></tr></thead><tbody>${m.workload.map((w) => `<tr><td><b>${esc(w.name)}</b>${w.critical ? `<span class="crit" title="Critical gaps in their POVs">${w.critical}</span>` : ''}</td><td class="n">${w.running}</td><td class="n">${w.endingSoon}</td><td class="n">${w.openMust}</td><td class="n">${pill(w.avgScore)}</td><td><span class="badge ${LOAD[w.load][0]}">${LOAD[w.load][1]}</span></td></tr>`).join('') || '<tr><td colspan="6" class="muted">Nobody carries a POV.</td></tr>'}</tbody></table>`;
-  const BY = [['region', 'Region'], ['team', 'Team'], ['se', 'SE'], ['tenant', 'Tenant region']];
+  const BY = [['region', 'Region'], ['team', 'Team'], ['se', 'SE']];
   const by = BY.some(([k]) => k === ui.by) ? ui.by : 'region';
-  const rows = { region: d.byRegion, team: d.byTeam, se: d.bySe, tenant: d.byTenantRegion }[by];
+  const rows = { region: d.byRegion, team: d.byTeam, se: d.bySe }[by];
   const obar = (g) => {
     const s = Math.max(1, g.likely + g.atRisk + g.unlikely);
     return `<div class="obar" title="${g.likely} likely · ${g.atRisk} at risk · ${g.unlikely} unlikely"><span class="ok" style="flex:${g.likely / s}"></span><span class="warn" style="flex:${g.atRisk / s}"></span><span class="bad" style="flex:${g.unlikely / s}"></span></div>`;
