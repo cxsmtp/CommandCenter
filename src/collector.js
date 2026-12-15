@@ -261,6 +261,8 @@ const quietly = async (fn) => {
     throw error;
   }
 };
+/** Credits an AI action takes: as Checkmarx One charges them. */
+const CREDIT_EACH = { triage: 1, remediation: 3 };
 const n0 = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) || Number(v) < 0 ? null : Number(v));
 
 /**
@@ -279,37 +281,50 @@ async function credits(client, projectNames) {
     const pages = Number(body?.totalPages);
     if (!items.length || (Number.isFinite(pages) ? page >= pages : items.length < 100)) break;
   }
+  // Each project's credits over 30 days, split by what used them: AI Triage (1 credit each), AI Remediation (3 each)
+  // and the rest, its Fusion scans' (the other actions it counts are those scans). The FTR command center reads it alike.
   const actions = { triage: 0, remediation: 0, other: 0 };
+  const types = new Map();
   const byProject = [];
   for (const item of rows) {
     const used = n0(item?.creditsUsed ?? item?.credits) ?? 0;
     const own = { triage: 0, remediation: 0, other: 0 };
     for (const a of Array.isArray(item?.actionsPerformed?.actions) ? item.actionsPerformed.actions : []) {
-      const type = String(a?.actionType ?? '').toLowerCase().replace(/[\s-]+/g, '_');
+      const raw = text(a?.actionType, 60);
+      const type = raw.toLowerCase().replace(/[\s-]+/g, '_');
       const count = n0(a?.transactionCount) ?? 0;
       const key = /triage/.test(type) ? 'triage' : /remediation/.test(type) ? 'remediation' : 'other';
       own[key] += count;
       actions[key] += count;
+      if (raw) types.set(raw, (types.get(raw) ?? 0) + count);
     }
+    const fusionCredits = Math.max(0, Math.round((used - own.triage * CREDIT_EACH.triage - own.remediation * CREDIT_EACH.remediation) * 100) / 100);
     const id = text(item?.projectId ?? item?.id, 80);
-    byProject.push({ projectId: id, name: text(item?.name ?? item?.projectName, 300) || projectNames.get(id) || id, credits: used, ...own });
+    byProject.push({ projectId: id, name: text(item?.name ?? item?.projectName, 300) || projectNames.get(id) || id, credits: used, ...own, fusionCredits });
   }
   if (!info && !rows.length) return null;
-  // Credits used: what the tenant says it used (under one name or another), else what is gone from the total, and
-  // never less than what its projects used in the last 30 days. Some tenants answer "used" as 0 while credits went.
+  // Credits used: what is gone from the balance (total less available), as the tenant's credits page shows it; else
+  // what it says it used. The 30 days' use by project is its own figure: credits added or a reset in those 30 days
+  // make it differ from the balance.
   const total = n0(info?.total);
   const available = n0(info?.available);
-  const used30d = byProject.reduce((n, r) => n + r.credits, 0);
+  const used30d = Math.round(byProject.reduce((n, r) => n + r.credits, 0) * 100) / 100;
   const said = [info?.used, info?.consumed, info?.usedCredits, info?.creditsUsed].map(n0).find((v) => v !== null && v !== undefined) ?? null;
-  const gone = total !== null && available !== null ? Math.max(0, total - available) : null;
-  const usedKnown = [said, gone, rows.length ? used30d : null].filter((v) => v !== null && v !== undefined);
+  const used = total !== null && available !== null ? Math.round(Math.max(0, total - available) * 100) / 100 : said;
+  const split = {
+    triage: actions.triage * CREDIT_EACH.triage,
+    remediation: actions.remediation * CREDIT_EACH.remediation,
+    fusion: Math.round(byProject.reduce((n, r) => n + r.fusionCredits, 0) * 100) / 100,
+  };
   return {
     available,
     total,
-    used: usedKnown.length ? Math.max(...usedKnown) : null,
+    used,
     state: text(info?.enforcement?.state, 30),
     used30d,
     actions,
+    split,
+    types: [...types].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([type, count]) => ({ type, count })),
     byProject: byProject.sort((a, b) => b.credits - a.credits).slice(0, 100),
     consumptionKnown: rows.length > 0 || Boolean(info),
   };
@@ -945,7 +960,7 @@ export function summarize(snapshot, previous = null, now = Date.now()) {
     last7d: scans.filter((x) => x.scanType === 'last').length,
     origins: [...scans.reduce((m, x) => (x.origin ? m.set(x.origin, (m.get(x.origin) ?? 0) + 1) : m), new Map())].sort((a, b) => b[1] - a[1]).map(([name, count]) => ({ name, count })),
     engines: [...new Set(scans.filter((x) => /completed|partial/i.test(x.status)).flatMap((x) => x.engines))],
-    credits: snapshot.credits ? { available: snapshot.credits.available, total: snapshot.credits.total, used: snapshot.credits.used, used30d: snapshot.credits.used30d, actions: snapshot.credits.actions, state: snapshot.credits.state } : null,
+    credits: snapshot.credits ? { available: snapshot.credits.available, total: snapshot.credits.total, used: snapshot.credits.used, used30d: snapshot.credits.used30d, split: snapshot.credits.split ?? null, actions: snapshot.credits.actions, state: snapshot.credits.state } : null,
     ai: snapshot.ai ?? null,
     aspm: snapshot.aspm ?? null,
     // The tenant's licence dates (from the access token): when it started and when it ends.

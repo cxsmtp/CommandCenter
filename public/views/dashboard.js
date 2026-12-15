@@ -203,7 +203,9 @@ function ftrCell(r) {
 /** Credits used / given on the POV's tenant. */
 function povCreditsCell(r) {
   const c = r.creditUse;
-  return c?.total ? `<span title="Credits consumed / given on the POV tenant">${fmt(c.used ?? 0)}/${fmt(c.total)}</span>` : '—';
+  const r1 = (v) => fmt(Math.round(Number(v) * 10) / 10);
+  const month = c?.used30d ? `<div class="small muted" title="Credits the tenant's projects used in the last 30 days (Fusion, AI Triage, AI Remediation)">${r1(c.used30d)} in 30 d</div>` : '';
+  return c?.total ? `<span title="Used of the total: the tenant's balance (total less available)">${r1(c.used ?? 0)}/${fmt(c.total)}</span>${month}` : c?.used30d ? month : '—';
 }
 /** The credit projection the FTR command center holds for the POV's Salesforce opportunity (its report). */
 function projectionCell(r) {

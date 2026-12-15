@@ -679,7 +679,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       sessions: (opp.sessions ?? []).length,
       updatedAt: opp.updatedAt,
       ftr: ftrOf(opp),
-      creditUse: live?.summary?.credits ? { used: live.summary.credits.used ?? null, total: live.summary.credits.total ?? null } : null,
+      creditUse: live?.summary?.credits ? { used: live.summary.credits.used ?? null, total: live.summary.credits.total ?? null, used30d: live.summary.credits.used30d ?? null } : null,
       projection: projectionOf(opp),
       sfId: sfOppIdOf(opp),
     };

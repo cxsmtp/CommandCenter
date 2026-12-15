@@ -836,3 +836,8 @@ details.pd-sec > summary { cursor: pointer; list-style: none; }
 .decided.ok { color: var(--ok, #1f9d55); border-color: currentColor; }
 .decided.warn { color: var(--warn, #b7791f); border-color: currentColor; }
 @media (max-width: 640px) { .crit-row { flex-wrap: wrap; } .decided { order: 3; margin-left: 32px; } }
+/* The tenant's credits over 30 days, by what used them. */
+.mini-table { border-collapse: collapse; }
+.mini-table th { text-align: left; font-weight: 600; color: var(--muted); padding: 4px 0; border-bottom: 1px solid var(--line); }
+.mini-table td { padding: 4px 0; border-bottom: 1px solid var(--line); }
+.mini-table .n { text-align: right; padding-left: 12px; font-variant-numeric: tabular-nums; }

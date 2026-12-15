@@ -2,6 +2,14 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.138 · 2026-12-15
+
+**Credits: used of the total is the balance; the last 30 days split into Fusion, AI Triage and AI Remediation, for the tenant and each project**
+
+Used of the total is total less available, as the tenant shows it; the 30 days' use by project is shown on its
+own, with a note when it is more than the balance shows (credits added or reset). Each project's credits are split
+as Checkmarx One charges them: AI Triage 1 a finding, AI Remediation 3 a fix, the rest its Fusion scans'.
+
 ## 1.0.137 · 2026-12-15
 
 **Sign-in: the password link on its own line and the join button's words inside it**

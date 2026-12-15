@@ -1473,18 +1473,29 @@ test('the tenant tab shows 30 days by default, and 60, 90 or the whole history o
   alpha.scans = alpha.scans.filter((s) => !s.id.startsWith('alpha-old-'));
 });
 
-test('credits used: what is gone from the total when the tenant answers "used" as 0', async () => {
+test('credits: used of the total is the balance; the 30 days by project split into Fusion, AI Triage and AI Remediation', async () => {
   const t = seedTenant('credits0', { projects: 2, scans: 3, seed: 4 });
-  t.credits = { info: { total: 500, used: 0, available: 460, enforcement: { state: 'enabled' } }, items: [{ projectId: t.projects[0].id, name: t.projects[0].name, creditsUsed: 12.5, actionsPerformed: { actions: [{ actionType: 'AI Triage', transactionCount: 3 }] } }] };
+  // As a real tenant answered: "used" 0, 135.5 gone from the 900, and more used in 30 days than that (credits added).
+  t.credits = {
+    info: { total: 900, used: 0, available: 764.5, enforcement: { state: 'active' } },
+    items: [
+      { projectId: t.projects[0].id, name: t.projects[0].name, creditsUsed: 408, actionsPerformed: { actions: [{ actionType: 'AI Triage', transactionCount: 136 }, { actionType: 'AI Remediation', transactionCount: 44 }, { actionType: 'Fusion Scan', transactionCount: 12 }] } },
+      { projectId: t.projects[1].id, name: t.projects[1].name, creditsUsed: 6, actionsPerformed: { actions: [{ actionType: 'AI Remediation', transactionCount: 2 }] } },
+    ],
+  };
   const m = await startMock({ tenants: { credits0: t } });
   try {
-    const snap = await collect(deriveConnection(apiKeyFor(m.origin, 'credits0')));
-    assert.equal(snap.credits.used, 40, 'the 40 gone from the 500');
-    assert.equal(snap.credits.used30d, 12.5);
-    assert.equal(summarize(snap).credits.used, 40, 'as the Portfolio shows it');
-    // No balance either: at least what the projects used.
-    t.credits.info = { total: 500, used: 0 };
-    assert.equal((await collect(deriveConnection(apiKeyFor(m.origin, 'credits0')))).credits.used, 12.5);
+    const c = (await collect(deriveConnection(apiKeyFor(m.origin, 'credits0')))).credits;
+    assert.equal(c.used, 135.5, 'total less available');
+    assert.equal(c.used30d, 414);
+    assert.deepEqual(c.split, { triage: 136, remediation: 138, fusion: 140 });
+    assert.deepEqual(c.actions, { triage: 136, remediation: 46, other: 12 });
+    assert.equal(c.byProject[0].fusionCredits, 140, '408 less 136 triage less 44 × 3 remediation');
+    assert.equal(c.byProject[1].fusionCredits, 0);
+    assert.ok(c.types.some((x) => x.type === 'Fusion Scan' && x.count === 12));
+    // No balance: what the tenant says it used.
+    t.credits.info = { total: 500, used: 20 };
+    assert.equal((await collect(deriveConnection(apiKeyFor(m.origin, 'credits0')))).credits.used, 20);
   } finally {
     m.server.close();
   }
