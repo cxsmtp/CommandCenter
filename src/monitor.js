@@ -11,7 +11,9 @@
  *   - each tenant keeps its client, so its sign-in token is reused until it expires
  *   - the slow parts (credits, IAM people, AI settings) are read every hour, the rest every interval
  *   - a quiet tenant (no scan for 3 days, none running) is read three times less often
- *   - a failing tenant backs off (2×, 4×… up to an hour); a refused key waits an hour, until it is replaced
+ *   - a failing tenant backs off (2×, 4×… up to 15 minutes)
+ *   - once a day only: a refused key, a disabled or removed tenant, an ended licence, and a POV completed, won, lost or
+ *     cancelled. "Refresh" on the POV reads it at once (that tenant only), and an Admin's Refresh reads them all.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -24,6 +26,7 @@ import { mergeProof, historyFrom, proofScans } from './proof.js';
 const SLOW_EVERY_MS = 60 * 60_000;
 const MAX_BACKOFF_MS = 60 * 60_000;
 const IDLE_READ_MS = 6 * 60 * 60_000;
+const DAILY_MS = 24 * 60 * 60_000;
 
 /** Two queues, one slot pool: a person's refresh goes ahead of the clock's. */
 class Lanes {
@@ -118,17 +121,26 @@ export class Monitor extends EventEmitter {
   /** How the reading is going: for Settings and the health check. */
   load() {
     const entries = [...this.#state.values()];
-    return { ...this.stats, tenants: this.#source.ids().length, reading: this.#lanes.active, queued: this.#lanes.waiting, limit: this.#lanes.limit, failing: entries.filter((e) => e.error && e.failures).length, intervalMinutes: this.#intervalMs / 60_000 };
+    const ids = this.#source.ids();
+    return { ...this.stats, tenants: ids.length, daily: ids.filter((id) => this.dailyWhy(id)).length, reading: this.#lanes.active, queued: this.#lanes.waiting, limit: this.#lanes.limit, failing: entries.filter((e) => e.error && e.failures).length, intervalMinutes: this.#intervalMs / 60_000 };
   }
 
   /** When the next read is due: longer for a quiet tenant, much longer for a failing one. */
+  /** Why a tenant is read only once a day, or '' when it is read on the clock. */
+  dailyWhy(id) {
+    const entry = this.#entry(id);
+    if (entry.error && (['key-invalid', 'tenant-disabled', 'tenant-gone'].includes(entry.error.kind) || [400, 401, 403].includes(entry.error.status))) return entry.error.kind === 'key-invalid' || [401, 403].includes(entry.error.status) ? 'key refused' : 'tenant disabled or gone';
+    if (this.#source.closed?.(id)) return 'POV finished';
+    const end = summarize(entry.snapshot)?.license?.end;
+    if (!entry.error && end && Date.parse(end) < Date.now()) return 'licence ended';
+    return '';
+  }
+
   #nextDelay(entry, id = null) {
-    if (entry.error) {
-      // Tried again for as long as it takes: a refused key or a disabled tenant every hour (they come back when the
-      // key is replaced or the tenant enabled), an unreachable one sooner (a network blip), at most every 15 minutes.
-      if (['key-invalid', 'tenant-disabled', 'tenant-gone'].includes(entry.error.kind) || [400, 401, 403].includes(entry.error.status)) return MAX_BACKOFF_MS;
-      return Math.min(15 * 60_000, this.#intervalMs * 2 ** Math.min(entry.failures, 6));
-    }
+    // Once a day: a refused key or a disabled tenant (read at once when the key is replaced), an ended licence, a
+    // finished POV. Refresh on the POV, or an Admin's Refresh, reads it at any time.
+    if (id && this.dailyWhy(id)) return DAILY_MS;
+    if (entry.error) return Math.min(15 * 60_000, this.#intervalMs * 2 ** Math.min(entry.failures, 6));
     // A POV that is not running (completed, on hold, before the POV): its tenant every 6 hours, so its connection and
     // licence stay known.
     if (id && !this.#source.polled(id)) return IDLE_READ_MS;
@@ -176,9 +188,10 @@ export class Monitor extends EventEmitter {
   refresh(id, { force = false } = {}) {
     const entry = this.#entry(id);
     if (!this.#source.ids().includes(id)) return Promise.resolve(null);
-    // Not running: read every 6 hours (or each hour while it fails), not at the running POVs' pace.
+    // Not on the clock (not running, or read once a day): not read before its time, unless someone asks.
     const lastAt = Date.parse(entry.error?.at ?? entry.snapshot?.at ?? '') || 0;
-    if (!force && !this.#source.polled(id) && Date.now() - lastAt < (entry.error ? MAX_BACKOFF_MS : IDLE_READ_MS) - 60_000) {
+    const wait = this.#nextDelay(entry, id);
+    if (!force && wait > this.#intervalMs * 3 && Date.now() - lastAt < wait - 60_000) {
       this.schedule(id);
       return Promise.resolve(entry.snapshot);
     }
@@ -263,6 +276,7 @@ export class Monitor extends EventEmitter {
       error: entry.error,
       refreshing: Boolean(entry.refreshing),
       nextAt: entry.nextAt ? new Date(entry.nextAt).toISOString() : null,
+      daily: this.dailyWhy(id),
       trend: entry.history.slice(-48).map((h) => ({ at: h.at, ch: (h.critical ?? 0) + (h.high ?? 0), scans24h: h.scans24h, running: h.running })),
     };
   }

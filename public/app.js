@@ -140,7 +140,7 @@ function shell() {
         <button class="btn ghost menu-btn" data-action="menu" aria-label="Menu">☰</button>
         <div class="crumbs" id="crumbs"></div>
         <span class="refresh-note" id="refreshNote" aria-live="polite"></span>
-        <button class="btn ghost" data-action="refresh-all" title="Read every POV tenant you can see, now">Refresh</button>
+        ${can('settings.manage') ? '<button class="btn ghost" data-action="refresh-all" title="Read every POV tenant now, whatever its schedule (Admins)">Refresh</button>' : ''}
         <span class="tb-me"><button class="tb-who" data-action="me" aria-haspopup="true" aria-expanded="false"><b>${esc(u.name)}</b><small>${esc(u.roleLabel)}</small></button>
           <span class="tb-menu" id="meMenu" hidden><a href="#/settings/profile">Your profile &amp; look</a><a href="#/settings/help">Get help</a><button type="button" data-action="signout">Sign out</button></span></span>
         <button class="btn ghost bell" data-action="notices" aria-label="Notifications" aria-haspopup="dialog" title="Notifications"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0"/></svg><span class="badge-n" id="bellN" ${state.session.unread ? '' : 'hidden'}>${state.session.unread > 99 ? '99+' : state.session.unread || ''}</span></button>
@@ -166,7 +166,7 @@ function openMore() {
         <a href="#/settings/capabilities">${ICON.catalog}<span>Capabilities & templates</span></a>
         ${can('audit.view') ? `<a href="#/audit">${ICON.audit}<span>Audit</span></a>` : ''}
         <a href="#/settings">${ICON.settings}<span>Settings</span></a>
-        <button type="button" data-action="refresh-all">${ICON.refresh}<span>Read every POV tenant now</span></button>
+        ${can('settings.manage') ? `<button type="button" data-action="refresh-all">${ICON.refresh}<span>Read every POV tenant now</span></button>` : ''}
         <button type="button" data-action="signout">${ICON.out}<span>Sign out</span></button>
         ${state.session.version ? `<a href="#/settings/${can('settings.manage') ? 'updates' : 'about'}" class="small muted" style="padding:10px 14px">Kendra ${esc(state.session.version)}</a>` : ''}
       </nav></div>`,

@@ -2,13 +2,24 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.156 · 2026-12-16
+
+**Tenants read on a schedule: running POVs every interval, finished or failing ones once a day; Admin-only Refresh all; Insights names POVs in no sales region; Linked apps lists people not in the FTR command center**
+
+- Running POVs' tenants are read every interval (Settings → General, 15 minutes by default); a tenant whose key was
+  refused, that is disabled or gone, whose licence ended, or whose POV is completed, won, lost or cancelled is read
+  once a day; the tenant tab says which and why
+- Refresh on an opportunity reads only its tenant; Refresh all tenants is for Admins
+- Insights: open POVs whose SE is in no sales region are named, with how to put them in one; an SE's region such as
+  "AMA - India" counts as AMA
+- Settings → Linked apps lists people with open POVs whose email is not in the FTR command center's teams
+
 ## 1.0.155 · 2026-12-16
 
-**Account manager from the FTR command center**
+**Account manager from the FTR command center on the Portfolio**
 
-- Portfolio: the Account manager column also takes the account manager picked in the FTR command center (from its
-  Sales people), sent with the account's credit projection: after the POV team's own, before the Salesforce report's
-  opportunity owner, marked "from the FTR command center"
+- The Account manager column also takes the one picked in the FTR command center (from its Sales people), sent with
+  the credit projection: after the POV team's own, before the Salesforce report's opportunity owner
 
 ## 1.0.154 · 2026-12-16
 

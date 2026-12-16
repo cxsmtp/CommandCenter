@@ -84,7 +84,7 @@ const MAX_BODY = 512 * 1024;
 const DAY = 86_400_000;
 const KINDS = new Set(['stakeholders', 'sessions', 'notes', 'tasks', 'criteria']);
 const POLLED_STAGES = new Set(['pov']);
-const DEFAULT_SETTINGS = { orgName: 'Kendra', refreshMinutes: 10, defaultTheme: 'orbit', defaultMode: 'light', lookForAll: false, weeklyDrafts: true, reportStyle: 'classic', salesRegions: ['AMA', 'AMS', 'Europe'] };
+const DEFAULT_SETTINGS = { orgName: 'Kendra', refreshMinutes: 15, defaultTheme: 'orbit', defaultMode: 'light', lookForAll: false, weeklyDrafts: true, reportStyle: 'classic', salesRegions: ['AMA', 'AMS', 'Europe'] };
 
 export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT, 'data'), collectFn, verifyKey = defaultVerify, secureCookies = process.env.CC_SECURE_COOKIES === 'true', updaterOptions = null, backupOptions = null, startBackground = true, tls = false } = {}) {
   // HTTPS served here (src/tls.js): the given certificate, else a self-signed one; cookies are then always Secure.
@@ -445,6 +445,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     source: {
       ids: () => opps.raw().filter((o) => o.tenant).map((o) => o.id),
       polled: (id) => POLLED_STAGES.has(opps.get(id)?.stage),
+      closed: (id) => ['completed', 'won', 'lost', 'cancelled'].includes(opps.get(id)?.stage),
       connection: (id) => opps.connection(id),
       // The POV's own projects for the Analytics numbers (muted ones left out), and 90 days for a long POV.
       scope: (id) => {
@@ -765,6 +766,39 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   }
 
   /** A person's sales region: their own, else their nearest manager's. */
+  /** The people with open POVs whom the last team sync did not find in the FTR command center (by email). */
+  function notInDirectory(lastSync) {
+    if (!lastSync?.ok) return [];
+    const since = Date.parse(lastSync.at) - 120_000;
+    const out = new Map();
+    for (const o of opps.raw().filter((x) => !['won', 'lost', 'cancelled'].includes(x.stage))) {
+      const u = users.get(o.ownerId);
+      if (!u || u.active === false || (u.ftrSyncedAt && Date.parse(u.ftrSyncedAt) >= since)) continue;
+      const g = out.get(u.id) ?? { id: u.id, name: u.name, email: u.email, role: u.role, povs: 0 };
+      g.povs += 1;
+      out.set(u.id, g);
+    }
+    return [...out.values()].sort((a, b) => b.povs - a.povs);
+  }
+  /** A POV is in a sales region when its SE's region is it, whatever the case, or names it ("AMA – India" is in AMA). */
+  function inRegion(have, want) {
+    const n = (x) => String(x ?? '').trim().toLowerCase();
+    if (!n(want)) return true;
+    return n(have) === n(want) || n(have).split(/[^a-z0-9]+/).includes(n(want));
+  }
+  /** The regions the open POVs' SEs have, and how many POVs each: to see what does not fall in a sales region. */
+  function regionsSeen(rows) {
+    const sales = settings().salesRegions ?? [];
+    const out = new Map();
+    for (const r of rows.filter((x) => !['won', 'lost', 'cancelled'].includes(x.stage))) {
+      const k = r.region || '';
+      const g = out.get(k) ?? { region: k, povs: 0, inSales: Boolean(k) && sales.some((s) => inRegion(k, s)), people: new Set() };
+      g.povs += 1;
+      g.people.add(r.owner.name);
+      out.set(k, g);
+    }
+    return [...out.values()].map((g) => ({ region: g.region, povs: g.povs, inSales: g.inSales, people: [...g.people].slice(0, 8) })).sort((a, b) => b.povs - a.povs);
+  }
   function regionOf(userId) {
     const u = users.get(userId);
     if (u?.region) return u.region;
@@ -1419,7 +1453,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     if (route === 'GET /settings/link') {
       need(user, 'settings.manage');
       const l = linkSettings();
-      return send(res, 200, { ftrUrl: l.ftrUrl, hasKey: Boolean(l.key), at: l.at, by: l.by, ready: linkReady(), here: process.env.CC_PUBLIC_URL || '', teams: l.teams, domains: l.domains, lastSync: l.lastSync, certPin: l.certPin ?? null });
+      return send(res, 200, { ftrUrl: l.ftrUrl, hasKey: Boolean(l.key), at: l.at, by: l.by, ready: linkReady(), here: process.env.CC_PUBLIC_URL || '', teams: l.teams, domains: l.domains, lastSync: l.lastSync, certPin: l.certPin ?? null, notLinked: notInDirectory(l.lastSync) });
     }
     // The FTR command center's own certificate (self-signed inside the network): seen, then trusted by its fingerprint.
     if (route === 'GET /settings/link/cert') {
@@ -2058,14 +2092,14 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const region = url.searchParams.get('region');
       // POVs left out of Insights (tests, internal, demos) count nowhere here.
       const counted = o.rows.filter((r) => !r.insightsOff);
-      const rows = region ? counted.filter((r) => r.region === region) : counted;
+      const rows = region ? counted.filter((r) => inRegion(r.region, region)) : counted;
       recordReading();
       const more = insightsMore(rows, { oppOf: (id) => opps.get(id), catalog, history: db.read('insightsHistory', {}) });
       // SE effectiveness of the SEs the viewer can see (themselves and their team), with today's check and streak.
       const st = seStore();
       const tday = clockIn(dailyCfg().tz).day;
       const seen = users.visibleIds(user);
-      const effectiveness = sesNow().filter((u) => seen.has(u.id) && (!region || regionOf(u.id) === region)).map((u) => {
+      const effectiveness = sesNow().filter((u) => seen.has(u.id) && (!region || inRegion(regionOf(u.id), region))).map((u) => {
         const t = seToday(u);
         return { id: u.id, name: u.name, team: teamOf(u.id), parts: t.eff.parts.map(({ key, label, ok, n }) => ({ key, label, ok, n })), ok: t.ok, items: t.items, running: t.running, late: t.late, streak: streakDays(st.streaks[u.id], tday), best: st.streaks[u.id]?.best ?? 0, badges: badgesHeld(st.streaks[u.id]) };
       }).sort((a, b) => a.name.localeCompare(b.name));
@@ -2086,7 +2120,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         g.list.push({ id: r.id, customer: r.customer, owner: r.owner.name, status: st, label: r.status?.label ?? '', tone: r.status?.tone ?? '', stage: r.stage, acv: r.acv ?? null });
       }
       const byQuarter = [...quarters.values()].map((g) => ({ ...g, amount: Math.round(g.amount) })).sort((a, b) => (a.quarter || '9999').localeCompare(b.quarter || '9999'));
-      return send(res, 200, { at: o.at, ...rollups(rows, { teamOf, regionOf }), more, effectiveness, effectivenessParts: EFFECTIVENESS_PARTS, badges: BADGES, byQuarter, statuses: STATUSES.map(([key, label, tone]) => ({ key, label, tone })), leftOut: o.rows.filter((r) => r.insightsOff).length, regions: settings().salesRegions?.length ? settings().salesRegions : [...new Set(o.rows.map((r) => r.region).filter(Boolean))].sort() });
+      return send(res, 200, { at: o.at, ...rollups(rows, { teamOf, regionOf }), more, effectiveness, effectivenessParts: EFFECTIVENESS_PARTS, badges: BADGES, byQuarter, statuses: STATUSES.map(([key, label, tone]) => ({ key, label, tone })), leftOut: o.rows.filter((r) => r.insightsOff).length, regionsSeen: regionsSeen(counted), regions: settings().salesRegions?.length ? settings().salesRegions : [...new Set(o.rows.map((r) => r.region).filter(Boolean))].sort() });
     }
     // Notes from the SE's manager on a POV: an action for the SE; the SE marks it done and replies.
     if (route === 'POST /opportunities/:id/manager-notes') {
@@ -2251,7 +2285,9 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     }
     // Read every tenant this person sees, now, whatever the POV's stage: with progress, and a result to show.
     if (route === 'POST /refresh') {
-      const list = opps.visible(user).filter((o) => o.tenant);
+      // Every tenant at once is the Admin's: anyone else refreshes a POV's own tenant from the POV.
+      need(user, 'settings.manage');
+      const list = opps.raw().filter((o) => o.tenant);
       const key = user.id;
       const running = refreshJobs.get(key);
       if (running && !running.doneAt) return send(res, 202, running);
