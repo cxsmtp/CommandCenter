@@ -26,7 +26,7 @@ import { Links, Help, imageFrom, maskEmail } from './self-service.js';
 import { Sso, mergeSso } from './sso.js';
 import { tenantEvidence } from './tenant-evidence.js';
 import { Library } from './library.js';
-import { Users, ROLES, PERMISSIONS, DEFAULT_MATRIX, THEMES } from './users.js';
+import { Users, ROLES, PERMISSIONS, DEFAULT_MATRIX, THEMES, validZone } from './users.js';
 import { Catalog, CATEGORIES, tenantFacts, evaluate, provingScans } from './catalog.js';
 import { Opportunities, STAGES, CRITERION_STATUS, SESSION_TYPES, ftrOf, sfOppIdOf, publicOpp, keepProof, track, criterionTimeline, progressOf, wordsOf, isMuted, povTeam, customerText } from './opportunities.js';
 import { Monitor } from './monitor.js';
@@ -48,7 +48,7 @@ import { demoOpportunity, demoScreenshot } from './deck-demo.js';
 import { canPreview, previewDeck, fingerprint, prunePreviews, previewProblem } from './deck-preview.js';
 import { lockDataDir, preflight, AdminAlerts, ErrorLog, verifyManifest } from './stability.js';
 import { readApma, cleanApma, forAnotherCustomer } from './apma.js';
-import { TOOLCHAIN, POV_ROLES, PLAN_DEFAULTS, DEVSECOPS } from './toolchain.js';
+import { TOOLCHAIN, POV_ROLES, PLAN_DEFAULTS, DEVSECOPS, AM_ROLES } from './toolchain.js';
 import { gaps, rollups, dayReading, insightsMore } from './insights.js';
 import { povStatus, STATUSES } from './pov-status.js';
 import { readable as auditReadable, merged as auditMerged } from './audit-view.js';
@@ -711,6 +711,12 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       salesforceUrl: opp.salesforceUrl,
       sfTaskUrl: opp.sfTaskUrl ?? '',
       closeQuarter: opp.closeQuarter ?? '',
+      // The account manager: as on the POV team (Customer tab), else the opportunity's owner in the Salesforce report.
+      accountManager: (() => {
+        const am = (opp.stakeholders ?? []).find((p) => p.side === 'internal' && AM_ROLES.includes(p.povRole) && p.name);
+        if (am) return { name: am.name, from: 'team' };
+        return opp.salesforce?.owner ? { name: String(opp.salesforce.owner), from: 'report' } : null;
+      })(),
       acv: Number.isFinite(opp.acv) ? opp.acv : null,
       managerOpen: (opp.managerNotes ?? []).filter((n) => !n.done).length,
       apma: opp.apma ? { file: Boolean(opp.apma.file), at: opp.apma.file?.at ?? null, name: opp.apma.file?.name ?? '' } : null,
@@ -2166,7 +2172,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const cfg = dailyCfg();
       const mine = users.list().filter((u) => u.managerId === user.id && u.active !== false);
       const st = seStore();
-      return send(res, 200, { enabled: cfg.enabled !== false, hour: cfg.hour, tz: cfg.tz, weeklyOn: cfg.weeklyOn, alsoTo: can(user, 'settings.manage') ? cfg.alsoTo : [], admin: can(user, 'settings.manage'), supervisor: mine.length > 0, teamMail: user.prefs?.teamMail !== false, team: mine.map((u) => ({ id: u.id, name: u.name })), managers: can(user, 'settings.manage') ? users.list().filter((u) => users.list().some((x) => x.managerId === u.id)).map((u) => ({ id: u.id, name: u.name, teamMail: u.prefs?.teamMail !== false })) : [], last: st.last, lastWeek: st.lastWeek, mailReady: Boolean(mailer.configured || mailOwn().enabled), linksTo: publicUrl() || seenOrigin || '' });
+      return send(res, 200, { enabled: cfg.enabled !== false, hour: cfg.hour, tz: cfg.tz, weeklyOn: cfg.weeklyOn, alsoTo: can(user, 'settings.manage') ? cfg.alsoTo : [], admin: can(user, 'settings.manage'), supervisor: mine.length > 0, teamMail: user.prefs?.teamMail !== false, team: mine.map((u) => ({ id: u.id, name: u.name, tz: u.prefs?.tz ?? '', location: u.prefs?.location ?? '', mailHour: Number.isInteger(u.prefs?.mailHour) ? u.prefs.mailHour : null })), managers: can(user, 'settings.manage') ? users.list().filter((u) => users.list().some((x) => x.managerId === u.id)).map((u) => ({ id: u.id, name: u.name, teamMail: u.prefs?.teamMail !== false })) : [], last: st.last, lastWeek: st.lastWeek, me: { tz: user.prefs?.tz ?? '', location: user.prefs?.location ?? '', mailHour: Number.isInteger(user.prefs?.mailHour) ? user.prefs.mailHour : null }, mailReady: Boolean(mailer.configured || mailOwn().enabled), linksTo: publicUrl() || seenOrigin || '' });
     }
     if (route === 'PUT /daily-mail') {
       need(user, 'settings.manage');
@@ -2180,9 +2186,9 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         throw fail(400, `“${tz}” is not a time zone (for example Europe/London or Asia/Kolkata).`);
       }
       const alsoTo = Array.isArray(b.alsoTo) ? b.alsoTo.map((x) => ({ email: String(x?.email ?? '').trim().toLowerCase(), name: text(x?.name, 120), team: users.get(x?.team) ? x.team : '' })).filter((x) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x.email)).slice(0, 50) : was.alsoTo;
-      all.dailyMail = { enabled: 'enabled' in b ? Boolean(b.enabled) : was.enabled, hour: Number.isInteger(Number(b.hour)) && Number(b.hour) >= 12 && Number(b.hour) <= 23 ? Number(b.hour) : was.hour, tz, weeklyOn: [1, 2, 3, 4, 5].includes(Number(b.weeklyOn)) ? Number(b.weeklyOn) : was.weeklyOn, alsoTo };
+      all.dailyMail = { enabled: 'enabled' in b ? Boolean(b.enabled) : was.enabled, hour: Number.isInteger(Number(b.hour)) && Number(b.hour) >= 5 && Number(b.hour) <= 23 ? Number(b.hour) : was.hour, tz, weeklyOn: [1, 2, 3, 4, 5].includes(Number(b.weeklyOn)) ? Number(b.weeklyOn) : was.weeklyOn, alsoTo };
       db.write('settings', all);
-      audit.record(user, 'settings', `End-of-day emails: ${all.dailyMail.enabled ? `on at ${all.dailyMail.hour}:00 ${tz}` : 'off'}; ${alsoTo.length} other recipient${alsoTo.length === 1 ? '' : 's'} of the summaries`);
+      audit.record(user, 'settings', `Daily emails: ${all.dailyMail.enabled ? `on at ${all.dailyMail.hour}:00 in each person’s time zone (else ${tz})` : 'off'}; ${alsoTo.length} other recipient${alsoTo.length === 1 ? '' : 's'} of the summaries`);
       return send(res, 200, { ok: true });
     }
     if (route === 'PUT /daily-mail/team') {
@@ -2204,14 +2210,14 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         if (!se || !users.visibleIds(user).has(se.id)) throw fail(404, 'No such person.');
         const t = seToday(se);
         const boss = users.get(se.managerId);
-        return send(res, 200, seMail({ se, from: boss?.name ?? '', org, povs: t.povs, streak: { days: streakDays(st.streaks[se.id], day), best: st.streaks[se.id]?.best ?? 0 }, earned: [], portfolioLink: linkTo('dashboard') }));
+        return send(res, 200, seMail({ se, from: boss?.name ?? '', org, povs: t.povs, streak: { days: streakDays(st.streaks[se.id], day), best: st.streaks[se.id]?.best ?? 0 }, earned: [], portfolioLink: linkTo('dashboard'), when: whenOf(hourOf(se)) }));
       }
       const bossId = url.searchParams.get('id') || user.id;
       if (bossId !== user.id && !can(user, 'settings.manage')) throw fail(403, 'Only your own team.');
       const ses = sesNow().filter((u) => u.managerId === bossId).map((u) => seToday(u));
       if (!ses.length) throw fail(400, 'Nobody who reports to you carries a POV yet.');
       const weekFrom = Object.keys(st.days).filter((d) => d <= day).sort().slice(-5)[0] ?? day;
-      return send(res, 200, summaryMail({ to: users.get(bossId), org, ses: summaryFor(st, ses, { weekly: kind === 'weekly', day }), weekly: kind === 'weekly', day, weekFrom, insightsLink: linkTo('insights') }));
+      return send(res, 200, summaryMail({ to: users.get(bossId), org, ses: summaryFor(st, ses, { weekly: kind === 'weekly', day }), weekly: kind === 'weekly', day, weekFrom, insightsLink: linkTo('insights'), when: whenOf(hourOf(users.get(bossId))) }));
     }
     if (route === 'POST /daily-mail/run') {
       need(user, 'settings.manage');
@@ -3063,7 +3069,12 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   // The day's check of each SE (up to date or not, how many things, their score) is kept 400 days, with each streak.
   let seenOrigin = '';
   const linkTo = (hash) => `${publicUrl() || seenOrigin}/#/${hash}`;
-  const dailyCfg = () => ({ enabled: true, hour: 18, tz: process.env.TZ || 'UTC', weeklyOn: 5, alsoTo: [], ...(settings().dailyMail ?? {}) });
+  // The organisation's default: 8 in the morning, so the list is on top of the day's work. Each person's own time zone
+  // and hour (their profile, or set by their supervisor) come first.
+  const dailyCfg = () => ({ enabled: true, hour: 8, tz: process.env.TZ || 'UTC', weeklyOn: 5, alsoTo: [], ...(settings().dailyMail ?? {}) });
+  const tzOf = (u) => (u?.prefs?.tz && validZone(u.prefs.tz) ? u.prefs.tz : dailyCfg().tz);
+  const hourOf = (u) => (Number.isInteger(u?.prefs?.mailHour) ? u.prefs.mailHour : dailyCfg().hour);
+  const whenOf = (hour) => (hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : 'evening');
   const clockIn = (tz, t = Date.now()) => {
     const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23', weekday: 'short' }).formatToParts(new Date(t)).map((x) => [x.type, x.value]));
     return { day: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour), weekday: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday) };
@@ -3105,79 +3116,100 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       return { name: t.se.name, ok: t.ok, items: t.items, schedule: t.eff.parts.find((p) => p.key === 'schedule'), streak: streakDays(st.streaks[t.se.id], day), badges: badgesHeld(st.streaks[t.se.id]), running: t.running, late: t.late, povs: t.povs, days: hist.length, okDays: hist.filter((h) => h.ok).length, earned: earnedWeek };
     });
   };
+  /**
+   * Each working day, at each person's own hour in their own time zone: the SE's check (kept for the streaks) and their
+   * email; each supervisor's summary (and the week's, on the day set), at theirs. Run every 10 minutes; `force` sends now.
+   */
   const dailyMails = async ({ force = false, now = Date.now() } = {}) => {
     const cfg = dailyCfg();
-    const { day, hour, weekday } = clockIn(cfg.tz, now);
-    const st = seStore();
-    if (!force && (st.last === day || hour < cfg.hour || weekday === 0 || weekday === 6)) return { sent: 0, skipped: 'not time yet' };
-    const weekly = weekday === cfg.weeklyOn || (force === 'weekly');
-    const ses = sesNow().map((se) => seToday(se, now));
-    // The day's check and the streaks, every working day, whether or not emails go out.
-    st.days[day] = {};
-    const earnedOf = {};
-    for (const t of ses) {
-      const s = streakStep(st.streaks[t.se.id], t.ok, day);
-      st.streaks[t.se.id] = s.state;
-      earnedOf[t.se.id] = s.earned;
-      st.days[day][t.se.id] = { ok: t.ok, items: t.items };
-      if (s.earned.length) for (const b of s.earned) trail.change({ by: '', byName: 'Kendra', role: '', type: 'badge', what: `${t.se.name} earned the ${b.label} badge (every POV up to date for ${b.days} days)` });
-    }
-    for (const d of Object.keys(st.days)) if (d < new Date(now - 400 * 86_400_000).toISOString().slice(0, 10)) delete st.days[d];
-    st.last = day;
-    if (weekly) st.lastWeek = day;
-    db.write('seDaily', st);
+    const kept = seStore();
+    // Before 1.0.154 one email went to everyone at once: the day it went counts as sent for all, so nobody gets two.
+    const legacy = kept.sent ? null : kept.last;
+    const st = { ...kept, sent: kept.sent ?? {} };
+    const due = (key, who) => {
+      const c = clockIn(tzOf(who), now);
+      const ok = force || ((st.sent[key] ?? legacy) !== c.day && c.hour >= hourOf(who) && c.weekday !== 0 && c.weekday !== 6);
+      return ok ? c : null;
+    };
+    const ready = mailer.configured || mailOwn().enabled;
+    const org = settings().orgName;
     let sent = 0;
     const failed = [];
-    const ready = mailer.configured || mailOwn().enabled;
-    if (!cfg.enabled || !ready) return { sent, skipped: !cfg.enabled ? 'turned off' : 'no email server' };
-    const org = settings().orgName;
-    // To each SE.
-    for (const t of ses) {
-      if (!teamMailOn(t.se) || !canMail(t.se)) continue;
-      const boss = users.get(t.se.managerId);
-      const msg = seMail({ se: t.se, from: boss?.name ?? '', org, povs: t.povs, streak: { days: streakDays(st.streaks[t.se.id], day), best: st.streaks[t.se.id]?.best ?? 0 }, earned: earnedOf[t.se.id], portfolioLink: linkTo('dashboard') });
+    let changed = false;
+    // Each SE: the check, then their email.
+    const checked = new Map();
+    for (const se of sesNow()) {
+      const c = due(`se:${se.id}`, se);
+      if (!c) continue;
+      const t = seToday(se, now);
+      checked.set(se.id, t);
+      st.days[c.day] = st.days[c.day] ?? {};
+      let earned = [];
+      if (!st.days[c.day][se.id]) {
+        const step = streakStep(st.streaks[se.id], t.ok, c.day);
+        st.streaks[se.id] = step.state;
+        earned = step.earned;
+        for (const bd of earned) trail.change({ by: '', byName: 'Kendra', role: '', type: 'badge', what: `${se.name} earned the ${bd.label} badge (every POV up to date for ${bd.days} days)` });
+      }
+      st.days[c.day][se.id] = { ok: t.ok, items: t.items };
+      st.sent[`se:${se.id}`] = c.day;
+      st.last = c.day > (st.last ?? '') ? c.day : st.last;
+      changed = true;
+      if (!cfg.enabled || !ready || !teamMailOn(se) || !canMail(se)) continue;
+      const boss = users.get(se.managerId);
+      const msg = seMail({ se, from: boss?.name ?? '', org, povs: t.povs, streak: { days: streakDays(st.streaks[se.id], c.day), best: st.streaks[se.id]?.best ?? 0 }, earned, portfolioLink: linkTo('dashboard'), when: whenOf(hourOf(se)) });
       try {
-        await deliver({ to: t.se.email, from: boss && canMail(boss) ? boss : null, msg });
+        await deliver({ to: se.email, from: boss && canMail(boss) ? boss : null, msg });
         sent += 1;
-        audit.record({ id: '', name: 'Kendra' }, 'notifications', `Emailed ${t.se.name} the end-of-day ${msg.ok ? 'thank-you' : `list (${t.items} to update)`}`);
+        audit.record({ id: '', name: 'Kendra' }, 'notifications', `Emailed ${se.name} the ${whenOf(hourOf(se))} ${msg.ok ? 'thank-you' : `list (${t.items} to update)`} (${hourOf(se)}:00 ${tzOf(se)})`);
       } catch (e) {
-        failed.push(t.se.name);
-        errorLog.write('daily-mail', `To ${t.se.name}: ${String(e.message).slice(0, 200)}`);
+        failed.push(se.name);
+        errorLog.write('daily-mail', `To ${se.name}: ${String(e.message).slice(0, 200)}`);
       }
     }
-    // To each supervisor, about their own SEs; and to whoever the Admin added.
-    const byBoss = new Map();
-    for (const t of ses) if (t.se.managerId) byBoss.set(t.se.managerId, [...(byBoss.get(t.se.managerId) ?? []), t]);
-    const weekFrom = Object.keys(st.days).filter((d) => d <= day).sort().slice(-5)[0] ?? day;
-    const summaries = [];
-    for (const [bossId, list] of byBoss) {
-      const boss = users.get(bossId);
-      if (!boss || boss.prefs?.teamMail === false) continue;
-      const rows2 = summaryFor(st, list, { weekly: false, day, now });
-      summaries.push({ to: boss, rows: rows2, team: bossId });
+    for (const d of Object.keys(st.days)) if (d < new Date(now - 400 * 86_400_000).toISOString().slice(0, 10)) delete st.days[d];
+    // Each supervisor, about their own SEs; and whoever the Admin added (at the organisation's time).
+    const all = sesNow();
+    const todayOf = (se) => checked.get(se.id) ?? seToday(se, now);
+    const targets = [];
+    for (const boss of users.list().filter((u) => u.active !== false && u.prefs?.teamMail !== false)) {
+      const mine = all.filter((se) => se.managerId === boss.id);
+      if (mine.length) targets.push({ key: `sum:${boss.id}`, to: boss, who: boss, list: mine });
     }
     for (const extra of cfg.alsoTo ?? []) {
-      const list = extra.team ? ses.filter((t) => t.se.managerId === extra.team || users.descendants(extra.team).has(t.se.id)) : ses;
-      if (list.length) summaries.push({ to: { name: extra.name || extra.email, email: extra.email }, rows: summaryFor(st, list, { weekly: false, day, now }), team: extra.team || '' });
+      const list = extra.team ? all.filter((se) => se.managerId === extra.team || users.descendants(extra.team).has(se.id)) : all;
+      if (list.length) targets.push({ key: `sum:${extra.email}`, to: { name: extra.name || extra.email, email: extra.email }, who: null, list });
     }
-    for (const s of summaries) {
-      if (!canMail(s.to)) continue;
+    for (const x of targets) {
+      const c = due(x.key, x.who);
+      if (!c) continue;
+      st.sent[x.key] = c.day;
+      changed = true;
+      if (!cfg.enabled || !ready || !canMail(x.to)) continue;
+      const weekly = c.weekday === cfg.weeklyOn || force === 'weekly';
+      if (weekly) st.lastWeek = c.day;
+      const ses = x.list.map(todayOf);
+      const weekFrom = Object.keys(st.days).filter((d) => d <= c.day).sort().slice(-5)[0] ?? c.day;
+      const when = whenOf(hourOf(x.who));
       for (const isWeekly of weekly ? [false, true] : [false]) {
-        const msg = summaryMail({ to: s.to, org, ses: s.rows, weekly: isWeekly, day, weekFrom, insightsLink: linkTo('insights') });
+        const msg = summaryMail({ to: x.to, org, ses: summaryFor(st, ses, { weekly: isWeekly, day: c.day, now }), weekly: isWeekly, day: c.day, weekFrom, insightsLink: linkTo('insights'), when });
         try {
-          await deliver({ to: s.to.email, from: null, msg });
+          await deliver({ to: x.to.email, from: null, msg });
           sent += 1;
-          audit.record({ id: '', name: 'Kendra' }, 'notifications', `Emailed ${s.to.name} the ${isWeekly ? 'weekly' : 'daily'} summary of ${s.rows.length} SE${s.rows.length === 1 ? '' : 's'}`);
+          audit.record({ id: '', name: 'Kendra' }, 'notifications', `Emailed ${x.to.name} the ${isWeekly ? 'weekly' : when} summary of ${ses.length} SE${ses.length === 1 ? '' : 's'}`);
         } catch (e) {
-          failed.push(s.to.name);
-          errorLog.write('daily-mail', `Summary to ${s.to.name}: ${String(e.message).slice(0, 200)}`);
+          failed.push(x.to.name);
+          errorLog.write('daily-mail', `Summary to ${x.to.name}: ${String(e.message).slice(0, 200)}`);
         }
       }
     }
+    if (changed) db.write('seDaily', st);
+    if (!cfg.enabled || !ready) return { sent, failed, skipped: !cfg.enabled ? 'turned off' : 'no email server' };
     return { sent, failed };
   };
+  const mailTick = setInterval(() => dailyMails().catch((e) => errorLog.write('daily-mail', String(e.message).slice(0, 200))), 10 * 60_000);
+  mailTick.unref();
   const hourly = setInterval(() => {
-    dailyMails().catch((e) => errorLog.write('daily-mail', String(e.message).slice(0, 200)));
     try {
       weeklyDrafts();
     } catch {}

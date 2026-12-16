@@ -2,6 +2,17 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.154 · 2026-12-16
+
+**Daily emails at each person's own time, the morning by default; account manager on the Portfolio**
+
+- Each person has a time zone, a location and, if they want, their own hour: asked at their next sign-in, kept in
+  Settings → Daily emails, and set by their supervisor for their team
+- The SE's email and the supervisor's summary go out at that hour where they are; the wording follows the morning
+  or the evening; the Admin's hour (8:00 unless already chosen) and time zone are the default
+- Nobody gets a second email on the day of the update
+- Portfolio: an Account manager column, from the POV team, else the Salesforce report's opportunity owner
+
 ## 1.0.153 · 2026-12-15
 
 **Report card: achievements only until a target is set**

@@ -1,7 +1,7 @@
 import { $, esc, api, state, can, local, toast, ago, attempt, openDialog, closeDialog, sheetsSettled, purgeDrafts } from './core.js';
 import { renderDashboard } from './views/dashboard.js';
 import { renderOpportunity } from './views/opportunity.js';
-import { renderSettings } from './views/settings.js';
+import { renderSettings, placeFields } from './views/settings.js';
 import { openNewOpportunity } from './views/new-opportunity.js';
 import { renderInsights } from './views/insights.js';
 import { renderAudit } from './views/audit.js';
@@ -705,6 +705,7 @@ async function start() {
   state.tree = people.tree;
   root.innerHTML = '';
   await render();
+  askPlace();
   if (!streaming) {
     streaming = true;
     connectStream();
@@ -712,6 +713,33 @@ async function start() {
 }
 
 start().catch((e) => showLogin(e.message));
+
+// ——— Where someone works: asked once at sign-in when not given (their supervisor may have set it already) ———
+async function askPlace() {
+  const u = state.session?.user;
+  if (!u || state.session.viewing || u.prefs?.tz) return;
+  try {
+    if (sessionStorage.getItem('cc.placeAsked') === u.id) return;
+    sessionStorage.setItem('cc.placeAsked', u.id);
+  } catch {}
+  const d = await api('/daily-mail').catch(() => null);
+  if (!d) return;
+  openDialog(`<form id="placeForm" class="dbody"><h2>Where do you work?</h2>
+    <p class="muted">Your daily email comes at your own time, where you are: what to do on your POVs, on top of your day. Your time zone is taken from this computer; change it if it is not right.</p>
+    <div class="row" style="gap:12px;flex-wrap:wrap">${placeFields(d.me, d.hour)}</div>
+    <div class="dialog-actions"><button type="button" class="btn ghost" data-close>Ask me next time</button><button class="btn primary">Save</button></div></form>`, {
+    onOpen: (dlg) => {
+      dlg.querySelector('[data-close]').addEventListener('click', () => closeDialog());
+      dlg.querySelector('#placeForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const f = e.target;
+        const r = await attempt(() => api('/me', { method: 'PATCH', body: { prefs: { tz: f.tz.value, location: f.location.value, mailHour: f.mailHour.value === '' ? null : Number(f.mailHour.value) } } }), 'Saved');
+        if (r?.user) state.session.user = r.user;
+        if (r) closeDialog();
+      });
+    },
+  });
+}
 
 // ——— A warning before a session ends ———
 // Five minutes before, a bar offers to stay signed in (one request renews the session); the sign-in box would

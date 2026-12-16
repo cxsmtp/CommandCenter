@@ -1,5 +1,5 @@
 /**
- * The end-of-day emails: to each SE, what to put right on their POVs (each with a direct link and the action), or a
+ * The daily emails (at each person's own hour, in their own time zone; morning by default): to each SE, what to put right on their POVs (each with a direct link and the action), or a
  * thank-you when everything is up to date, with their streak and any badge reached; and to each supervisor, a
  * summary of their SEs' day (and, on the last working day of the week, of their week). Text and HTML, both short.
  */
@@ -34,27 +34,28 @@ export function nextBadge(days) {
  * The SE's email. `povs` is [{ id, customer, link, items: [{ text, action, link }] }] (only those with something to
  * do when any has); `streak` { days, best }; `earned` the badges reached today; `from` the supervisor's name.
  */
-export function seMail({ se, from, org, povs, streak = { days: 0, best: 0 }, earned = [], score = null, portfolioLink = '' }) {
+export function seMail({ se, from, org, povs, streak = { days: 0, best: 0 }, earned = [], score = null, portfolioLink = '', when = 'evening' }) {
+  const am = when === 'morning';
   const todo = povs.filter((p) => p.items.length);
   const n = todo.reduce((t, p) => t + p.items.length, 0);
   const sign = from ? `${from}` : org;
-  const foot = `Sent at the end of each working day by ${esc(org)}${from ? ` for ${esc(from)}` : ''}. Your supervisor can turn these emails off for their team.`;
+  const foot = `Sent ${am ? 'at the start' : when === 'afternoon' ? 'in the afternoon' : 'at the end'} of each working day by ${esc(org)}${from ? ` for ${esc(from)}` : ''}. Your supervisor can turn these emails off for their team.`;
   if (n) {
-    const subject = `${plural(n, 'thing')} to update on ${todo.length === 1 ? todo[0].customer : `${todo.length} POVs`} today`;
+    const subject = `${am ? 'Today: ' : ''}${plural(n, 'thing')} to update on ${todo.length === 1 ? todo[0].customer : `${todo.length} POVs`}${am ? '' : ' today'}`;
     const text = [
       `Hi ${first(se.name)},`,
       '',
-      `Before you finish today, please update ${todo.length === 1 ? 'this POV' : 'these POVs'}:`,
+      `${am ? 'To start your day' : 'Before you finish today'}, please update ${todo.length === 1 ? 'this POV' : 'these POVs'}:`,
       '',
       ...todo.flatMap((p) => [`${p.customer}`, ...p.items.map((i) => `  • ${i.action} — ${i.text}\n    ${i.link}`), '']),
-      streak.best ? `Your best streak of everything up to date is ${plural(streak.best, 'day')}. Everything up to date today starts a new one.` : 'Get everything up to date to start a streak: 2 weeks in a row earns your first badge.',
+      streak.best ? `Your best streak of everything up to date is ${plural(streak.best, 'day')}. Everything up to date ${am ? 'tomorrow morning' : 'today'} starts a new one.` : 'Get everything up to date to start a streak: 2 weeks in a row earns your first badge.',
       '',
       `Thanks,`,
       sign,
     ].join('\n');
     const html = page(
-      `${plural(n, 'thing')} to update today`,
-      `<p style="margin:0 0 16px">Hi ${esc(first(se.name))}, before you finish today, please update ${todo.length === 1 ? 'this POV' : 'these POVs'}:</p>
+      am ? `Your first ${plural(n, 'thing')} today` : `${plural(n, 'thing')} to update today`,
+      `<p style="margin:0 0 16px">Hi ${esc(first(se.name))}, ${am ? 'to start your day' : 'before you finish today'}, please update ${todo.length === 1 ? 'this POV' : 'these POVs'}:</p>
 ${todo
   .map(
     (p) => `<div style="border:1px solid #e5e7eb;border-radius:8px;padding:12px 14px;margin:0 0 12px">
@@ -67,7 +68,7 @@ ${p.items
 </div>`,
   )
   .join('')}
-<p style="color:#6b7280;font-size:13px;margin:12px 0 0">${streak.best ? `Your best streak is ${plural(streak.best, 'day')}. Everything up to date today starts a new one.` : 'Everything up to date for 2 weeks in a row earns your first badge.'}</p>
+<p style="color:#6b7280;font-size:13px;margin:12px 0 0">${streak.best ? `Your best streak is ${plural(streak.best, 'day')}. Everything up to date ${am ? 'tomorrow morning' : 'today'} starts a new one.` : 'Everything up to date for 2 weeks in a row earns your first badge.'}</p>
 <p style="margin:16px 0 0">Thanks,<br>${esc(sign)}</p>`,
       foot,
     );
@@ -79,7 +80,7 @@ ${p.items
   const text = [
     `Hi ${first(se.name)},`,
     '',
-    `Thank you: all ${plural(povs.length, 'POV')} of yours are up to date today — notes written, meetings planned, links and dates in order. It makes everyone's work easier.`,
+    `${am ? 'Good morning, and thank you' : 'Thank you'}: all ${plural(povs.length, 'POV')} of yours are up to date ${am ? 'as the day starts' : 'today'} — notes written, meetings planned, links and dates in order. It makes everyone's work easier.`,
     '',
     ...(earned.length ? [`You earned a badge: ${earned.map(badgeText).join(', ')}. Well done!`, ''] : []),
     streakLine,
@@ -92,7 +93,7 @@ ${p.items
   ].join('\n');
   const html = page(
     earned.length ? `${badgeText(earned[earned.length - 1])}!` : 'Everything is up to date — thank you',
-    `<p style="margin:0 0 12px">Hi ${esc(first(se.name))}, thank you: all ${plural(povs.length, 'POV')} of yours are up to date today — notes written, meetings planned, links and dates in order. It makes everyone’s work easier.</p>
+    `<p style="margin:0 0 12px">Hi ${esc(first(se.name))}, ${am ? 'good morning, and thank you' : 'thank you'}: all ${plural(povs.length, 'POV')} of yours are up to date ${am ? 'as the day starts' : 'today'} — notes written, meetings planned, links and dates in order. It makes everyone’s work easier.</p>
 ${earned.length ? `<div style="background:#fef9c3;border:1px solid #fde68a;border-radius:8px;padding:12px 14px;margin:0 0 12px;font-weight:600">You earned ${earned.map((b) => esc(badgeText(b))).join(', ')}. Well done!</div>` : ''}
 <p style="margin:0 0 12px">${esc(streakLine)}</p>
 ${score !== null ? `<p style="margin:0 0 12px;color:#6b7280">Your effectiveness score today: <b style="color:#111827">${score}/100</b>.</p>` : ''}
@@ -107,9 +108,10 @@ ${portfolioLink ? `<p style="margin:0 0 12px">${button(portfolioLink, 'Open your
  * The supervisor's summary. `ses` is [{ name, ok, items, schedule: { ok, n }, streak, badges, running, late, povs:
  * [{ customer, link, items }] }]; `weekly` adds { days, okDays } for each SE and says the week.
  */
-export function summaryMail({ to, org, ses, weekly = false, day, insightsLink = '', weekFrom = '' }) {
+export function summaryMail({ to, org, ses, weekly = false, day, insightsLink = '', weekFrom = '', when = 'evening' }) {
+  const am = when === 'morning';
   const okCount = ses.filter((s) => (weekly ? s.okDays === s.days && s.days : s.ok)).length;
-  const subject = weekly ? `Your team’s week: ${okCount} of ${ses.length} SEs kept every POV up to date` : `Your team today: ${okCount} of ${ses.length} SEs up to date`;
+  const subject = weekly ? `Your team’s week: ${okCount} of ${ses.length} SEs kept every POV up to date` : `Your team ${am ? 'this morning' : 'today'}: ${okCount} of ${ses.length} SEs up to date`;
   // Running POVs on schedule, as a count: never a score.
   const sched = (s) => (s.schedule?.n ? `${s.schedule.ok}/${s.schedule.n}` : '—');
   const status = (s) => (weekly ? `${s.okDays}/${s.days} days up to date` : s.ok ? 'Up to date' : `${plural(s.items, 'thing')} to update`);
@@ -117,7 +119,7 @@ export function summaryMail({ to, org, ses, weekly = false, day, insightsLink = 
   const text = [
     `Hi ${first(to.name)},`,
     '',
-    weekly ? `Your team's week (${weekFrom} to ${day}):` : `Your team at the end of ${day}:`,
+    weekly ? `Your team's week (${weekFrom} to ${day}):` : am ? `Your team as ${day} starts: what each SE has to put right today.` : `Your team at the end of ${day}:`,
     '',
     ...sorted.map((s) => `• ${s.name}: ${status(s)} · on schedule ${sched(s)} · streak ${plural(s.streak, 'day')} · ${s.running} running${s.late ? `, ${s.late} late` : ''}${s.badges.length ? ` · ${s.badges.map((b) => b.icon).join('')}` : ''}${weekly && s.earned?.length ? ` · earned ${s.earned.map(badgeText).join(', ')}` : ''}`),
     '',
@@ -128,8 +130,8 @@ export function summaryMail({ to, org, ses, weekly = false, day, insightsLink = 
   ].join('\n');
   const cell = 'padding:8px 10px;border-bottom:1px solid #e5e7eb;vertical-align:top';
   const html = page(
-    weekly ? 'Your team’s week' : 'Your team today',
-    `<p style="margin:0 0 14px">Hi ${esc(first(to.name))}, ${weekly ? `your team’s week, ${esc(weekFrom)} to ${esc(day)}` : `your team at the end of ${esc(day)}`}: <b>${okCount} of ${ses.length}</b> SEs ${weekly ? 'kept every POV up to date all week' : 'have every POV up to date'}.</p>
+    weekly ? 'Your team’s week' : am ? 'Your team this morning' : 'Your team today',
+    `<p style="margin:0 0 14px">Hi ${esc(first(to.name))}, ${weekly ? `your team’s week, ${esc(weekFrom)} to ${esc(day)}` : am ? `your team as ${esc(day)} starts` : `your team at the end of ${esc(day)}`}: <b>${okCount} of ${ses.length}</b> SEs ${weekly ? 'kept every POV up to date all week' : 'have every POV up to date'}.</p>
 <table role="presentation" width="100%" style="border-collapse:collapse;font-size:14px">
 <tr style="color:#6b7280;font-size:12px;text-transform:uppercase;letter-spacing:.04em"><td style="${cell}">SE</td><td style="${cell}">${weekly ? 'Week' : 'Today'}</td><td style="${cell};text-align:right">On schedule</td><td style="${cell};text-align:right">Streak</td><td style="${cell};text-align:right">POVs</td></tr>
 ${sorted
@@ -156,7 +158,7 @@ ${
         .join('')
 }
 ${insightsLink ? `<p style="margin:18px 0 0">${button(insightsLink, 'Open Insights')}</p>` : ''}`,
-    `Sent by ${esc(org)} at the end of each working day${weekly ? ', and each week' : ''} to the SEs’ supervisor. You can turn these emails off for your team in Settings → Daily emails.`,
+    `Sent by ${esc(org)} ${am ? 'at the start' : when === 'afternoon' ? 'in the afternoon' : 'at the end'} of each working day${weekly ? ', and each week' : ''} to the SEs’ supervisor. You can turn these emails off for your team in Settings → Daily emails.`,
   );
   return { subject, text, html };
 }

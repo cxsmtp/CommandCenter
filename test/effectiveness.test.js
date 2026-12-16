@@ -75,3 +75,17 @@ test('the emails: specific actions with direct links, a thank-you when all is do
   const week = summaryMail({ to: { name: 'Tia Lead' }, org: 'Kendra', ses: [row], weekly: true, day: '2026-12-18', weekFrom: '2026-12-14' });
   assert.match(week.text, /3\/5 days up to date/);
 });
+
+test('the emails read as the morning or the evening they are sent in', () => {
+  const povs = [{ id: 'p1', customer: 'Northwind Media', link: 'https://k/#/opp/p1', items: [{ text: 'No SFDC task link', action: 'Add the SFDC task link', link: 'https://k/#/opp/p1/overview' }] }];
+  const am = seMail({ se: { name: 'Sam SE' }, from: 'Tia Lead', org: 'Kendra', povs, when: 'morning' });
+  assert.match(am.subject, /^Today: 1 thing to update on Northwind Media$/);
+  assert.match(am.text, /To start your day, please update/);
+  assert.match(am.html, /at the start of each working day/);
+  const pm = seMail({ se: { name: 'Sam SE' }, from: 'Tia Lead', org: 'Kendra', povs });
+  assert.match(pm.text, /Before you finish today/);
+  const row = { name: 'Sam SE', ok: false, items: 1, schedule: { ok: 1, n: 2 }, streak: 0, badges: [], running: 1, late: 0, povs, days: 1, okDays: 0, earned: [] };
+  const sum = summaryMail({ to: { name: 'Tia Lead' }, org: 'Kendra', ses: [row], day: '2026-12-16', when: 'morning' });
+  assert.match(sum.subject, /this morning/);
+  assert.match(sum.text, /as 2026-12-16 starts/);
+});

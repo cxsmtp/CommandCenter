@@ -239,7 +239,8 @@ export class Users {
     if ('name' in changes) user.name = text(changes.name, 120) || user.email;
     if ('title' in changes) user.title = text(changes.title, 120);
     if ('region' in changes) user.region = text(changes.region, 60);
-    if (changes.prefs && typeof changes.prefs === 'object') user.prefs = { ...user.prefs, ...cleanPrefs(changes.prefs) };
+    // Someone's supervisor sets where they work (time zone, location, email hour); the rest of a person's preferences are theirs.
+    if (changes.prefs && typeof changes.prefs === 'object') user.prefs = { ...user.prefs, ...(self ? cleanPrefs(changes.prefs) : Object.fromEntries(Object.entries(cleanPrefs(changes.prefs)).filter(([k]) => PLACE_KEYS.has(k) || k === 'teamMail'))) };
     if (!self) {
       if ('email' in changes) {
         const address = cleanEmail(changes.email);
@@ -545,6 +546,16 @@ export class Users {
 }
 
 export const THEMES = ['orbit', 'maison', 'calibre', 'joaillier', 'hypercar', 'command', 'cabin', 'circuit', 'residence', 'chronometer', 'signal', 'studio', 'classic'];
+export function validZone(tz) {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: tz });
+    return /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+)*$/.test(tz) || tz === 'UTC';
+  } catch {
+    return false;
+  }
+}
+const PLACE_KEYS = new Set(['tz', 'location', 'mailHour']);
+
 function cleanPrefs(p) {
   const out = {};
   if (THEMES.includes(p.theme)) out.theme = p.theme;
@@ -558,6 +569,12 @@ function cleanPrefs(p) {
   if (typeof p.notifyEmail === 'boolean') out.notifyEmail = p.notifyEmail;
   // A supervisor's switch for their team's end-of-day emails (on unless they turn it off).
   if (typeof p.teamMail === 'boolean') out.teamMail = p.teamMail;
+  // Where the person works: their time zone (the daily email comes at their own time), their location, and the hour
+  // of their daily email (null: the organisation's).
+  if (typeof p.tz === 'string' && validZone(p.tz)) out.tz = p.tz;
+  if (typeof p.location === 'string') out.location = p.location.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 80);
+  if (p.mailHour === null || p.mailHour === '') out.mailHour = undefined;
+  else if (Number.isInteger(Number(p.mailHour)) && Number(p.mailHour) >= 5 && Number(p.mailHour) <= 23) out.mailHour = Number(p.mailHour);
   // How the person left the Portfolio (tab, filters, grouping, sorting, columns): kept with them, not the browser.
   if (p.portfolio && typeof p.portfolio === 'object' && !Array.isArray(p.portfolio)) {
     try {

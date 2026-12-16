@@ -1773,3 +1773,19 @@ test('backups copied to another machine: only with its key, the newest checked b
   await call('admin', '/api/system/backup/pull', { method: 'POST', body: { remove: true } });
   assert.equal((await pull(r2.token)).status, 401);
 });
+
+test('where people work: their own time zone, location and email hour; their supervisor sets them for their team, nothing else', async () => {
+  const me = await call('se1', '/api/me', { method: 'PATCH', body: { prefs: { tz: 'Asia/Kolkata', location: 'Pune, India', mailHour: 9 } } });
+  assert.equal(me.status, 200);
+  assert.deepEqual([me.body.user.prefs.tz, me.body.user.prefs.location, me.body.user.prefs.mailHour], ['Asia/Kolkata', 'Pune, India', 9]);
+  assert.equal((await call('se1', '/api/me', { method: 'PATCH', body: { prefs: { tz: 'Not/AZone', mailHour: 3 } } })).body.user.prefs.tz, 'Asia/Kolkata', 'no made-up zone, no 3 in the night');
+  const byBoss = await call('tl', `/api/users/${ids.se1}`, { method: 'PATCH', body: { prefs: { tz: 'Europe/London', location: 'London', theme: 'signal' } } });
+  assert.equal(byBoss.status, 200);
+  const u = (await call('admin', '/api/users')).body.users.find((x) => x.id === ids.se1);
+  assert.equal(u.prefs.tz, 'Europe/London');
+  assert.notEqual(u.prefs.theme, 'signal', 'a supervisor does not choose someone’s look');
+  const d = (await call('tl', '/api/daily-mail')).body;
+  assert.equal(d.team.find((x) => x.id === ids.se1).location, 'London');
+  assert.equal((await call('admin', '/api/daily-mail', { method: 'PUT', body: { hour: 8 } })).status, 200);
+  assert.equal((await call('admin', '/api/daily-mail')).body.hour, 8, 'the morning can be chosen');
+});
