@@ -94,6 +94,7 @@ export async function renderInsights(main, { crumbs }) {
   main.innerHTML = `<div class="ins2">
     <div class="ins2-bar"><span class="muted small">Each POV’s status comes from its records: criteria met and their planned dates, its end date, its tenant and its result. Nothing here is a guess or a score.${d.leftOut ? ` ${d.leftOut} POV${d.leftOut === 1 ? ' is' : 's are'} left out of Insights (marked on the POV).` : ''}${rv.linked ? ` Amounts are from the Salesforce report imported ${rv.reportAt ? esc(day(rv.reportAt)) : ''}.` : ''}</span><button class="btn sm" id="iHow" type="button">How it is counted</button><span class="spacer"></span>
       <select id="iRegion" aria-label="Region"><option value="">Every region</option>${regions.map((r) => `<option ${ui.region === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></div>
+    ${regionNote(d)}
     <div class="kpis">${kpis.map((k) => `<div class="kpi ${k.tone}" title="${esc(k.hint)}"><span class="kl">${k.label}</span><b class="kv">${k.value}</b>${k.d}${k.sp}</div>`).join('')}</div>
     <div class="ins2-grid">
       <section class="panel ipanel"><div class="head"><h3>Needs attention</h3></div>
@@ -130,6 +131,14 @@ function onClick(e) {
   if (se) seDrill(se.dataset.se);
 }
 const onKey = (e) => e.key === 'Enter' && e.target.closest?.('.ins2') && e.target.dataset?.se && seDrill(e.target.dataset.se);
+
+/** POVs whose SE has no sales region, or one that is not among them, cannot be counted in a region: say which. */
+function regionNote(d) {
+  const out = (d.regionsSeen ?? []).filter((g) => !g.inSales);
+  if (!out.length) return '';
+  const n = out.reduce((t, g) => t + g.povs, 0);
+  return `<div class="notice-box small" style="margin:0 0 12px"><b>${n} open POV${n === 1 ? '' : 's'} ${n === 1 ? 'is' : 'are'} in no sales region</b>, so ${n === 1 ? 'it shows' : 'they show'} only under Every region. A POV is in the region of its SE: ${out.map((g) => `${g.region ? `“${esc(g.region)}”` : 'no region'} (${g.povs}: ${esc(g.people.join(', '))})`).join(' · ')}. Set each person’s region to ${esc((d.regions ?? []).join(', '))} on People (or the FTR command center’s team region), or add the region in Settings → General.</div>`;
+}
 
 /** How each status and figure is counted. */
 function howItWorks(parts, badges) {

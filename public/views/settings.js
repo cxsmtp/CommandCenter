@@ -554,7 +554,11 @@ async function linkedPage(body) {
         <label class="check"><input type="checkbox" name="teams" ${l.teams ? 'checked' : ''} ${l.ready ? '' : 'disabled'}> Take the team structure from the FTR command center <span class="small muted">every hour: who reports to whom, roles and regions</span></label>
         <label class="field">Anyone with these email domains is signed in automatically <span class="small muted">added as an Associate on their first visit from the FTR command center</span><input name="domains" value="${esc((l.domains ?? []).join(', '))}" placeholder="checkmarx.com"></label>
         <div class="row center"><button class="btn primary">Save</button><button type="button" class="btn" data-act="sync" ${l.ready ? '' : 'disabled'}>Sync now</button><span class="small muted" id="syncState">${syncLine(l.lastSync)}</span></div>
-      </form></section>
+      </form>
+      ${l.notLinked?.length ? `<div class="body stack" style="gap:8px;border-top:1px solid var(--line)"><b class="small warn-t">${l.notLinked.length} ${l.notLinked.length === 1 ? 'person has' : 'people have'} open POVs but ${l.notLinked.length === 1 ? 'is' : 'are'} not in the FTR command center</b>
+        <p class="small muted" style="margin:0">People are matched by their email. These keep no team, manager or region from the FTR command center, so their POVs show under no team and no region. Give them the email they have there (People → Edit), or move their POVs to the right person (on the POV, Edit details → SE).</p>
+        <div class="table-wrap"><table class="itable"><thead><tr><th>Person</th><th>Email in Kendra</th><th class="n">Open POVs</th></tr></thead><tbody>${l.notLinked.map((p) => `<tr><td><b>${esc(p.name)}</b></td><td class="mono small">${esc(p.email)}</td><td class="n">${p.povs}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
+      </section>
     <section class="panel"><div class="head"><h3>On the FTR command center</h3></div><div class="body"><ol class="facts-list">
       <li>Settings → Linked apps: give it Kendra’s address, <span class="mono">${esc(here)}</span>.</li>
       <li>Paste the same shared key on both sides (make it on one, copy it to the other).</li>

@@ -2,6 +2,10 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.155 · 2026-12-16
+
+**Tenants read on a schedule: running POVs every interval, finished or failing ones once a day; Admin-only Refresh all; Insights names POVs in no sales region; Linked apps lists people not in the FTR command center**
+
 ## 1.0.154 · 2026-12-16
 
 **Daily emails at each person's own time, the morning by default; account manager on the Portfolio**

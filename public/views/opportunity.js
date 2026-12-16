@@ -501,7 +501,7 @@ function tenant(d) {
   return `
     <div class="crit-top">
       <div><span class="health"><span class="dot ${r.live.refreshing ? 'loading' : r.live.health}"></span>${esc(r.live.refreshing ? 'Reading…' : HEALTH[r.live.health])}${s ? ` · read ${ago(s.at)}` : ''}</span>
-        <div class="small muted">${esc(o.tenant.tenant)} · ${esc(o.tenant.regionLabel)}${o.tenant.keyExpiresAt ? ` · key expires ${day(o.tenant.keyExpiresAt)}` : ''}${muteUntil ? ` · alerts muted` : ''}</div><div class="small muted" id="rangeState">Showing: ${esc(span)}${esc(status)}</div></div>
+        <div class="small muted">${esc(o.tenant.tenant)} · ${esc(o.tenant.regionLabel)}${o.tenant.keyExpiresAt ? ` · key expires ${day(o.tenant.keyExpiresAt)}` : ''}${muteUntil ? ` · alerts muted` : ''}${r.live.daily ? ` · <span title="Read once a day; Refresh now reads it at once">read once a day (${esc(r.live.daily)})</span>` : ''}</div><div class="small muted" id="rangeState">Showing: ${esc(span)}${esc(status)}</div></div>
       <span class="spacer"></span>
       ${rangePicker(range)}
       <button class="btn" data-act="refresh">Refresh now</button>
