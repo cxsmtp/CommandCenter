@@ -27,7 +27,9 @@ const TC = () => state.meta?.toolchain ?? [];
 
 export async function criteriaWizard({ mode, opp = null, template = null, copy = false, section = '' }) {
   const edit = mode === 'edit';
-  const [cat, tpls, bankInfo, lib] = await Promise.all([getCatalog(), getTemplates(true), api('/bank'), api('/library').catch(() => ({ values: [] }))]);
+  const [cat, tpls, bankInfo, lib, amInfo] = await Promise.all([getCatalog(), getTemplates(true), api('/bank'), api('/library').catch(() => ({ values: [] })), api('/account-managers').catch(() => ({ accountManagers: [] }))]);
+  // The account managers already on an opportunity here (or picked in the FTR command center): chosen in one click.
+  const knownAms = amInfo.accountManagers ?? [];
   const goalsAll = bankInfo.goals;
   const goalEntries = (key) => bankInfo.entries.filter((e) => e.goal === key);
   if (mode === 'new') await reloadPeople();
@@ -181,6 +183,14 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
         ${edit ? '' : `<div class="field">Where it stands<div class="status-pick" role="radiogroup">${[['first_call', 'First call'], ['discovery', 'Discovery'], ['technical', 'Technical sessions'], ['pov', 'POV running']].map(([k, l]) => `<button type="button" data-pick-stage="${k}" aria-pressed="${(d.stage ?? 'pov') === k}">${l}</button>`).join('')}</div><input type="hidden" name="stage" value="${esc(d.stage ?? 'pov')}"></div>`}
         <label class="field">Salesforce opportunity link <span class="muted">(optional)</span><input name="salesforceUrl" type="url" value="${esc(d.salesforceUrl ?? '')}" placeholder="Paste it from Salesforce"></label>
         <label class="field">ACV <span class="muted small">US dollars, for example 120K</span><input name="acv" inputmode="decimal" value="${esc(d.acv ?? '')}" placeholder="120K"></label>
+        ${(() => {
+          const am = planNow().am;
+          const at = knownAms.findIndex((x) => (x.email && x.email === String(am.email ?? '').trim().toLowerCase()) || (!x.email && x.name === am.name));
+          return `<div class="field">Account manager <span class="muted small">(who sells it: on the cover, in the POV team)</span>
+          ${knownAms.length ? `<select name="am_pick" aria-label="Pick the account manager"><option value="">${am.name ? '— Someone else —' : '— Pick one, or type below —'}</option>${knownAms.map((x, k) => `<option value="${k}" ${k === at ? 'selected' : ''}>${esc(x.name)}${x.email ? ` · ${esc(x.email)}` : ''}</option>`).join('')}</select>` : ''}
+          <div class="call-person" style="grid-template-columns:1fr 1fr 1fr">
+          <input name="am_name" value="${esc(am.name)}" placeholder="Name" aria-label="Account manager name"><input name="am_title" value="${esc(am.title)}" placeholder="Title" aria-label="Title"><input name="am_email" type="email" value="${esc(am.email)}" placeholder="Email" aria-label="Email"></div></div>`;
+        })()}
         <label class="field">Closing quarter <span class="muted">(as in Salesforce)</span>${quarterSelect('closeQuarter', d.closeQuarter ?? '')}</label>
         <label class="field">SFDC task link ${state.session.user.role === 'admin' ? '<span class="muted">(optional for an Admin)</span>' : ''}<input name="sfTaskUrl" type="url" ${state.session.user.role === 'admin' ? '' : 'required'} value="${esc(d.sfTaskUrl ?? '')}" placeholder="Open the POV task in Salesforce and copy the address bar"></label>
         <details class="more-details" ${d.more ? 'open' : ''}><summary class="small">More details <span class="muted">— owner, dates, SharePoint</span></summary>
@@ -229,8 +239,6 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
           <label class="field">Support<textarea name="pl_support" rows="4">${esc(p.support)}</textarea></label>
           <label class="field">Success<textarea name="pl_success" rows="4">${esc(p.success)}</textarea></label></div>
         <label class="field">Out of scope<input name="pl_out" value="${esc(p.outOfScope)}" placeholder="e.g. Production deployments, mobile apps"></label>
-        <div class="field">Account manager <span class="muted small">(on the cover, in the POV team)</span><div class="call-person" style="grid-template-columns:1fr 1fr 1fr">
-          <input name="am_name" value="${esc(p.am.name)}" placeholder="Name" aria-label="Account manager name"><input name="am_title" value="${esc(p.am.title)}" placeholder="Title" aria-label="Title"><input name="am_email" type="email" value="${esc(p.am.email)}" placeholder="Email" aria-label="Email"></div></div>
         <label class="field">Account name in the tenant <span class="muted small">(optional)</span><input name="pl_account" value="${esc(p.accountName)}"></label>
         <div class="field">APMA assessment <span class="muted small">(optional: the report’s PDF fills the APMA slide)</span>
           ${w.apma ? `<div class="apma-got"><b>APMA assessment</b> · ${w.apma.dimensions.filter((d) => d.current != null).map((d) => `${esc(d.name)} ${d.current} → ${d.desired}`).join(' · ')} <button type="button" class="btn sm ghost" data-act="apma-clear">Remove</button></div>` : '<input type="file" id="wzApma" accept="application/pdf,.pdf">'}</div>`;
@@ -363,7 +371,11 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
   const keep = (d) => {
     // Remember what was typed on this step before it is redrawn.
     const f = $('#wz', d);
-    if (stepsNow()[w.step][0] === 'details') for (const el of f.querySelectorAll('[name]')) w.details[el.name] = el.value;
+    if (stepsNow()[w.step][0] === 'details') {
+      for (const el of f.querySelectorAll('[name]')) if (!el.name.startsWith('am_')) w.details[el.name] = el.value;
+      const val = (n) => f.querySelector(`[name="${n}"]`)?.value ?? '';
+      if (f.querySelector('[name="am_name"]')) planNow().am = { name: val('am_name'), title: val('am_title'), email: val('am_email') };
+    }
     if (stepsNow()[w.step][0] === 'call') {
       const val = (n) => f.querySelector(`[name="${n}"]`)?.value ?? '';
       Object.assign(w.call, { date: val('c_date'), pains: val('c_pains'), languages: val('c_languages'), teamSize: val('c_teamSize'), timeline: val('c_timeline'), nextTitle: val('c_nextTitle'), nextDue: val('c_nextDue') });
@@ -380,7 +392,7 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
       const p = planNow();
       const val = (n) => f.querySelector(`[name="${n}"]`)?.value ?? '';
       if (!edit) p.meetings = p.meetings.map((_, i) => ({ type: val(`m_type_${i}`), date: val(`m_date_${i}`), title: val(`m_title_${i}`) }));
-      Object.assign(p, { scope: val('pl_scope'), support: val('pl_support'), success: val('pl_success'), outOfScope: val('pl_out'), accountName: val('pl_account'), am: { name: val('am_name'), title: val('am_title'), email: val('am_email') } });
+      Object.assign(p, { scope: val('pl_scope'), support: val('pl_support'), success: val('pl_success'), outOfScope: val('pl_out'), accountName: val('pl_account') });
     }
     if ($('#wzKey', d)) w.apiKey = $('#wzKey', d).value;
     if ($('#wzSaveName', d)) w.save.name = $('#wzSaveName', d).value;
@@ -604,6 +616,13 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
         redraw();
       });
     f.querySelector('.more-details')?.addEventListener('toggle', (e) => (w.details.more = e.target.open));
+    f.querySelector('[name="am_pick"]')?.addEventListener('change', (e) => {
+      const x = knownAms[Number(e.target.value)];
+      if (!x) return;
+      f.querySelector('[name="am_name"]').value = x.name;
+      f.querySelector('[name="am_email"]').value = x.email ?? '';
+      if (x.title) f.querySelector('[name="am_title"]').value = x.title;
+    });
     for (const b of f.querySelectorAll('[data-cap]'))
       b.addEventListener('click', () => {
         w.manual.set(b.dataset.cap, NEXT[prio(b.dataset.cap)]);
@@ -712,14 +731,11 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
         if (x.sfTaskUrl && !/^https:\/\/([^/]+\.)?(salesforce|force)\.com\//i.test(String(x.sfTaskUrl).trim())) return bad('sfTaskUrl', 'Give the https link of the POV task in Salesforce (salesforce.com or force.com).');
         if (!url(x.sharepointUrl)) return bad('sharepointUrl', 'This is not a link: paste the whole address, starting with https://');
         if (x.startDate && x.endDate && x.endDate < x.startDate) return bad('endDate', 'The POV ends before it starts: pick an end date after the start.');
+        if (!mail(planNow().am.email)) return bad('am_email', 'This email address is not complete.');
       }
       if (key === 'call') {
         const i = w.call.people.findIndex((p) => !mail(p.email));
         if (i >= 0) return bad(`p_email_${i}`, 'This email address is not complete.');
-      }
-      if (key === 'plan') {
-        const p = planNow();
-        if (!mail(p.am.email)) return bad('am_email', 'This email address is not complete.');
       }
       if (key === 'goals' && mode === 'new' && !w.goals.size) return bad('', 'Pick at least one business goal (three to five is best): they bring the success criteria and the story of the decks.');
       const saveNow = e.submitter?.dataset.act === 'save-now';

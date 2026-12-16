@@ -1234,6 +1234,28 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     }
 
     // People and teams
+    // The account managers already on any opportunity (POV team, as Account manager), and those picked in the FTR
+    // command center: offered wherever an account manager is chosen, so someone added once is there for the next.
+    if (route === 'GET /account-managers') {
+      const seen = new Map();
+      const put = (p, from) => {
+        const name = String(p?.name ?? '').trim().slice(0, 120);
+        if (!name) return;
+        const email = String(p?.email ?? '').trim().toLowerCase().slice(0, 200);
+        const key = email || name.toLowerCase();
+        const had = seen.get(key);
+        if (had) {
+          had.count += 1;
+          if (!had.title && p.title) had.title = String(p.title).slice(0, 120);
+          return;
+        }
+        seen.set(key, { name, email, title: String(p?.title ?? '').slice(0, 120), count: 1, from });
+      };
+      for (const o of opps.raw()) for (const p of o.stakeholders ?? []) if (p.side === 'internal' && AM_ROLES.includes(p.povRole)) put(p, 'kendra');
+      for (const item of Object.values(db.read('ftrProjections', {}).items ?? {})) if (item?.accountManager) put(item.accountManager, 'ftr');
+      const list = [...seen.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+      return send(res, 200, { accountManagers: list });
+    }
     if (route === 'GET /users') return send(res, 200, { users: [...users.visibleIds(user)].map((id) => users.get(id)).filter(Boolean), tree: users.tree(user) });
     if (route === 'POST /users') {
       need(user, 'users.manage');

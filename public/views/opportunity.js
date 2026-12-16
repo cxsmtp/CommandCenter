@@ -2024,9 +2024,13 @@ function addFromTenant(d) {
   );
 }
 
-/** The POV team: an account manager or another SE, picked from Kendra's people or typed in. */
+/** The POV team: an account manager or another SE, picked from Kendra's people (or, for an account manager, from
+ * those already on an opportunity), or typed in. */
 async function addTeamMember(kind) {
   await reloadPeople().catch(() => {});
+  // Account managers already on any opportunity (or picked in the FTR command center), not on this one yet.
+  const here = new Set((current.opportunity.stakeholders ?? []).map((p) => String(p.email || p.name || '').toLowerCase()));
+  const knownAms = kind === 'am' ? ((await api('/account-managers').catch(() => ({ accountManagers: [] }))).accountManagers ?? []).filter((x) => !here.has(x.email || x.name.toLowerCase())) : [];
   const role = kind === 'am' ? 'Account manager' : 'Solution engineer';
   // Real people only: not shared or system accounts (admin, admin1, …@….local).
   const system = (u) => /^admin\d*$/i.test(String(u.name ?? '').trim()) || /^administrator$/i.test(String(u.name ?? '').trim()) || /\.local$/i.test(String(u.email ?? ''));
@@ -2034,20 +2038,23 @@ async function addTeamMember(kind) {
   const v = await dialogForm(
     kind === 'am' ? 'teamAmForm' : 'teamSeForm',
     kind === 'am' ? 'Add the account manager' : 'Add a solution engineer',
-    `${users.length ? `<label class="field">From Kendra<select name="pick"><option value="">— Someone not in Kendra —</option>${users.map((u) => `<option value="${esc(u.id)}">${esc(u.name)}${u.email ? ` · ${esc(u.email)}` : ''}</option>`).join('')}</select></label>` : ''}
+    `${knownAms.length ? `<label class="field">Account managers on other opportunities<select name="pickAm"><option value="">— Someone else —</option>${knownAms.map((x, k) => `<option value="${k}">${esc(x.name)}${x.email ? ` · ${esc(x.email)}` : ''}</option>`).join('')}</select></label>` : ''}
+     ${users.length ? `<label class="field">From Kendra<select name="pick"><option value="">— Someone not in Kendra —</option>${users.map((u) => `<option value="${esc(u.id)}">${esc(u.name)}${u.email ? ` · ${esc(u.email)}` : ''}</option>`).join('')}</select></label>` : ''}
      <div class="row"><label class="field">Name<input name="name" required></label><label class="field">Title<input name="title" value="${kind === 'am' ? 'Strategic Account Manager' : 'Solution Engineer'}"></label></div>
      <label class="field">Email<input type="email" name="email"></label>
      <p class="small muted" style="margin:0">In the POV team: on the deck’s cover and copied on POV emails.</p>`,
     (b) => api(`/opportunities/${oid()}/stakeholders`, { method: 'POST', body: { name: b.name, title: b.title, email: b.email, side: 'internal', povRole: role, notify: true } }),
     {
-      onOpen: (dl) =>
-        dl.querySelector('[name="pick"]')?.addEventListener('change', (e) => {
-          const u = users.find((x) => x.id === e.target.value);
+      onOpen: (dl) => {
+        const fill = (u) => {
           if (!u) return;
           dl.querySelector('[name="name"]').value = u.name ?? '';
           dl.querySelector('[name="email"]').value = u.email ?? '';
           if (u.title) dl.querySelector('[name="title"]').value = u.title;
-        }),
+        };
+        dl.querySelector('[name="pick"]')?.addEventListener('change', (e) => fill(users.find((x) => x.id === e.target.value)));
+        dl.querySelector('[name="pickAm"]')?.addEventListener('change', (e) => fill(knownAms[Number(e.target.value)]));
+      },
     },
   );
   if (v === 'ok') toast(kind === 'am' ? 'Account manager added' : 'Solution engineer added');

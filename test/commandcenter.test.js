@@ -1800,3 +1800,15 @@ test('the account manager picked in the FTR command center shows on the Portfoli
   assert.deepEqual(await amOf('t=am1'), { name: 'Ann Executive', from: 'ftr' });
   app.db.write('ftrProjections', { at: new Date().toISOString(), ok: true, items: {} });
 });
+
+test('account managers added on any opportunity are offered on every other one, with those picked in the FTR command center', async () => {
+  const r = await call('se1', '/api/opportunities', { method: 'POST', body: { sfTaskUrl: TASK, customer: 'Fabrikam Shipping', salesforceUrl: 'https://x.my.salesforce.com/006AB0000000888', capabilities: ['sast'], acv: 50000, startDate: new Date().toISOString().slice(0, 10), endDate: '2030-01-01', stakeholders: [{ name: 'Mia Seller', email: 'Mia.Seller@checkmarx.example', title: 'Strategic Account Manager', side: 'internal', povRole: 'Account manager', notify: true }] } });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  app.db.write('ftrProjections', { at: new Date().toISOString(), ok: true, items: { '006AB0000000999': { total: 1, accountManager: { name: 'Ann Executive', email: 'ae.one@t.example' } } } });
+  const list = (await call('se2', '/api/account-managers')).body.accountManagers;
+  const mia = list.find((x) => x.email === 'mia.seller@checkmarx.example');
+  assert.deepEqual([mia.name, mia.title, mia.from], ['Mia Seller', 'Strategic Account Manager', 'kendra'], 'another SE sees the one added here');
+  assert.equal(list.find((x) => x.email === 'ae.one@t.example')?.from, 'ftr');
+  assert.ok(!list.some((x) => x.povRole || x.side), 'names, emails and titles only');
+  app.db.write('ftrProjections', { at: new Date().toISOString(), ok: true, items: {} });
+});
