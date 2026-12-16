@@ -2,6 +2,14 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.155 · 2026-12-16
+
+**Account manager from the FTR command center**
+
+- Portfolio: the Account manager column also takes the account manager picked in the FTR command center (from its
+  Sales people), sent with the account's credit projection: after the POV team's own, before the Salesforce report's
+  opportunity owner, marked "from the FTR command center"
+
 ## 1.0.154 · 2026-12-16
 
 **Daily emails at each person's own time, the morning by default; account manager on the Portfolio**

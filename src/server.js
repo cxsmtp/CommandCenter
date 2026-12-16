@@ -229,6 +229,13 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     })();
     return projecting;
   }
+  // The account manager the FTR command center gives with an opportunity's projection (picked there from its Sales people).
+  const ftrAccountManagerOf = (opp) => {
+    const id = sfOppIdOf(opp);
+    const am = id ? db.read('ftrProjections', {}).items?.[id]?.accountManager : null;
+    const name = typeof am?.name === 'string' ? am.name.trim().slice(0, 120) : '';
+    return name || null;
+  };
   const projectionOf = (opp) => {
     const id = sfOppIdOf(opp);
     const p = id ? db.read('ftrProjections', {}).items?.[id] : null;
@@ -711,10 +718,13 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       salesforceUrl: opp.salesforceUrl,
       sfTaskUrl: opp.sfTaskUrl ?? '',
       closeQuarter: opp.closeQuarter ?? '',
-      // The account manager: as on the POV team (Customer tab), else the opportunity's owner in the Salesforce report.
+      // The account manager: as on the POV team (Customer tab), else as picked in the FTR command center (from its Sales
+      // people), else the opportunity's owner in the Salesforce report.
       accountManager: (() => {
         const am = (opp.stakeholders ?? []).find((p) => p.side === 'internal' && AM_ROLES.includes(p.povRole) && p.name);
         if (am) return { name: am.name, from: 'team' };
+        const ftrAm = ftrAccountManagerOf(opp);
+        if (ftrAm) return { name: ftrAm, from: 'ftr' };
         return opp.salesforce?.owner ? { name: String(opp.salesforce.owner), from: 'report' } : null;
       })(),
       acv: Number.isFinite(opp.acv) ? opp.acv : null,

@@ -318,7 +318,7 @@ const COLS = [
   { key: 'licence', label: 'Tenant dates', on: true, filter: 'text', v: (r) => r.live?.summary?.license?.end ?? (r.tenant ? '' : 'none'), html: licenceCell },
   { key: 'customer', label: 'Customer', on: false, filter: 'text', v: (r) => r.customer, html: (r) => `<b>${esc(r.customer)}</b>${r.name && r.name !== r.customer ? `<div class="small muted">${esc(r.name)}</div>` : ''}` },
   { key: 'se', label: 'SE', on: false, filter: 'select', v: (r) => r.owner.name },
-  { key: 'am', label: 'Account manager', tip: 'As on the POV team (Customer tab), else the opportunity owner in the Salesforce report', on: true, filter: 'select', v: (r) => r.accountManager?.name ?? '', html: (r) => (r.accountManager ? `${esc(r.accountManager.name)}${r.accountManager.from === 'report' ? '<div class="small muted">from Salesforce</div>' : ''}` : '<span class="muted">—</span>') },
+  { key: 'am', label: 'Account manager', tip: 'As on the POV team (Customer tab), else as picked in the FTR command center, else the opportunity owner in the Salesforce report', on: true, filter: 'select', v: (r) => r.accountManager?.name ?? '', html: (r) => (r.accountManager ? `${esc(r.accountManager.name)}${r.accountManager.from === 'report' ? '<div class="small muted">from Salesforce</div>' : r.accountManager.from === 'ftr' ? '<div class="small muted">from the FTR command center</div>' : ''}` : '<span class="muted">—</span>') },
   { key: 'manager', label: 'Manager', on: false, filter: 'select', v: (r) => r.managers?.[0]?.name ?? '' },
   { key: 'region', label: 'Region', on: false, filter: 'select', v: (r) => r.region || '' },
   { key: 'stage', label: 'Stage', on: false, filter: 'select', v: (r) => state.meta.stages[r.stage] ?? r.stage, html: (r) => stageBadge(r.stage) },
