@@ -2,6 +2,19 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.163 · 2026-12-17
+
+**Salesforce read through its API, ready for an Admin to switch on**
+
+- Settings → Salesforce → Salesforce API (Admins only): a Salesforce connected app's consumer key and secret (client
+  credentials flow) and your Salesforce address; off until set up, with the steps for the Salesforce admin on the page
+- Once on, every POV's Salesforce opportunity (from its opportunity link) is read every hour, or on Read Salesforce now:
+  stage, amount, close date, probability, forecast, next step and owner, as the report brings them in. Read only
+- A new sign-in is tried as it is saved; one that does not work puts the last working one back. The secret is sealed
+  and never shown; every change and read is in the audit log
+- The report upload and the report mailbox keep working as they do
+- The version log numbers each release as the app does (merges counted)
+
 ## 1.0.162 · 2026-12-17
 
 **The version log names each release by the number it shipped as**

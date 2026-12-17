@@ -1874,3 +1874,45 @@ test('the quick guide counts what each step needs on the person’s own POVs, fr
   assert.equal((await call('anon', '/api/guide')).status, 401);
   assert.equal(typeof compliance, 'function');
 });
+
+test('Salesforce API: Admins only; set up, checked, the last good sign-in kept; it reads the linked opportunities onto the POVs', async () => {
+  assert.equal((await call('se1', '/api/salesforce/api')).status, 403);
+  assert.equal((await call('se1', '/api/salesforce/api/sync', { method: 'POST', body: {} })).status, 403);
+  const off = (await call('admin', '/api/salesforce/api')).body;
+  assert.equal(off.ready, false, 'off until set up');
+  assert.equal((await call('admin', '/api/salesforce/api', { method: 'PUT', body: { instanceUrl: 'https://evil.example.com' } })).status, 400);
+  const real = globalThis.fetch;
+  let secretOk = 'good-secret';
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (!u.startsWith('https://acme.my.salesforce.com')) return real(url, init);
+    if (u.endsWith('/services/oauth2/token')) {
+      const ok = new URLSearchParams(init.body).get('client_secret') === secretOk;
+      return { ok, status: ok ? 200 : 400, json: async () => (ok ? { access_token: 't', instance_url: 'https://acme.my.salesforce.com' } : { error: 'invalid_client', error_description: 'invalid client credentials' }) };
+    }
+    const q = decodeURIComponent(new URL(u).searchParams.get('q'));
+    const ids = [...q.matchAll(/'(006\w+)'/g)].map((m) => m[1]);
+    return { ok: true, status: 200, json: async () => ({ done: true, records: q.includes('LIMIT 1') ? [{ Id: '006AB0000000001' }] : ids.map((Id) => ({ Id, Name: 'Alpha deal', StageName: 'Negotiation/Review', Amount: 250000, CloseDate: '2027-06-30', Owner: { Name: 'Sam Seller' } })) }) };
+  };
+  try {
+    const set = (await call('admin', '/api/salesforce/api', { method: 'PUT', body: { enabled: true, instanceUrl: 'acme.my.salesforce.com', clientId: 'key-1', clientSecret: 'good-secret', everyMinutes: 60 } })).body;
+    assert.equal(set.check.ok, true);
+    assert.equal(set.ready, true);
+    assert.equal(JSON.stringify(set).includes('good-secret'), false, 'the secret never goes back to the browser');
+    // A wrong secret does not sign in: the last working one is put back.
+    const bad = (await call('admin', '/api/salesforce/api', { method: 'PUT', body: { clientSecret: 'wrong' } })).body;
+    assert.equal(bad.check.ok, false);
+    assert.equal(bad.check.restored, true);
+    assert.equal((await call('admin', '/api/salesforce/api/test', { method: 'POST', body: {} })).status, 200, 'the good one works again');
+    const r = await call('admin', '/api/salesforce/api/sync', { method: 'POST', body: {} });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.ok(r.body.read >= 1 && r.body.matched >= 1);
+    const opp = (await call('se1', `/api/opportunities/${ids.alpha}`)).body.opportunity;
+    assert.equal(opp.salesforce.stage, 'Negotiation/Review');
+    const trail = (await call('admin', '/api/audit?limit=50')).body;
+    assert.ok(JSON.stringify(trail).includes('from the Salesforce API'), 'audited');
+  } finally {
+    globalThis.fetch = real;
+    secretOk = '';
+  }
+});

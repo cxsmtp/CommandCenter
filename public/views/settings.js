@@ -849,10 +849,23 @@ async function sfMe(el) {
 
 // ——— Salesforce (Admin): what is logged by itself, and the report mailbox ———
 async function salesforce(body) {
-  const s = await api('/salesforce/settings');
+  const [s, sa] = await Promise.all([api('/salesforce/settings'), api('/salesforce/api')]);
   const mb = s.mailbox;
   const last = s.last;
   body.innerHTML = `<div class="stack" style="max-width:900px">
+    <form id="sfApiForm" class="panel"><div class="head"><h3>Salesforce API</h3>${sa.ready ? '<span class="badge ok">On</span>' : sa.enabled ? '<span class="badge warn">Not set up</span>' : '<span class="badge">Off</span>'}</div><div class="body stack" style="gap:10px">
+      <p class="muted small" style="margin:0">Reads each POV’s Salesforce opportunity (from the opportunity link on the POV) straight from Salesforce: stage, amount, close date, probability, forecast, next step, owner. Read only: Kendra never writes to Salesforce this way. Until it is set up, the report upload and the report mailbox below keep working as they do.</p>
+      <details class="small"><summary><b>How to set it up in Salesforce</b> (a Salesforce admin, once)</summary><ol style="margin:8px 0 0;padding-left:18px;line-height:1.6">
+        <li>Setup → App Manager → <b>New Connected App</b> (or an External Client App): name it “Kendra”, turn on <b>OAuth settings</b>, any callback URL (https://localhost), scope <b>Manage user data via APIs (api)</b>.</li>
+        <li>Turn on <b>Enable Client Credentials Flow</b>. Save, then Manage → Edit Policies → <b>Client Credentials Flow → Run As</b>: a user who can read the opportunities (an integration user with read-only access is best).</li>
+        <li>Manage Consumer Details: copy the <b>Consumer Key</b> and <b>Consumer Secret</b> into the fields below, with your Salesforce address (Setup → My Domain).</li>
+      </ol></details>
+      <label class="check"><input type="checkbox" name="enabled" ${sa.enabled ? 'checked' : ''}> Read Salesforce every <input type="number" name="everyMinutes" min="15" max="1440" value="${esc(sa.everyMinutes)}" style="width:70px"> minutes</label>
+      <label class="field">Salesforce address<input name="instanceUrl" value="${esc(sa.instanceUrl)}" placeholder="https://yourcompany.my.salesforce.com" autocomplete="off"></label>
+      <div class="row"><label class="field">Consumer key<input name="clientId" value="${esc(sa.clientId)}" autocomplete="off" spellcheck="false"></label><label class="field">Consumer secret${sa.hasSecret ? ' (kept; type to replace)' : ''}<input type="password" name="clientSecret" autocomplete="new-password"></label></div>
+      <div class="row"><button class="btn primary">Save</button><button type="button" class="btn" data-act="sfapi-test" ${sa.hasSecret ? '' : 'disabled'}>Test the sign-in</button><button type="button" class="btn" data-act="sfapi-sync" ${sa.hasSecret ? '' : 'disabled'}>Read Salesforce now</button></div>
+      <div id="sfApiOut" class="small">${sfApiLast(sa)}</div>
+    </div></form>
     <form id="sfLogForm" class="panel"><div class="head"><h3>Logged by itself</h3></div><div class="body stack" style="gap:8px">
       <p class="muted small" style="margin:0">Through each SE’s own Email to Salesforce address (they add it under Profile). Nothing is sent for people who have not added one.</p>
       <label class="check"><input type="checkbox" name="logStages" ${s.logStages ? 'checked' : ''}> When a POV changes stage, send Salesforce the change and where the POV stands</label>
@@ -871,6 +884,25 @@ async function salesforce(body) {
       <div class="row"><button class="btn primary">Save</button><button type="button" class="btn" data-act="mb-test">Test the sign-in</button><button type="button" class="btn" data-act="mb-run">Read it now</button></div>
       <div id="mbOut" class="small">${last ? lastRun(last) : '<span class="muted">Not read yet.</span>'}</div>
     </div></form></div>`;
+  $('#sfApiForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const b = formData(e.target);
+    const out = { enabled: Boolean(b.enabled), everyMinutes: Number(b.everyMinutes), instanceUrl: b.instanceUrl, clientId: b.clientId };
+    if (b.clientSecret) out.clientSecret = b.clientSecret;
+    const r = await attempt(() => api('/salesforce/api', { method: 'PUT', body: out }));
+    if (!r) return;
+    if (r.check?.ok === false) toast(`${r.check.error}${r.check.restored ? ' The last working sign-in was put back.' : ''}`, { bad: true });
+    else toast(r.check?.ok ? 'Saved: Salesforce signed Kendra in' : 'Saved');
+    salesforce(body);
+  });
+  $('[data-act="sfapi-test"]', body).addEventListener('click', async () => {
+    if (await attempt(() => api('/salesforce/api/test', { method: 'POST', body: {} }))) toast('Salesforce signed Kendra in');
+  });
+  $('[data-act="sfapi-sync"]', body).addEventListener('click', async () => {
+    $('#sfApiOut').innerHTML = '<span class="muted">Reading Salesforce…</span>';
+    await attempt(() => api('/salesforce/api/sync', { method: 'POST', body: {} }));
+    $('#sfApiOut').innerHTML = sfApiLast(await api('/salesforce/api'));
+  });
   $('#sfLogForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const b = formData(e.target);
@@ -899,6 +931,13 @@ async function salesforce(body) {
   });
 }
 
+const sfApiLast = (sa) => {
+  const l = sa.state?.last;
+  if (!l) return `<span class="muted">${sa.hasSecret ? `Not read yet.${sa.testedAt ? ` Sign-in tested ${esc(ago(sa.testedAt))}.` : ''}` : 'Not set up.'}</span>`;
+  return l.ok
+    ? `<b>Last read ${esc(ago(l.at))}</b> (${esc(l.why)}): ${l.read} of ${l.linked} linked opportunities read, ${l.matched} POVs updated`
+    : `<b>Last read ${esc(ago(l.at))}</b> — <span class="bad-t">${esc(l.error)}</span>${sa.state?.lastOk ? ` <span class="muted">· last worked ${esc(ago(sa.state.lastOk))}</span>` : ''}`;
+};
 const lastRun = (r) => `<div><b>Last read ${esc(ago(r.at))}</b>${r.skipped === 'off' ? ' — the mailbox is off' : ''}${r.ok === false ? ` — <span class="bad-t">${esc(r.error)}</span>` : ''}</div>
   ${(r.imported ?? []).map((x) => `<div>✓ ${esc(x.subject || 'report')}: ${x.rows} rows, ${x.matched} matched${x.unmatched ? `, ${x.unmatched} not matched` : ''}</div>`).join('')}
   ${(r.skipped && r.skipped !== 'off' ? r.skipped : []).map((x) => `<div class="muted">Left: ${esc(x.subject || '(no subject)')} — ${esc(x.why)}</div>`).join('')}

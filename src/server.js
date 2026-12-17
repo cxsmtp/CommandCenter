@@ -32,6 +32,7 @@ import { Opportunities, STAGES, CRITERION_STATUS, SESSION_TYPES, ftrOf, sfOppIdO
 import { Monitor } from './monitor.js';
 import { Mailer, TEMPLATES, draft, cleanMessage, toEml } from './mail.js';
 import { notesPdf, notesPdfName, notesMail } from './notes-pdf.js';
+import { SfApi, instanceOf as sfInstanceOf } from './sf-api.js';
 import { successReport } from './report.js';
 import { evidencePack } from './evidence-pack.js';
 import { Notices, dueNotices } from './notices.js';
@@ -407,6 +408,10 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   async function importReport(buf, meta, actor = null) {
     const rows = await readTable(buf, meta);
     const { records, columns } = recordsOf(rows);
+    return applySfRecords(records, columns, meta, actor);
+  }
+  /** Salesforce opportunities (from a report, the report mailbox or the API) onto the POVs they belong to. */
+  function applySfRecords(records, columns, meta, actor = null) {
     const pool = actor ? opps.visible(actor).filter((o) => opps.canEdit(actor, o, fullSettings())) : opps.raw();
     const { matched, unmatched } = matchRecords(records, pool);
     const changed = opps.setSalesforce(matched.map((x) => ({ id: x.opp.id, rec: x.rec })), { ...meta, columns }, actor?.name ?? 'Salesforce report');
@@ -414,7 +419,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       at: new Date().toISOString(),
       source: meta.source,
       file: text(meta.name || meta.subject, 200),
-      by: actor?.name ?? 'Report mailbox',
+      by: actor?.name ?? (meta.source === 'api' ? 'Salesforce API' : 'Report mailbox'),
       rows: records.length,
       columns,
       matched: matched.map((x) => ({ id: x.opp.id, customer: x.opp.customer, how: x.how, stage: x.rec.stage ?? '', changes: changed.get(x.opp.id) ?? [] })),
@@ -425,6 +430,43 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     notify({ id: null });
     return { rows: summary.rows, matched: summary.matched.length, unmatched: summary.unmatched.length, detail: summary };
   }
+  // ——— Salesforce read through its API (Admins set it up; off until then) ———
+  const sfApiCfg = () => fullSettings().sfApi ?? {};
+  const sfApi = new SfApi({ settings: sfApiCfg, open: (x) => db.open(x) });
+  const sfApiState = () => db.read('sfApiState', {});
+  let sfApiRunning = null;
+  /** Reads every POV's Salesforce opportunity (by the ID in its link) and brings the fields in as a report would. */
+  function sfApiSync(actor = null, why = 'scheduled') {
+    if (sfApiRunning) return sfApiRunning;
+    sfApiRunning = (async () => {
+      const started = Date.now();
+      const st = sfApiState();
+      try {
+        const ids = opps.raw().map((o) => opportunityIdOf(o.salesforceUrl)).filter(Boolean);
+        const records = ids.length ? await sfApi.opportunities(ids) : [];
+        const r = applySfRecords(records, ['id', 'name', 'account', 'stage', 'amount', 'closeDate', 'probability', 'forecast', 'nextStep', 'owner', 'type', 'lastActivity'], { source: 'api', name: 'Salesforce API' }, actor);
+        const last = { at: new Date().toISOString(), ok: true, why, by: actor?.name ?? 'Kendra', linked: ids.length, read: records.length, matched: r.matched, ms: Date.now() - started };
+        db.write('sfApiState', { ...st, last, lastOk: last.at });
+        audit.record(actor, 'salesforce', `Read ${records.length} opportunit${records.length === 1 ? 'y' : 'ies'} from the Salesforce API (${why}): ${r.matched} matched`);
+        return last;
+      } catch (error) {
+        const last = { at: new Date().toISOString(), ok: false, why, by: actor?.name ?? 'Kendra', error: scrubText(error.message), ms: Date.now() - started };
+        db.write('sfApiState', { ...st, last });
+        audit.record(actor, 'salesforce', `Reading the Salesforce API failed (${why}): ${last.error}`);
+        throw error;
+      } finally {
+        sfApiRunning = null;
+      }
+    })();
+    return sfApiRunning;
+  }
+  /** Due when it is on and its interval has passed since the last read. */
+  const sfApiTick = () => {
+    if (!sfApi.ready || draining) return;
+    const every = Math.max(15, sfApiCfg().everyMinutes || 60) * 60_000;
+    const lastAt = Date.parse(sfApiState().last?.at ?? 0) || 0;
+    if (Date.now() - lastAt >= every) sfApiSync(null).catch(() => {});
+  };
   const sfMailbox = new SfMailbox({ settings: () => sfSettings().mailbox ?? {}, open: (x) => db.open(x), importFile: (buf, meta) => importReport(buf, meta) });
   // ——— Restarting without dropping anyone ———
   // New requests are answered "restarting, try again in 3 s" (the browser waits and retries), requests under way
@@ -1210,6 +1252,80 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       db.write('settings', all);
       audit.record(user, 'settings', 'Changed the Salesforce settings');
       return send(res, 200, { ok: true });
+    }
+    // The Salesforce API: what is set (never the secret), the last read, and changes (checked; the last good kept).
+    const sfApiView = () => {
+      const c = sfApiCfg();
+      return { enabled: Boolean(c.enabled), instanceUrl: c.instanceUrl ?? '', clientId: c.clientId ?? '', hasSecret: Boolean(c.clientSecret), everyMinutes: c.everyMinutes ?? 60, testedAt: c.testedAt ?? null, ready: sfApi.ready, state: sfApiState() };
+    };
+    if (route === 'GET /salesforce/api') {
+      need(user, 'settings.manage');
+      return send(res, 200, sfApiView());
+    }
+    if (route === 'PUT /salesforce/api') {
+      need(user, 'settings.manage');
+      const b = await readBody(req);
+      const all = fullSettings();
+      const before = all.sfApi ?? {};
+      const instanceUrl = 'instanceUrl' in b ? sfInstanceOf(b.instanceUrl) : before.instanceUrl ?? '';
+      const clientId = 'clientId' in b ? text(b.clientId, 300).replace(/\s+/g, '') : before.clientId ?? '';
+      const next = {
+        enabled: 'enabled' in b ? Boolean(b.enabled) : Boolean(before.enabled),
+        instanceUrl,
+        clientId,
+        // A new address or app never keeps the old secret.
+        clientSecret: b.clientSecret ? db.seal(String(b.clientSecret).trim()) : b.clearSecret || instanceUrl !== before.instanceUrl || clientId !== before.clientId ? '' : before.clientSecret ?? '',
+        everyMinutes: Math.min(1440, Math.max(15, Math.trunc(Number(b.everyMinutes ?? before.everyMinutes)) || 60)),
+        testedAt: before.testedAt ?? null,
+      };
+      const signIn = next.instanceUrl !== before.instanceUrl || next.clientId !== before.clientId || next.clientSecret !== before.clientSecret;
+      all.sfApi = next;
+      db.write('settings', all);
+      sfApi.forget();
+      audit.record(user, 'settings', `Changed the Salesforce API settings${next.enabled !== Boolean(before.enabled) ? (next.enabled ? ' (turned on)' : ' (turned off)') : ''}`);
+      // New sign-in details are tried at once; if they do not work and others did, those are put back.
+      let check = null;
+      if (signIn && next.instanceUrl && next.clientId && next.clientSecret) {
+        try {
+          await sfApi.test(next);
+          const now = fullSettings();
+          now.sfApi = { ...now.sfApi, testedAt: new Date().toISOString() };
+          now.sfApiLastGood = { ...now.sfApi };
+          db.write('settings', now);
+          check = { ok: true };
+        } catch (error) {
+          const good = fullSettings().sfApiLastGood;
+          if (good) {
+            const now = fullSettings();
+            now.sfApi = { ...good, enabled: next.enabled, everyMinutes: next.everyMinutes };
+            db.write('settings', now);
+            sfApi.forget();
+            audit.record(user, 'settings', 'The new Salesforce API sign-in did not work: the last working one was put back');
+          }
+          check = { ok: false, restored: Boolean(good), error: scrubText(error.message) };
+        }
+      }
+      return send(res, 200, { ...sfApiView(), check });
+    }
+    if (route === 'POST /salesforce/api/test') {
+      need(user, 'settings.manage');
+      try {
+        await sfApi.test();
+        const all = fullSettings();
+        all.sfApi = { ...(all.sfApi ?? {}), testedAt: new Date().toISOString() };
+        all.sfApiLastGood = { ...all.sfApi };
+        db.write('settings', all);
+        audit.record(user, 'settings', 'Tested the Salesforce API sign-in: it works');
+        return send(res, 200, { ok: true });
+      } catch (error) {
+        audit.record(user, 'settings', `Tested the Salesforce API sign-in: ${scrubText(error.message)}`);
+        throw error;
+      }
+    }
+    if (route === 'POST /salesforce/api/sync') {
+      need(user, 'settings.manage');
+      if (!sfApiCfg().instanceUrl || !sfApiCfg().clientSecret) throw fail(400, 'Set up the Salesforce API first.');
+      return send(res, 200, await sfApiSync(user, 'Sync now'));
     }
     if (route === 'POST /salesforce/mailbox/test') {
       need(user, 'settings.manage');
@@ -3872,6 +3988,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   const watchdog = new Watchdog({ monitor, launched: updater.launched, restart: () => gracefulExit(RESTART_CODE, 'watchdog'), onNote: (what, action) => errorLog.write('watchdog', `${what} — ${action}`) });
   if (startBackground) watchdog.start();
   if (startBackground) sfMailbox.start();
+  if (startBackground) setInterval(sfApiTick, 5 * 60_000).unref();
 
   // The Admins hear about trouble (and about its end) by email, without looking.
   const alerts = new AdminAlerts({
