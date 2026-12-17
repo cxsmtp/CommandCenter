@@ -724,7 +724,7 @@ async function openResults() {
 }
 
 const GROUPS = { stage: 'Stage', quarter: 'Closing quarter', owner: 'SE', team: 'Team (manager)', region: 'Region', health: 'Health', outlook: 'Status', endMonth: 'End month', apma: 'APMA report', task: 'SFDC task link', none: 'No grouping' };
-const groupOf = () => (GROUPS[ui.groupBy] ? ui.groupBy : 'stage');
+const groupOf = () => Object.keys(GROUPS).find((k) => k === ui.groupBy) ?? 'stage';
 const STAGE_ORDER = ['pov', 'first_call', 'discovery', 'technical', 'on_hold', 'completed', 'won', 'lost', 'cancelled'];
 // A POV's status from facts (no score): its word, and on hover the reasons and the facts it rests on.
 const STATUS_ORDER = ['must-failed', 'blocked', 'behind', 'awaiting', 'in-progress', 'proven', 'on-hold', 'not-started', 'successful', 'unsuccessful', 'won', 'lost', 'cancelled'];

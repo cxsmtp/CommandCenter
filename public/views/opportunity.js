@@ -1555,10 +1555,12 @@ const WIRES = {
     on(main, '[data-del-session]', (b) => removeItem('sessions', b.dataset.delSession, 'this session'));
     on(main, '[data-mail-notes]', (b) => mailNotes(b.dataset.mailNotes));
     // From the reminder (the end-of-day email, or Needs on the Portfolio): the draft opens by itself.
+    // Only a meeting of this POV: the draft opens for its own id, never for what the address says.
     const asked = new URLSearchParams(location.hash.split('?')[1] ?? '').get('send');
-    if (asked && current.canEdit && d.opportunity.sessions?.some((x) => x.id === asked) && !$('#dialog')?.open) {
+    const meeting = asked ? d.opportunity.sessions?.find((x) => x.id === asked) : null;
+    if (meeting && current.canEdit && !$('#dialog')?.open) {
       window.history.replaceState(null, '', location.hash.replace(/([?&])send=[^&]*&?/, '$1').replace(/[?&]$/, ''));
-      mailNotes(asked);
+      mailNotes(meeting.id);
     }
     on(main, '[data-copy-session]', (b) => {
       const x = d.opportunity.sessions.find((s) => s.id === b.dataset.copySession);

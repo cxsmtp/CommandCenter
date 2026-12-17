@@ -2,6 +2,18 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.166 · 2026-12-17
+
+**Security: findings from the Checkmarx One scan fixed**
+
+- The container image is built on Alpine 3.25.1 (pinned by its digest): fixed OpenSSL, zlib and BusyBox, and Node.js
+  26. Installations keep running as they are; this applies when the image is next built
+- image-size (pulled in by the presentation library, which never loads it) is held at a fixed version
+- compose.yaml has a health check, and says which host addresses it listens on (all, as before)
+- The release and test workflows run with the least permissions they need, their actions pinned to exact commits;
+  Dependabot proposes updates weekly; SECURITY.md says how to report a vulnerability
+- Two values read from the browser's storage and the page address are checked more strictly before use
+
 ## 1.0.165 · 2026-12-17
 
 **A POV is measured against what was agreed when it started**

@@ -11,7 +11,7 @@
 #   docker build --secret id=ca,src=company-ca.pem -t meridian .
 
 # ---- Dependencies: npm here, only node_modules moves on ----
-FROM docker.io/library/alpine:3.22 AS deps
+FROM docker.io/library/alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS deps
 RUN --mount=type=secret,id=ca,required=false \
     if [ -s /run/secrets/ca ]; then cat /run/secrets/ca >> /etc/ssl/certs/ca-certificates.crt; fi && \
     apk add --no-cache nodejs npm
@@ -22,7 +22,7 @@ RUN --mount=type=secret,id=ca,required=false \
     npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 
 # ---- Runtime: Node.js without a package manager, as an unprivileged user ----
-FROM docker.io/library/alpine:3.22
+FROM docker.io/library/alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 # (libreoffice-writer too: without it Alpine's LibreOffice will not start at all; the build checks it starts.)
 # PREVIEWS=0 leaves out LibreOffice (about 300 MB): the presentation designer then offers the demo deck to download
 # instead of drawing each slide.

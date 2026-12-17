@@ -6,7 +6,8 @@ services:
     image: meridian:latest
     restart: unless-stopped
     ports:
-      - "8443:8443"
+      # Every interface of the host, as before; set an address (e.g. 127.0.0.1) to narrow it.
+      - "0.0.0.0:8443:8443"
     volumes:
       - meridian-data:/data
     environment:
@@ -23,6 +24,12 @@ services:
       # Where each backup is also copied (mount a share or a second disk there).
       CC_BACKUP_DIR: ${CC_BACKUP_DIR:-}
       CC_PUBLIC_URL: ${CC_PUBLIC_URL:-}
+    healthcheck:
+      test: ["CMD", "node", "src/healthcheck.js"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
     read_only: true
     tmpfs:
       - /tmp

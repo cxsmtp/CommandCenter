@@ -7,6 +7,7 @@
  * Built in: a starting bank written from Checkmarx POV guides. An Admin (or anyone who manages the catalogue)
  * replaces or extends it with the team's own bank: a CSV or JSON import, one row per scenario.
  */
+import { randomUUID } from 'node:crypto';
 import { fail, text } from './db.js';
 import { CAP_TO_CATALOG } from './library.js';
 
@@ -207,7 +208,7 @@ export class Bank {
     const current = this.info().entries;
     const at = id ? current.findIndex((e) => e.id === id) : -1;
     if (id && at < 0) throw fail(404, 'No such success criterion.');
-    const e = { ...(at >= 0 ? b.entries[at] : { id: `e${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}` }), goal, capabilityId, title, test: text(body.test, 1000), benefit: text(body.benefit, 600) };
+    const e = { ...(at >= 0 ? b.entries[at] : { id: `e${randomUUID().slice(0, 12)}` }), goal, capabilityId, title, test: text(body.test, 1000), benefit: text(body.benefit, 600) };
     if (at >= 0) b.entries[at] = e;
     else b.entries.push(e);
     b.save();
