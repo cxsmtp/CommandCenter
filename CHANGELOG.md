@@ -2,7 +2,14 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
-## 1.0.160 · 2026-12-17
+## 1.0.162 · 2026-12-17
+
+**The version log names each release by the number it shipped as**
+
+- 1.0.157 (tenants read on a schedule), 1.0.159 (the cleaner Portfolio, with account managers offered everywhere),
+  1.0.160 (meeting notes) and 1.0.161 (the quick guide) were listed one number too low
+
+## 1.0.161 · 2026-12-17
 
 **A quick guide for SEs in the side menu, counting what is left on their own POVs**
 
@@ -13,7 +20,7 @@ Every release, newest first: the version shown at the bottom of the menu, the da
   "Anything else" until it has a step. Ctrl K and the full user guide from there too
 - The side menu scrolls on short screens
 
-## 1.0.159 · 2026-12-17
+## 1.0.160 · 2026-12-17
 
 **Meeting notes go to the customer as a PDF, with the email drafted; reminded until they are sent**
 
@@ -25,7 +32,7 @@ Every release, newest first: the version shown at the bottom of the menu, the da
   drafted email. Meetings from today on are reminded of; older ones are not raised again
 - Ticking a task on the Notes tab no longer tries to open it as a link
 
-## 1.0.158 · 2026-12-17
+## 1.0.159 · 2026-12-17
 
 **A cleaner Portfolio that fits any screen, changed in place; one search for everything (Ctrl K)**
 
@@ -38,16 +45,11 @@ Every release, newest first: the version shown at the bottom of the menu, the da
 - Ctrl K / Search: opportunities, people and pages from the second letter; account managers come up as you type on the
   Portfolio, the new opportunity form and Add the account manager
 - The Portfolio paints from what it showed last while new figures load; view changes no longer reload it
-
-## 1.0.157 · 2026-12-16
-
-**Account managers added once are offered everywhere; asked after the ACV on a new opportunity**
-
 - New opportunity: the account manager is asked on the first step, right after the ACV, picked from the account
   managers already on any opportunity (or picked in the FTR command center), or typed
 - Add the account manager: those account managers are offered too, beside Kendra's people
 
-## 1.0.156 · 2026-12-16
+## 1.0.157 · 2026-12-16
 
 **Tenants read on a schedule: running POVs every interval, finished or failing ones once a day; Admin-only Refresh all; Insights names POVs in no sales region; Linked apps lists people not in the FTR command center**
 
