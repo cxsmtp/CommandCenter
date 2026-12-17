@@ -30,13 +30,25 @@ export function linkGet(address, { headers = {}, pin = '', timeout = 20_000 } = 
   if (!pin || !address.startsWith('https:')) {
     return fetch(address, { headers, signal: AbortSignal.timeout(timeout) }).then(async (r) => ({ ok: r.ok, status: r.status, body: await r.json().catch(() => ({})) }));
   }
+  const u = new URL(address);
+  // The certificate is checked as soon as the TLS handshake ends, before a byte of the request (its headers, the
+  // link pass among them) is written: a server presenting any other certificate never sees the request.
+  const pinned = (opts, done) => {
+    const socket = tls.connect({ host: u.hostname, port: Number(u.port) || 443, servername: /^[\d.]+$|:/.test(u.hostname) ? undefined : u.hostname, rejectUnauthorized: false, timeout });
+    socket.once('secureConnect', () => {
+      const got = socket.getPeerCertificate?.()?.fingerprint256;
+      if (got === pin) return done(null, socket);
+      socket.destroy();
+      done(Object.assign(new Error(`The server presented another certificate (${String(got ?? 'none').slice(0, 23)}…) than the one trusted: trust it again under Linked apps if it was renewed.`), { code: 'CERT_PIN_MISMATCH' }));
+    });
+    socket.once('timeout', () => socket.destroy(new Error('No answer in 20 seconds.')));
+    socket.once('error', (e) => done(e));
+  };
   return new Promise((resolve, reject) => {
-    const req = https.get(address, { headers, rejectUnauthorized: false, timeout, agent: false }, (res) => {
-      const got = res.socket.getPeerCertificate?.()?.fingerprint256;
-      if (got !== pin) {
-        res.destroy();
-        return reject(Object.assign(new Error(`The server presented another certificate (${String(got ?? 'none').slice(0, 23)}…) than the one trusted: trust it again under Linked apps if it was renewed.`), { code: 'CERT_PIN_MISMATCH' }));
-      }
+    // A one-off agent whose only way to connect is the pinned one (no pooling: each call checks the certificate).
+    const agent = new https.Agent({ keepAlive: false });
+    agent.createConnection = pinned;
+    const req = https.get(address, { headers, timeout, agent }, (res) => {
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
       res.on('end', () => {

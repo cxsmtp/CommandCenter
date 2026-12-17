@@ -2,6 +2,14 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.170 · 2026-12-17
+
+**The FTR command center's trusted certificate is checked before anything is sent to it**
+
+- With a trusted (pinned) certificate under Linked apps, Kendra now checks the certificate the moment the connection
+  is made, before the request and its one-time link pass are sent; a server presenting any other certificate gets
+  nothing. Before, the check came only when the answer arrived. Nothing changes for a correctly linked FTR
+
 ## 1.0.169 · 2026-12-17
 
 **Two more Checkmarx One findings put right; nothing changes in how Kendra works**
