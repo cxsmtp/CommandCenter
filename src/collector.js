@@ -527,6 +527,7 @@ export async function aspm(client, connection = null, { projects = [] } = {}) {
  *   aiAssist    POST /api/data_analytics/aiTriage: AI triages and remediations, pull requests opened and merged (1 year)
  *   aiAssets    GET /api/ai-sc/global-inventory/results/aggregate?group-by=assetType: AI models, agents, MCP servers
  *               and clients, skills found in the code, by type
+ *   llmRisk     the LLM Scanner's risk evaluation of each AI model found (llmRisks below)
  *   results     GET /api/results?scan-id=…: secrets (sscs-secret-detection) and Repository Health (sscs-scorecard)
  *               findings on the latest scans that ran the micro-engines
  *   scmOrgs     GET /api/repos-manager/organizations/count: code-host organizations connected
@@ -644,10 +645,42 @@ export async function evidenceSources(client, { scans = [] } = {}) {
       : null,
     aiAssist: [triages, remediations, remBy].some(Boolean) ? { triages: total(triages), remediations: total(remediations), byOutcome: byCategory(remBy) } : null,
     aiAssets,
+    llmRisk: aiAssets?.['AI Model'] ? await llmRisks(client).catch(() => null) : null,
     results: micro.length ? results : null,
     scmOrgs: orgs == null ? null : n0(orgs?.count ?? orgs?.total ?? orgs),
     presets: sastPresets || iacPresets ? { sast: custom(sastPresets), iac: custom(iacPresets) } : null,
   };
+}
+
+/**
+ * The LLM Scanner's risk evaluation of each AI model found, as the scan's AI Supply Chain view reads it:
+ * GET /api/ai-sc/global-inventory/results (the models and the scan each was found in), then
+ * GET /api/ai-sc/reader/scans/{scanId}/assets/{assetId}/risks for each (at most 25). Hosted models (OpenAI, Anthropic,
+ * Google…) cannot be evaluated: Checkmarx One answers why (NON_SCANNABLE_URL), and they are counted as such.
+ * Returns { models, evaluated, risks, bySeverity, notScannable, examples: [model names not evaluated] }; counts only.
+ */
+async function llmRisks(client) {
+  const inv = await client.request('/api/ai-sc/global-inventory/results', { query: { limit: 100, offset: 0 }, retries: 1 });
+  const seen = new Set();
+  const models = (arrayIn(inv, ['data', 'results', 'items']) ?? [])
+    .filter((x) => /ai model/i.test(x?.asset?.asset_type?.display_format ?? '') && x?.project?.scan_id && x?.asset?.asset_identifier)
+    .filter((x) => !seen.has(`${x.project.scan_id}|${x.asset.asset_identifier}`) && seen.add(`${x.project.scan_id}|${x.asset.asset_identifier}`))
+    .slice(0, 25);
+  if (!models.length) return null;
+  const answers = await Promise.all(models.map((x) => client.request(`/api/ai-sc/reader/scans/${encodeURIComponent(x.project.scan_id)}/assets/${encodeURIComponent(x.asset.asset_identifier)}/risks`, { retries: 1 }).then((r) => ({ x, r }), () => ({ x, r: null }))));
+  const out = { models: answers.length, evaluated: 0, risks: 0, bySeverity: {}, notScannable: 0, unread: 0, examples: [] };
+  for (const { x, r } of answers) {
+    if (!r) out.unread += 1;
+    else if (r.failureReason) {
+      out.notScannable += 1;
+      if (out.examples.length < 3 && !out.examples.includes(text(x.asset.asset_name, 60))) out.examples.push(text(x.asset.asset_name, 60));
+    } else {
+      out.evaluated += 1;
+      out.risks += n0(r.totalRisks) ?? 0;
+      for (const [k, v] of Object.entries(r.riskCountBySeverity ?? {})) out.bySeverity[text(k, 20).toLowerCase()] = (out.bySeverity[text(k, 20).toLowerCase()] ?? 0) + (n0(v) ?? 0);
+    }
+  }
+  return out;
 }
 
 /** DAST environments with a finished scan that has results, by kind (web DAST, API, MCP): how many and the latest. */

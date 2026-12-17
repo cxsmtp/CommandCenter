@@ -363,6 +363,17 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       return null;
     }
   };
+  /**
+   * Who counts as inside: Kendra's own people, by their email domain (e.g. checkmarx.com). Kendra sends an email itself
+   * only when every recipient is inside; anything for a customer or anyone else is a draft to download (.eml) and send
+   * from the person's own mail, never from the configured server address.
+   */
+  const internalDomains = () => [...new Set(users.list().filter((u) => u.active !== false).map((u) => String(u.email ?? '').toLowerCase().split('@')[1]).filter((d) => d && d !== 'meridian.local'))];
+  const outsiders = (msg) => {
+    const inside = new Set(internalDomains());
+    const people = new Set(users.list().map((u) => String(u.email ?? '').toLowerCase()));
+    return [...(msg.to ?? []), ...(msg.cc ?? [])].map((a) => String(a).trim().toLowerCase()).filter((a) => a && !people.has(a) && !inside.has(a.split('@')[1]));
+  };
   const maskEmail = (a) => a.replace(/^(.{3})[^@]*(@.{4})[^.]*/, '$1…$2…');
   const appLink = (opp) => (process.env.CC_PUBLIC_URL ? `${process.env.CC_PUBLIC_URL.replace(/\/$/, '')}/#/opp/${opp.id}` : '');
   /** Send one log message to a person's Email to Salesforce address; recorded on the POV either way. */
@@ -980,6 +991,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       outbox: mailer.outbox(new Set([opp.id])).slice(0, 100),
       finals: finals(opp.id),
       mailConfigured: mailer.configured || sendsOwn(viewer),
+      internalDomains: internalDomains(),
       mailFromOwn: sendsOwn(viewer),
     };
   }
@@ -3085,6 +3097,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         need(user, 'mail.send');
         const b = await readBody(req);
         const msg = cleanMessage(b);
+        const outside = outsiders(msg);
+        if (outside.length) throw fail(409, `Kendra does not send to anyone outside the team (${outside.slice(0, 3).join(', ')}${outside.length > 3 ? '…' : ''}): download the email (.eml) and send it from your own mail.`);
         let messageId;
         if (b.attachDeck && opp.stage !== 'completed') throw fail(409, 'The final presentation is attached once the POV is marked completed.');
         const attachments = b.attachDeck ? [{ filename: `${opp.customer} - POV results.pptx`, content: await deckOf(opp) }] : [];

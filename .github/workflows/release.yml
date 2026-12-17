@@ -28,6 +28,9 @@ jobs:
     permissions:
       contents: write
       packages: write
+      # Signed build provenance (Sigstore) for the release bundle.
+      id-token: write
+      attestations: write
     steps:
       # Promotion only: a candidate that ran well on staging becomes a full release (and the image's "latest"); nothing is built.
       - name: Promote a candidate
@@ -88,6 +91,13 @@ jobs:
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: node scripts/bundle.mjs dist
+      # Signed provenance: anyone can check the bundle was built here, from this commit (gh attestation verify).
+      - name: Provenance
+        if: steps.v.outputs.exists == 'no'
+        continue-on-error: true
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: 'dist/meridian-*.tar.gz'
       - name: Publish the release
         if: steps.v.outputs.exists == 'no'
         env:

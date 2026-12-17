@@ -72,3 +72,17 @@ test('beyond the scans: Developer Assist, AI triage and remediation, AI inventor
   assert.match(of('skills-scanner').sentence, /does not risk-score skills/);
   assert.equal(of('servicenow').state, 'none', 'no ServiceNow client yet: says how to make it show');
 });
+
+test('LLM risk: proven when the LLM Scanner evaluated a model; hosted models are said to be beyond its reach', () => {
+  const at = (llmRisk) => proofOf('llm-scanner', { snapshot: { evidence: { aiAssets: { 'AI Model': 4 }, llmRisk } } });
+  const done = at({ models: 4, evaluated: 1, risks: 3, bySeverity: { high: 1, medium: 2 }, notScannable: 3, unread: 0, examples: ['O1'] });
+  assert.equal(done.state, 'proven');
+  assert.match(done.sentence, /evaluated the risk of 1 AI model of the 4 found: 3 risks found \(1 high, 2 medium\)/);
+  const clean = at({ models: 1, evaluated: 1, risks: 0, bySeverity: {}, notScannable: 0, unread: 0, examples: [] });
+  assert.equal(clean.state, 'proven', 'a model evaluated with no risk is still evaluated');
+  const hosted = at({ models: 4, evaluated: 0, risks: 0, bySeverity: {}, notScannable: 4, unread: 0, examples: ['O1', 'Claude Opus 5.5'] });
+  assert.equal(hosted.state, 'partial');
+  assert.match(hosted.sentence, /4 AI models found in the code \(O1, Claude Opus 5.5…\)/);
+  assert.match(hosted.missing, /All of them are hosted models: Checkmarx One evaluates the risk of open models only/);
+  assert.equal(at(null).state, 'partial', 'not read yet: as before');
+});

@@ -1,7 +1,7 @@
 // To do: where an SE lands when they sign in. Every POV of theirs with something to put right, most urgent first, each
 // thing with one button that opens the very place it is done. The same checks as the daily email (GET /todo), so
 // what is done here is gone from the list (and from the email) as soon as it is saved.
-import { esc, api, state, stageBadge } from '../core.js';
+import { esc, api, state, stageBadge, download, toast, attempt } from '../core.js';
 
 let last = null;
 const ARROW = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
@@ -15,12 +15,18 @@ const split = (action) => {
   return m ? [m[1], m[2]] : [action, ''];
 };
 
-function itemHtml(i, first) {
+function itemHtml(i, first, oppId) {
   const [what, where] = split(i.action);
+  // Meeting notes not sent yet: the email is downloaded as a draft (the PDF attached) and sent from the SE's own mail —
+  // Kendra never emails a customer itself — or marked as sent another way.
+  const notes = i.key.startsWith('send-notes-') ? i.key.slice('send-notes-'.length) : '';
+  const acts = notes
+    ? `<span class="td-acts"><button type="button" class="btn ${first ? 'primary' : ''} td-go" data-eml="${esc(notes)}" data-opp="${esc(oppId)}" title="Opens in Outlook or your mail app with the notes PDF attached: check it and press Send there">Download the email (.eml)</button><button type="button" class="btn ghost td-go" data-sent="${esc(notes)}" data-opp="${esc(oppId)}">Already sent</button><a class="btn ghost td-go" href="${esc(i.href)}" title="Open the meeting">Open</a></span>`
+    : `<a class="btn ${first ? 'primary' : ''} td-go" href="${esc(i.href)}">${esc(what)} ${ARROW}</a>`;
   return `<li class="td-item ${i.level}">
     <span class="td-dot" aria-hidden="true"></span>
-    <div class="td-text"><b>${esc(i.text)}</b><span class="small muted">${esc(i.step)}${where ? ` · ${esc(where)}` : ''}</span></div>
-    <a class="btn ${first ? 'primary' : ''} td-go" href="${esc(i.href)}">${esc(what)} ${ARROW}</a>
+    <div class="td-text"><b>${esc(i.text)}</b><span class="small muted">${esc(i.step)}${where && !notes ? ` · ${esc(where)}` : notes ? ' · download the draft and send it from your own mail' : ''}</span></div>
+    ${acts}
   </li>`;
 }
 
@@ -39,7 +45,7 @@ function pageHtml(d) {
   const cards = d.povs
     .map((p) => {
       const items = p.items.map((i) => {
-        const h = itemHtml(i, first);
+        const h = itemHtml(i, first, p.id);
         first = false;
         return h;
       });
@@ -64,4 +70,26 @@ export async function renderTodo(main, { crumbs }) {
   draw();
   last = await api('/todo');
   draw();
+  if (main.tdWired) return;
+  main.tdWired = true;
+  main.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-eml],[data-sent]');
+    if (!b || !main.querySelector('.td')) return;
+    const opp = encodeURIComponent(b.dataset.opp);
+    const sid = encodeURIComponent(b.dataset.eml ?? b.dataset.sent);
+    b.disabled = true;
+    const ok = await attempt(async () => {
+      if (b.dataset.eml) {
+        const m = await api(`/opportunities/${opp}/sessions/${sid}/mail`, { method: 'POST', body: {} });
+        await download(`/opportunities/${opp}/email/eml`, { to: m.to, cc: m.cc, subject: m.subject, body: m.body, attachNotes: b.dataset.eml, template: 'notes' }, 'notes.eml');
+      } else await api(`/opportunities/${opp}/sessions/${sid}/sent`, { method: 'POST', body: {} });
+      return true;
+    });
+    b.disabled = false;
+    if (!ok) return;
+    toast(b.dataset.eml ? 'Draft downloaded: open it, check it and press Send' : 'Marked as sent');
+    last = await api('/todo');
+    draw();
+    document.dispatchEvent(new CustomEvent('cc:rerender'));
+  });
 }

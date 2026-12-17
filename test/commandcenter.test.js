@@ -323,7 +323,8 @@ test('email drafts, .eml and the report', async () => {
   const eml = await call('se1', `/api/opportunities/${ids.alpha}/email/eml`, { method: 'POST', body: d, raw: true });
   assert.match(eml.body, /Subject: =\?UTF-8\?Q\?Alpha_Bank_POV/);
   assert.match(eml.body, /X-Unsent: 1/);
-  assert.equal((await call('se1', `/api/opportunities/${ids.alpha}/email/send`, { method: 'POST', body: d })).status, 400, 'no SMTP set up');
+  assert.equal((await call('se1', `/api/opportunities/${ids.alpha}/email/send`, { method: 'POST', body: d })).status, 409, 'never sent to a customer: downloaded instead');
+  assert.equal((await call('se1', `/api/opportunities/${ids.alpha}/email/send`, { method: 'POST', body: { ...d, to: ['tl@x.com'] } })).status, 400, 'within the team, but no SMTP set up');
   const report = await call('tl', `/api/opportunities/${ids.alpha}/report`, { raw: true });
   assert.match(report.body, /Alpha Bank/);
   assert.match(report.body, /100%/);
@@ -1297,12 +1298,17 @@ test('SharePoint: an Admin connects the Microsoft app, an SE publishes the POVâ€
     const on = await call('admin', '/api/settings/mail-own', { method: 'PUT', body: { enabled: true, domains: `@${se1Email.split('@')[1]}, not a domain` } });
     assert.deepEqual(on.body.domains, [se1Email.split('@')[1]]);
     assert.equal((await call('se1', `/api/opportunities/${id}`)).body.mailFromOwn, true);
-    const sent = await call('se1', `/api/opportunities/${id}/email/send`, { method: 'POST', body: { to: 'cto@initech.example', cc: 'am@vendor.example', subject: 'POV status', body: 'All good.' } });
+    // Never to a customer: Kendra sends within the team only; a customer's email is downloaded (.eml).
+    const out = await call('se1', `/api/opportunities/${id}/email/send`, { method: 'POST', body: { to: 'cto@initech.example', cc: 'am@vendor.example', subject: 'POV status', body: 'All good.' } });
+    assert.equal(out.status, 409);
+    assert.match(out.body.error, /outside the team \(cto@initech.example, am@vendor.example\).*download the email/);
+    assert.equal(mails.length, 0);
+    const sent = await call('se1', `/api/opportunities/${id}/email/send`, { method: 'POST', body: { to: 'tl@x.com', subject: 'POV status', body: 'All good.' } });
     assert.equal(sent.status, 200, JSON.stringify(sent.body));
     assert.equal(mails.length, 1);
     assert.equal(mails[0].from, se1Email, 'from the SEâ€™s own mailbox');
     assert.equal(mails[0].saveToSentItems, true);
-    assert.deepEqual(mails[0].message.toRecipients, [{ emailAddress: { address: 'cto@initech.example' } }]);
+    assert.deepEqual(mails[0].message.toRecipients, [{ emailAddress: { address: 'tl@x.com' } }]);
     assert.equal(mails[0].message.subject, 'POV status');
     await call('admin', '/api/settings/mail-own', { method: 'PUT', body: { enabled: false } });
     await call('se1', `/api/opportunities/${id}`, { method: 'DELETE' });
