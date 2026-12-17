@@ -348,7 +348,7 @@ const oppName = (r) => (r.salesforceUrl ? `<b class="opp-link" role="link" tabin
 /** The POV's SFDC task link, under the SE's name: opens Salesforce in a new tab (a span, as it sits inside a link). */
 const taskLink = (r) => (r.sfTaskUrl ? `<span class="small task-link" role="link" tabindex="0" data-task="${esc(r.sfTaskUrl)}" title="Open the POV's task in Salesforce">task ↗</span>${pen(r, 'task', 'the SFDC task link')}` : ['won', 'lost', 'cancelled'].includes(r.stage) ? '' : state.editable?.has(r.id) ? `<button type="button" class="ie-add" data-ie="task" data-id="${esc(r.id)}" title="No SFDC task link yet: add it here">+ task link</button>` : '<span class="small warn-t" title="No SFDC task link yet">no task link</span>');
 /** A pencil beside what can be changed right here, for those who may change the POV. */
-const pen = (r, kind, what) => (state.editable?.has(r.id) ? `<button type="button" class="ie-pen" data-ie="${kind}" data-id="${esc(r.id)}" title="Change ${esc(what)}" aria-label="Change ${esc(what)}">✎</button>` : '');
+const pen = (r, kind, what) => (state.editable?.has(r.id) ? `<button type="button" class="ie-pen" data-ie="${kind}" data-id="${esc(r.id)}" title="Change ${esc(what)}" aria-label="Change ${esc(what)}"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.5 3.5l4 4L8 20H4v-4z"/><path d="M14 6l4 4"/></svg></button>` : '');
 document.addEventListener('click', (e) => {
   const t = e.target.closest('[data-task^="http"]');
   if (!t) return;

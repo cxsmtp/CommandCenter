@@ -2,6 +2,19 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.164 · 2026-12-17
+
+**To do: where an SE lands when they sign in**
+
+- A new page, To do, opens first for SEs: every POV of theirs with something to put right, the most urgent first (red),
+  each with one button that opens the very place it is done — the details form opens by itself for a missing SFDC task
+  link, closing quarter or end date; the notes email opens drafted for unsent meeting notes
+- What is done leaves the list as soon as it is saved; when nothing is left it says so. The same checks as the daily email
+- The side menu has one item for it, To do, with the count. The user guide is its own page (Settings → User guide, and
+  from To do): how Kendra works and a POV step by step. Get help stays separate
+- Anyone can choose where Kendra opens (Your profile & look): By role, To do, Insights or Portfolio
+- The pencil on the Portfolio is drawn upright
+
 ## 1.0.163 · 2026-12-17
 
 **Salesforce read through its API, ready for an Admin to switch on**

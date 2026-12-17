@@ -7,6 +7,7 @@ import { renderInsights } from './views/insights.js';
 import { renderAudit } from './views/audit.js';
 import { openFind } from './views/find.js';
 import { refreshGuide } from './views/quick-guide.js';
+import { renderTodo } from './views/todo.js';
 
 // ——— The detail drawer: a POV opened from a list, on the right half, the list still in view ———
 let drawerFor = '';
@@ -74,11 +75,11 @@ export function applyLook(prefs = {}) {
 media.addEventListener('change', () => applyLook(state.session?.user?.prefs));
 
 // ——— Routing ———
-/** Where Kendra opens: leaders on Insights, SEs on their accounts (the Portfolio), or the person's own choice. */
+/** Where Kendra opens: leaders on Insights, SEs on their To do list, or the person's own choice. */
 export function homeView() {
   const u = state.session?.user;
-  if (u?.prefs?.home === 'insights' || u?.prefs?.home === 'dashboard') return u.prefs.home;
-  return u && u.role !== 'associate' ? 'insights' : 'dashboard';
+  if (['insights', 'dashboard', 'todo'].includes(u?.prefs?.home)) return u.prefs.home;
+  return u && u.role !== 'associate' ? 'insights' : 'todo';
 }
 export function route() {
   const [path, query = ''] = location.hash.split('?');
@@ -128,8 +129,8 @@ function shell() {
     <nav class="nav" id="nav" aria-label="Main">
       <div class="brand" title="${KENDRA_MEANING}">${markHtml()}<span><span class="brand-name">${esc(state.session.settings.orgName || 'Kendra')}</span><span class="brand-tag">${esc(state.session.settings.brand?.tagline ?? 'One line of sight')}</span></span></div>
       <div class="nav-main">${NAV[0][1].filter(([, , , need]) => !need || can(need)).map(([id, ico, label]) => `<a href="#/${id}" ${r.view === id || (id === 'dashboard' && r.view === 'opp') ? 'aria-current="page"' : ''}><span class="ico">${ico}</span>${label}${id === 'dashboard' && attention ? `<span class="badge-n" title="Need attention">${attention}</span>` : ''}</a>`).join('')}</div>
-      <div class="nav-guide" id="navGuide"></div>
       <div class="nav-low">
+        <div class="nav-guide" id="navGuide"></div>
         ${state.session.linked?.ftr ? `<a href="/link/ftr?to=%2F" target="_blank" rel="noopener" title="The FTR Credits Command Center, signed in as you"><span class="ico">${ICON.ext}</span>FTR command center</a>` : ''}
         <a href="#/settings/help"><span class="ico">${ICON.help}</span>Get help</a>
         ${state.session.version ? `<a class="nav-version" href="#/settings/${can('settings.manage') ? 'updates' : 'about'}" title="${can('settings.manage') ? 'Versions and updates' : 'About Kendra'}">Kendra ${esc(state.session.version)}</a>` : ''}${state.session.stage === 'staging' ? '<span class="stage-pill" title="This installation is marked Staging: new versions are tried here first">Staging</span>' : ''}
@@ -227,6 +228,7 @@ async function renderNow() {
   if (r.view === 'opp') await renderOpportunity($('#main'), r.id, r.tab, { crumbs });
   else if (r.view === 'settings') await renderSettings($('#main'), r.id, { crumbs, applyLook });
   else if (r.view === 'insights') await renderInsights($('#main'), { crumbs });
+  else if (r.view === 'todo') await renderTodo($('#main'), { crumbs });
   else if (r.view === 'audit' && can('audit.view')) await renderAudit($('#main'), { crumbs });
   else await renderDashboard($('#main'), { crumbs, open: r.open });
   keep?.put();

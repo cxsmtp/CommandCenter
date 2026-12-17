@@ -1875,6 +1875,22 @@ test('the quick guide counts what each step needs on the person’s own POVs, fr
   assert.equal(typeof compliance, 'function');
 });
 
+test('To do: each of the SE’s POVs with something to put right, every item with a link to where it is done', async () => {
+  const t = (await call('se1', '/api/todo')).body;
+  assert.ok(t.open >= 1);
+  const g = (await call('se1', '/api/guide')).body;
+  assert.equal(t.povs.reduce((n, p) => n + p.items.length, 0), g.steps.reduce((n, s) => n + s.count, 0), 'the same checks as the guide and the daily email');
+  for (const p of t.povs) {
+    assert.ok(p.items.length && p.customer);
+    for (const i of p.items) {
+      assert.match(i.href, new RegExp(`^#/opp/${encodeURIComponent(p.id)}/\\w+`));
+      assert.ok(i.action && i.text && i.step);
+      if (/\(Edit details\)$/.test(i.action)) assert.match(i.href, /\?edit=1$/, 'opens the details form');
+    }
+  }
+  assert.equal((await call('anon', '/api/todo')).status, 401);
+});
+
 test('Salesforce API: Admins only; set up, checked, the last good sign-in kept; it reads the linked opportunities onto the POVs', async () => {
   assert.equal((await call('se1', '/api/salesforce/api')).status, 403);
   assert.equal((await call('se1', '/api/salesforce/api/sync', { method: 'POST', body: {} })).status, 403);

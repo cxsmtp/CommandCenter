@@ -870,6 +870,7 @@ abbr.ini { display: inline-flex; align-items: center; justify-content: center; m
 .ptable tr.pt-ghead th { position: -webkit-sticky; position: sticky; left: 0; }
 /* Changing a value in place: a pencil on hover (always on touch screens), a small form in the cell. */
 .ie-pen { all: unset; cursor: pointer; margin-left: 4px; padding: 0 3px; border-radius: 4px; color: var(--muted); font-size: 12px; opacity: 0; transition: opacity .12s; }
+.ie-pen svg { display: inline-block; vertical-align: -2px; }
 .ie-pen:focus-visible { opacity: 1; outline: 2px solid var(--accent); }
 .ptable tr:hover .ie-pen, .ptable td:focus-within .ie-pen { opacity: 1; }
 .ie-pen:hover { color: var(--accent); background: var(--panel-2, transparent); }

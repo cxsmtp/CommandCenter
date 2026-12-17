@@ -1,64 +1,102 @@
-// The quick guide in the side menu: the steps of a POV, each with how to do it in Kendra and how many of your own POVs
-// need it today. It is built from the same checks as the daily email (GET /guide), so it is never out of date: a step
-// done everywhere shows a tick, one with work to do shows the count and opens the POV where it is done.
-import { esc, api } from '../core.js';
+// The user guide: one item in the side menu (with how many things are left to do on your own POVs), and its own page
+// (Settings → User guide): your POVs today, step by step, then how Kendra works. The steps and their counts come from
+// the same checks as the daily email (GET /guide), so the guide is never out of date.
+import { esc, api, state, can } from '../core.js';
 
-let last = '';
+let guide = null;
 let lastAt = 0;
 let loading = null;
-const OPEN_KEY = 'cc.guide.open';
-const isOpen = () => {
-  try {
-    return localStorage.getItem(OPEN_KEY) !== '0';
-  } catch {
-    return true;
-  }
-};
-const keepOpen = (open) => {
-  try {
-    localStorage.setItem(OPEN_KEY, open ? '1' : '0');
-  } catch {}
-};
 const mac = () => /Mac|iPhone|iPad/.test(navigator.platform);
+const todoOf = (g) => (g?.steps ?? []).reduce((t, s) => t + s.count, 0);
 
-function html(g) {
-  const todo = g.steps.reduce((t, s) => t + s.count, 0);
-  const steps = g.steps
-    .map((s) => {
-      const shown = s.items.slice(0, 3);
-      const items = shown.map((i) => `<a href="${esc(i.href)}" class="qg-item ${i.level === 'bad' ? 'bad' : ''}" title="${esc(`${i.customer}: ${i.text}`)}">${esc(i.action.replace(/\s*\([^)]*\)\s*$/, ''))}<small>${esc(i.customer)}</small></a>`).join('');
-      const more = s.count > shown.length ? `<a class="qg-more" href="#/dashboard">and ${s.count - shown.length} more on the Portfolio</a>` : '';
-      return `<details class="qg-step${s.count ? ' todo' : ''}"><summary><span class="qg-mark" aria-hidden="true">${s.count ? s.count : '✓'}</span><span>${esc(s.title)}</span><span class="sr-only">${s.count ? `${s.count} to do` : 'nothing to do'}</span></summary><p>${esc(s.how)}</p>${items}${more}</details>`;
-    })
-    .join('');
-  return `<details class="qg" ${isOpen() ? 'open' : ''}><summary class="qg-head"><span>Quick guide</span><span class="qg-sum">${g.povs ? (todo ? `${todo} to do` : 'all up to date') : ''}</span></summary>
-    <div class="qg-body">${steps}
-      <p class="qg-tip"><kbd>${mac() ? '⌘' : 'Ctrl'} K</kbd> finds any POV, person or page.</p>
-      <a class="qg-full" href="#/settings/help">The full user guide</a></div></details>`;
+const CHECK = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg>';
+const BOOK = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H11v16H5.5A1.5 1.5 0 0 1 4 18.5z"/><path d="M20 5.5A1.5 1.5 0 0 0 18.5 4H13v16h5.5a1.5 1.5 0 0 0 1.5-1.5z"/></svg>';
+
+/** The side menu's one item: the user guide, and what is left to do today. */
+function navItem(g) {
+  const n = todoOf(g);
+  const on = location.hash.startsWith('#/todo');
+  return `<a href="#/todo" ${on ? 'aria-current="page"' : ''} title="${n ? `${n} things to put right on your POVs, each with a link to where it is done` : 'Nothing waiting on you'}"><span class="ico">${CHECK}</span>To do${n ? `<span class="badge-n">${n}</span>` : ''}</a>`;
 }
 
-function paint(box, markup) {
-  if (!box || box.qgHtml === markup) return;
-  // Steps opened by the reader stay open when the counts change.
-  const opened = new Set([...box.querySelectorAll('.qg-step[open] summary span:nth-child(2)')].map((s) => s.textContent));
-  box.innerHTML = markup;
-  box.qgHtml = markup;
-  for (const d of box.querySelectorAll('.qg-step')) if (opened.has(d.querySelector('summary span:nth-child(2)').textContent)) d.open = true;
-  box.querySelector('.qg')?.addEventListener('toggle', (e) => keepOpen(e.target.open));
-}
-
-/** Fills the guide in the menu: at once from what it showed last, then with today's counts (at most every 20 s; 3 s after a change). */
+/** Puts the menu item in place at once, then today's counts (at most every 20 s; 3 s after a change). */
 export function refreshGuide({ minAge = 20_000 } = {}) {
   const box = document.getElementById('navGuide');
   if (!box) return;
-  if (last) paint(box, last);
+  const paint = () => {
+    const html = navItem(guide);
+    const el = document.getElementById('navGuide');
+    if (el && el.qgHtml !== html) {
+      el.innerHTML = html;
+      el.qgHtml = html;
+    }
+  };
+  paint();
   if (loading || Date.now() - lastAt < minAge) return;
   loading = api('/guide')
     .then((g) => {
-      last = html(g);
+      guide = g;
       lastAt = Date.now();
-      paint(document.getElementById('navGuide'), last);
+      paint();
     })
     .catch(() => {})
     .finally(() => (loading = null));
+}
+
+// ——— The page ———
+const SECTIONS = () => [
+  ['start', 'Your day in Kendra', `<ol>
+    <li><b>Start on <a href="#/todo">To do</a></b> — where Kendra opens for you. It lists what to put right on each of your POVs, the most urgent first, each with a button to the place it is done; the daily email lists the same things.</li>
+    <li><b>Change what is wrong where you see it.</b> The pencil <svg viewBox="0 0 24 24" width="14" height="14" style="vertical-align:-2px" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.5 3.5l4 4L8 20H4v-4z"/><path d="M14 6l4 4"/></svg> beside a POV’s name, dates, ACV, closing quarter, account manager or SFDC task link changes it right there.</li>
+    <li><b>After each meeting,</b> open the POV → Notes &amp; tasks: write what was done and the next steps, then <b>Email the notes</b> — the email is drafted and the notes PDF attached.</li>
+    <li><b>Before the end date,</b> mark each success criterion met or not, then Complete the POV and record its result.</li>
+  </ol>`],
+  ['new', 'Starting a POV', `<p><b>New opportunity</b> (on the Portfolio) asks for the customer, the Salesforce opportunity link and the SFDC task link, the ACV, the account manager, the closing quarter and the dates; then the business goals and the success criteria the customer agreed to. Must-haves are the criteria the POV is judged on.</p>
+    <p>Connect the Checkmarx One tenant with its API key (the Tenant tab): Kendra reads it every 15 minutes while the POV runs — scans, findings, users, credits, Developer Assist — and once a day after it ends.</p>`],
+  ['pov', 'A POV’s tabs', `<ul>
+    <li><b>Overview</b> — where it stands, what your manager asked, and the one next step (the blue button).</li>
+    <li><b>Criteria</b> — each success criterion, its evidence from the tenant, and met / not met.</li>
+    <li><b>Tenant</b> — what Checkmarx One shows: scans, findings, people, credits. Refresh reads it now.</li>
+    <li><b>AI &amp; value</b> — what the AI features did and the time they saved.</li>
+    <li><b>Notes &amp; tasks</b> — notes, tasks and the meetings with the customer (calendar invites, notes, the notes PDF and its email).</li>
+    <li><b>Customer</b> — the stakeholders and POV team, the customer logo, and emails written from the POV.</li>
+    <li><b>Results</b> — the decks, the results page and the APMA report.</li>
+  </ul>`],
+  ['status', 'How a POV’s status is decided', `<p>Only from what is recorded: the criteria met and their planned dates, the end date, the tenant and the result. <b>Proven</b> means every must-have is met; <b>Behind</b> that a criterion is past its planned date; <b>Blocked</b> that something it needs is missing (a tenant, criteria, an end date). Nothing is a guess or a score — open “How it is counted” on Insights for every rule.</p>`],
+  ['find', 'Finding anything', `<p><kbd>${mac() ? '⌘' : 'Ctrl'} K</kbd> (or Search at the top) finds a POV, a person, an account manager or a page from the second letter you type. On the Portfolio, every column sorts and filters, and the view you set is kept.</p>`],
+  ['mail', 'Emails Kendra sends you', `<p>Each working day, at your own hour (08:00 where you are, unless you change it under Daily emails): what to update on your POVs — or a thank-you when all is up to date. Your supervisor gets a summary of the team. Set where you work and your hour under <a href="#/settings/dailymail">Daily emails</a>.</p>`],
+  ...((state.users ?? []).some((u) => u.managerId === state.session?.user?.id) || state.session?.user?.role === 'admin' ? [['lead', 'For managers', `<p>Insights shows your team’s POVs by region and quarter; Team → SE work, what each SE has up to date. Leave a note for an SE on a POV’s Overview (with a date): it is on their daily email until they mark it done. Targets sets each SE’s quarter.</p>`]] : []),
+  ...(can('settings.manage') ? [['admin', 'For Admins', `<p>Settings → General (how often tenants are read), Email (SMTP), Single sign-on, Linked apps (the FTR command center), Salesforce (the report, its mailbox, the API), Backups &amp; health and Updates. Every change by anyone is in the Audit log; View as shows Kendra as another person sees it.</p>`]] : []),
+  ['help', 'Something wrong, or an idea?', `<p><a href="#/settings/help">Get help</a> sends a support case or an idea to the team that runs Kendra.</p>`],
+];
+
+function stepsHtml(g) {
+  if (!g) return '<p class="muted">Reading your POVs…</p>';
+  if (!g.povs) return '<p class="muted small" style="margin:0">You have no open POVs of your own: the steps below are how a POV goes.</p>';
+  return `<ol class="ug-steps">${g.steps
+    .map((s) => `<li class="${s.count ? 'ug-todo' : 'ug-done'}"><span class="ug-mark" aria-hidden="true">${s.count || '✓'}</span><div><b>${esc(s.title)}</b><span class="sr-only">${s.count ? `, ${s.count} to do` : ', nothing to do'}</span><div class="small muted">${esc(s.how)}</div></div></li>`)
+    .join('')}</ol>`;
+}
+
+export async function guidePage(body) {
+  const draw = () => {
+    const n = todoOf(guide);
+    body.innerHTML = `<div class="ug">
+      <section class="panel st-panel"><div class="st-ph"><h2>A POV, step by step</h2><span class="st-aside">${guide?.povs ? (n ? `<a href="#/todo">${n} to do on yours →</a>` : 'yours are all up to date — thank you') : ''}</span></div><div class="body">${stepsHtml(guide)}</div></section>
+      <nav class="ug-toc" aria-label="On this page">${SECTIONS().map(([k, t]) => `<a href="#/settings/guide" data-to="${k}">${esc(t)}</a>`).join('')}</nav>
+      ${SECTIONS().map(([k, t, html]) => `<section class="panel st-panel ug-sec" id="ug-${k}"><div class="st-ph"><h2>${esc(t)}</h2></div><div class="body">${html}</div></section>`).join('')}
+    </div>`;
+    for (const a of body.querySelectorAll('[data-to]'))
+      a.addEventListener('click', (e) => {
+        e.preventDefault();
+        body.querySelector(`#ug-${a.dataset.to}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+  };
+  draw();
+  try {
+    guide = await api('/guide');
+    lastAt = Date.now();
+    draw();
+    refreshGuide();
+  } catch {}
 }

@@ -551,26 +551,20 @@ iframe.mailprev { width: 100%; height: 60vh; border: 1px solid var(--line, #e5e7
 .nav .brand-tag { text-transform: uppercase; letter-spacing: 0.1em; font-size: 10px; }
 .nav-main, .nav-low { display: flex; flex-direction: column; gap: 2px; }
 .nav-low { margin-top: auto; }
-/* The quick guide in the side menu: the steps of a POV, a tick or what is left to do. */
-.nav-guide { margin: 18px 4px 12px; }
-.qg { border-top: 1px solid var(--nav-line, color-mix(in srgb, var(--nav-muted) 25%, transparent)); padding-top: 10px; }
-.qg summary { list-style: none; cursor: pointer; }
-.qg summary::-webkit-details-marker { display: none; }
-.qg-head { display: flex; justify-content: space-between; align-items: baseline; padding: 2px 8px 6px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--nav-muted); }
-.qg-sum { text-transform: none; letter-spacing: 0; font-size: 11.5px; }
-.qg-body { display: flex; flex-direction: column; gap: 1px; }
-.qg-step summary { display: flex; gap: 8px; align-items: center; padding: 5px 8px; border-radius: 6px; font-size: 13px; color: var(--nav-ink); }
-.qg-step summary:hover { background: color-mix(in srgb, var(--nav-muted) 12%, transparent); }
-.qg-mark { flex: none; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; display: inline-grid; place-items: center; font-size: 11px; font-weight: 600; color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
-.qg-step.todo .qg-mark { color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, transparent); }
-.qg-step p { margin: 2px 8px 6px 34px; font-size: 12px; line-height: 1.45; color: var(--nav-muted); }
-.nav .qg-item { display: block; margin: 0 8px 1px 28px; padding: 3px 6px; font-size: 12px; font-weight: 400; line-height: 1.35; border-radius: 4px; color: var(--nav-ink); }
-.nav .qg-item small { display: block; font-size: 11px; color: var(--nav-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.nav .qg-item.bad { box-shadow: inset 2px 0 0 var(--bad); }
-.nav a.qg-more { display: block; margin: 0 8px 4px 28px; padding: 2px 6px; font-size: 11.5px; font-weight: 400; color: var(--nav-muted); }
-.qg-tip { margin: 8px 8px 2px; font-size: 12px; color: var(--nav-muted); }
-.qg-tip kbd { font: 11px var(--mono, ui-monospace, monospace); padding: 1px 4px; border: 1px solid color-mix(in srgb, var(--nav-muted) 40%, transparent); border-radius: 4px; }
-.nav a.qg-full { padding: 2px 8px; font-size: 12px; font-weight: 400; color: var(--nav-muted); text-decoration: underline; }
+/* The user guide: one item in the menu; its page lists your POVs' steps, then how Kendra works. */
+.nav-guide { display: contents; }
+.ug { display: flex; flex-direction: column; gap: 14px; max-width: 900px; }
+.ug-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.ug-steps li { display: flex; gap: 12px; align-items: flex-start; }
+.ug-mark { flex: none; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; display: inline-grid; place-items: center; font-size: 12px; font-weight: 600; color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.ug-steps li.ug-todo .ug-mark { color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, transparent); }
+.ug-items { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; font-size: 13px; }
+.ug-items a.bad { color: var(--bad); }
+.ug-toc { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; }
+.ug-sec .body > :first-child { margin-top: 0; }
+.ug-sec .body > :last-child { margin-bottom: 0; }
+.ug-sec li { margin-bottom: 4px; line-height: 1.5; }
+.ug kbd { font: 12px var(--mono, ui-monospace, monospace); padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .nav a { font-weight: 500; padding: 9px 12px; }
 .nav .ico svg { stroke-width: 1.6; }
@@ -591,3 +585,32 @@ iframe.mailprev { width: 100%; height: 60vh; border: 1px solid var(--line, #e5e7
 .tb-menu a, .tb-menu button { text-align: left; padding: 8px 10px; border-radius: 6px; color: var(--ink); background: none; border: 0; font: inherit; cursor: pointer; text-decoration: none; }
 .tb-menu a:hover, .tb-menu button:hover { background: var(--panel-2); }
 @media (max-width: 900px) { .tb-me { display: none; } }
+
+/* To do: the SE's landing page */
+.td { max-width: 980px; margin: 0 auto; display: grid; gap: 14px; }
+.td-head { display: flex; gap: 16px; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; margin-bottom: 4px; }
+.td-head h1 { font-size: 22px; margin: 0 0 4px; }
+.td-head p { margin: 0; max-width: 62ch; }
+.td-badtext { color: var(--bad, #c62828); }
+.td-links { display: flex; gap: 8px; flex-wrap: wrap; }
+.td-pov { padding: 0; overflow: hidden; }
+.td-pov > header { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line, rgba(127,127,127,.2)); }
+.td-name { font-weight: 600; font-size: 15px; color: inherit; text-decoration: none; }
+.td-name:hover { text-decoration: underline; }
+.td-n { margin-left: auto; font-size: 12px; min-width: 22px; height: 22px; border-radius: 11px; display: inline-grid; place-items: center; background: var(--panel-2); }
+.td-list { list-style: none; margin: 0; padding: 0; }
+.td-item { display: grid; grid-template-columns: 10px 1fr auto; gap: 12px; align-items: center; padding: 10px 14px; transition: background .15s; }
+.td-item + .td-item { border-top: 1px solid var(--line, rgba(127,127,127,.12)); }
+.td-item:hover { background: var(--panel-2); }
+.td-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn, #e0a100); }
+.td-item.bad .td-dot { background: var(--bad, #c62828); }
+.td-text { display: grid; gap: 2px; min-width: 0; }
+.td-text b { font-weight: 500; overflow-wrap: anywhere; }
+.td-go { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+.td-empty { text-align: center; padding: 36px 16px; }
+.td-check { width: 44px; height: 44px; border-radius: 50%; margin: 0 auto 8px; display: grid; place-items: center; font-size: 22px; color: var(--ok, #2e7d32); background: var(--panel-2); }
+.td-foot { text-align: center; margin: 0; }
+@media (max-width: 640px) {
+  .td-item { grid-template-columns: 10px 1fr; }
+  .td-go { grid-column: 2; justify-self: start; white-space: normal; }
+}

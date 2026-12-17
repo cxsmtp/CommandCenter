@@ -1,6 +1,7 @@
 // Settings: your profile and look; and (by permission) the organisation, connections, the server's security, health,
 // backups, updates and recovery; and About.
 import { $, $$, esc, api, state, can, attempt, toast, pngFromSvg, formData, when, ago, ask, day } from '../core.js';
+import { guidePage } from './quick-guide.js';
 import { renderPeople, renderTeams } from './people.js';
 import { renderAudit } from './audit.js';
 import { renderCatalog } from './catalog.js';
@@ -26,7 +27,7 @@ const LOOKS = {
 const MANAGE = () => can('settings.manage');
 const ALL = () => true;
 const TABS = [
-  ['You', [['profile', 'Your profile & look', ALL]]],
+  ['You', [['profile', 'Your profile & look', ALL], ['guide', 'User guide', ALL]]],
   ['People', [['people', 'People', ALL], ['teams', 'Teams', ALL], ['dailymail', 'Daily emails', ALL], ['targets', 'Targets', ALL], ['roles', 'Roles & permissions', () => can('roles.manage')], ['signin', 'Sign-in', MANAGE]]],
   ['POVs', [['capabilities', 'Capabilities & criteria', ALL], ['presentations', 'Presentation templates', () => can('templates.manage')], ['salesforce', 'Salesforce', MANAGE]]],
   ['Records', [['audit', 'Audit log', () => can('audit.view')]]],
@@ -59,6 +60,7 @@ const META = {
   branding: [ADMINS, true],
   sso: [ADMINS, true],
   help: ['a support case or an idea, to the team that runs Kendra', true],
+  guide: ['how Kendra works, and a POV step by step', true],
 };
 /** A settings form that saves as it is changed (after a pause while typing), as in the FTR command center. */
 export function autosave(form, save, status, { delay = 700, manual = false } = {}) {
@@ -124,6 +126,7 @@ export async function renderSettings(main, tab, { crumbs, applyLook }) {
   const linked = state.session.linked ?? null;
   const pages = {
     profile, general: organisation, branding, email, roles, salesforce, backups: system, signin: security, https: network, updates, about, linked: linkedPage, help: helpPage, sso: ssoPage,
+    guide: () => guidePage(body),
     dailymail: () => dailyMailPage(body),
     targets: () => targetsPage(body),
     people: () => renderPeople(body, { linked }),
@@ -335,7 +338,7 @@ function profile(body, data, applyLook) {
       <details ${Object.keys(LOOKS).indexOf(theme) >= 4 ? 'open' : ''}><summary class="small muted">More looks</summary><div class="looks" style="margin-top:10px">${Object.entries(LOOKS).slice(4).map(([k, [label, sw]]) => `<button class="look" data-look="${k}" aria-pressed="${theme === k}"><div class="sw">${sw.map((c) => `<span style="background:${c}"></span>`).join('')}</div><div class="nm">${label}</div></button>`).join('')}</div></details>
       <div class="row center"><span class="small muted">Mode</span><div class="seg">${['auto', 'light', 'dark'].map((m) => `<button data-mode="${m}" aria-pressed="${mode === m}">${m[0].toUpperCase() + m.slice(1)}</button>`).join('')}</div></div>
       </div>
-      <div class="pref-rows"><span class="small muted">Kendra opens on</span><div class="seg">${[['', 'By role'], ['insights', 'Insights'], ['dashboard', 'Portfolio']].map(([v, l]) => `<button data-phome="${v}" aria-pressed="${(p.home ?? '') === v}">${l}</button>`).join('')}</div>
+      <div class="pref-rows"><span class="small muted">Kendra opens on</span><div class="seg">${[['', 'By role'], ['todo', 'To do'], ['insights', 'Insights'], ['dashboard', 'Portfolio']].map(([v, l]) => `<button data-phome="${v}" aria-pressed="${(p.home ?? '') === v}">${l}</button>`).join('')}</div>
         <span class="small muted">Portfolio opens as</span><div class="seg">${[['', 'By role'], ['cards', 'Cards'], ['table', 'Line items']].map(([v, l]) => `<button data-pview="${v}" aria-pressed="${(p.view ?? '') === v}">${l}</button>`).join('')}</div>
         <span class="small muted">Notifications</span><div class="seg">${[[false, 'In Kendra'], [true, 'In Kendra and by email']].map(([v, l]) => `<button data-pnotify="${v}" aria-pressed="${Boolean(p.notifyEmail) === v}" title="${v ? 'Each notification by email too, to ' + esc(u.email) : 'The bell at the top lists them'}">${l}</button>`).join('')}</div></div>
     </div></section>

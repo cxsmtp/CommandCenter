@@ -2385,6 +2385,17 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       });
       return send(res, 200, { povs: mine.length, steps: steps.filter((st) => st.key !== 'other' || st.count) });
     }
+    // The SE's to-do list (the page they land on): every POV of theirs with something to put right, each with a link
+    // straight to where it is done. The same checks as the daily email.
+    if (route === 'GET /todo') {
+      const t = seToday(user);
+      const title = Object.fromEntries(GUIDE.map((g) => [g.key, g.title]));
+      const povs = t.povs
+        .filter((p) => p.items.length)
+        .map((p) => ({ id: p.id, customer: p.customer, stage: p.stage, late: p.late, items: p.items.map(({ level, key, text, action, tab }) => ({ level, key, text, action, step: title[guideStepOf(key)] ?? 'Other', href: `#/opp/${encodeURIComponent(p.id)}/${tab}${/\(Edit details\)\s*$/.test(action) ? '?edit=1' : ''}` })) }))
+        .sort((a, b) => b.items.filter((i) => i.level === 'bad').length - a.items.filter((i) => i.level === 'bad').length || b.items.length - a.items.length || String(a.customer).localeCompare(String(b.customer)));
+      return send(res, 200, { povs, open: t.povs.length, upToDate: t.povs.length - povs.length, items: t.items, name: user.name });
+    }
     if (route === 'GET /daily-mail') {
       const cfg = dailyCfg();
       const mine = users.list().filter((u) => u.managerId === user.id && u.active !== false);

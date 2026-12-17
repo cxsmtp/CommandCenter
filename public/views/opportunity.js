@@ -1340,6 +1340,11 @@ const WIRES = {
     wireAiTab(main, oid(), { canEdit: current.canEdit, rerender });
   },
   overview(main, d) {
+    // From To do ("… (Edit details)"): the details form opens by itself.
+    if (new URLSearchParams(location.hash.split('?')[1] ?? '').get('edit') && current.canEdit && !$('#dialog')?.open) {
+      window.history.replaceState(null, '', location.hash.replace(/([?&])edit=[^&]*&?/, '$1').replace(/[?&]$/, ''));
+      editDetails();
+    }
     wireManagerNotes(main);
     on(main, '[data-fix]', (b) => doFix(b.dataset.fix));
     const box = $('#summary');
