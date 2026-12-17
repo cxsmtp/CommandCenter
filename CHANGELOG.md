@@ -2,6 +2,13 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.167 · 2026-12-17
+
+**Two more Checkmarx One findings put right; nothing changes in how Kendra works**
+
+- A value on the AI tab is escaped like the others around it
+- Cached answers and file versions are keyed with SHA-256 instead of SHA-1 (browsers fetch each file once again)
+
 ## 1.0.166 · 2026-12-17
 
 **Security: findings from the Checkmarx One scan fixed**

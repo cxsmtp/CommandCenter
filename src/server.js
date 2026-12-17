@@ -2238,7 +2238,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       // The same scope (the people one can see) and filters give the same answer for a few seconds: worked out
       // and compressed once, served to everyone looking at it.
       const scope = [...users.visibleIds(user)].sort().join(',');
-      const key = `${createHash('sha1').update(scope).digest('hex')}|${url.searchParams}`;
+      const key = `${createHash('sha256').update(scope).digest('hex')}|${url.searchParams}`;
       const hit = overviewCache.get(key);
       const gz = /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''));
       if (!hit || Date.now() - hit.at > OVERVIEW_TTL_MS) {
@@ -3497,7 +3497,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     if (!hit || hit.mtime !== st.mtimeMs || hit.size !== st.size) {
       const raw = fs.readFileSync(target);
       const textual = /\.(html|js|css|svg|json)$/.test(target);
-      hit = { mtime: st.mtimeMs, size: st.size, raw, gz: textual && raw.length > 1024 ? gzipSync(raw, { level: 6 }) : null, etag: `"${createHash('sha1').update(raw).digest('base64url').slice(0, 20)}"` };
+      hit = { mtime: st.mtimeMs, size: st.size, raw, gz: textual && raw.length > 1024 ? gzipSync(raw, { level: 6 }) : null, etag: `"${createHash('sha256').update(raw).digest('base64url').slice(0, 20)}"` };
       staticCache.set(target, hit);
     }
     const common = {

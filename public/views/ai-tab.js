@@ -33,7 +33,7 @@ export async function wireAiTab(main, oppId, { canEdit, rerender }) {
         ${tile(money(v.value, cur), 'worth of that time', `at ${money(v.rates?.hourlyRate, cur)} an hour`)}
         ${tile(fmt(v.actions?.triaged ?? 0), 'findings triaged by AI', v.actions?.fromKendra?.triage ? `${fmt(v.actions.fromKendra.triage)} run from Kendra` : '')}
         ${tile(fmt(v.actions?.fixed ?? 0), 'fixes proposed by AI', v.actions?.fromKendra?.remediation ? `${fmt(v.actions.fromKendra.remediation)} run from Kendra` : '')}
-        ${v.roi != null ? tile(`${v.roi}×`, 'return on credits', `${money(v.cost, cur)} of credits`) : ''}
+        ${v.roi != null ? tile(`${esc(v.roi)}×`, 'return on credits', `${money(v.cost, cur)} of credits`) : ''}
       </div></div></section>
     <div class="grid-2" style="margin-bottom:16px">
       <section class="panel"><div class="head"><h3>Credits</h3>${d.canAllocate ? '<button class="btn sm" data-act="pool">Set the POV’s pool</button>' : ''}</div><div class="body stack">
