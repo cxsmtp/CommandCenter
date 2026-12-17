@@ -1,7 +1,7 @@
 // Success criteria, a step at a time: start from one or more templates, adjust the engines and the integrations with a
 // click each (must have → nice to have → not in this POV), review, done. Used for a new opportunity, for adding
 // criteria to one, and for making or changing a template.
-import { $, esc, api, state, can, openDialog, closeDialog, peopleOptions, reloadPeople, toast, quarterSelect, acvInput } from '../core.js';
+import { $, esc, api, state, can, openDialog, closeDialog, peopleOptions, reloadPeople, toast, quarterSelect, acvInput, typeahead } from '../core.js';
 import { getCatalog } from './new-opportunity.js';
 
 const ENGINE_CATS = ['code', 'supply', 'aisc', 'runtime', 'agents', 'aspm'];
@@ -616,13 +616,16 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
         redraw();
       });
     f.querySelector('.more-details')?.addEventListener('toggle', (e) => (w.details.more = e.target.open));
-    f.querySelector('[name="am_pick"]')?.addEventListener('change', (e) => {
-      const x = knownAms[Number(e.target.value)];
+    const fillAm = (x) => {
       if (!x) return;
       f.querySelector('[name="am_name"]').value = x.name;
       f.querySelector('[name="am_email"]').value = x.email ?? '';
       if (x.title) f.querySelector('[name="am_title"]').value = x.title;
-    });
+    };
+    f.querySelector('[name="am_pick"]')?.addEventListener('change', (e) => fillAm(knownAms[Number(e.target.value)]));
+    // Or type 2 letters of the name: the account managers already on an opportunity come up.
+    const amName = f.querySelector('[name="am_name"]');
+    if (amName && knownAms.length) typeahead(amName, knownAms.map((x) => ({ ...x, label: x.name, sub: [x.title, x.email].filter(Boolean).join(' · ') })), { onPick: fillAm });
     for (const b of f.querySelectorAll('[data-cap]'))
       b.addEventListener('click', () => {
         w.manual.set(b.dataset.cap, NEXT[prio(b.dataset.cap)]);

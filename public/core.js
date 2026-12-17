@@ -6,7 +6,14 @@ export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export const fmt = (n) => (n === null || n === undefined || Number.isNaN(n) ? '—' : Number(n).toLocaleString());
 export const tc = (c) => `var(--tc-${colourIndex(c)})`;
-export const initials = (name) => String(name ?? '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
+// A name's first and last initials: "Varun Kumar Mahavir" is VM, "Bhavani Singh" BS, "Sam" S.
+export const initials = (name) => {
+  const w = String(name ?? '').trim().split(/\s+/).filter(Boolean);
+  if (!w.length) return '?';
+  return (w.length === 1 ? w[0][0] : `${w[0][0]}${w[w.length - 1][0]}`).toUpperCase();
+};
+/** A person in a busy list: their initials, the whole name on hover (and to screen readers). */
+export const nameChip = (name, { email = '', note = '' } = {}) => (String(name ?? '').trim() ? `<abbr class="ini" title="${esc([name, email, note].filter(Boolean).join(' · '))}" aria-label="${esc(name)}">${esc(initials(name))}</abbr>` : '');
 
 export const state = { session: null, meta: null, users: null, tree: null, overview: null };
 export const can = (p) => state.session?.permissions?.includes(p);
@@ -551,3 +558,73 @@ export function quarterSelect(name, value = '') {
 export const acvText = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? '' : Number(v) >= 1000 ? `$${(Number(v) / 1000).toLocaleString('en-US', { maximumFractionDigits: 1 })}K` : `$${Math.round(Number(v))}`);
 /** The same for a form field: "120K". */
 export const acvInput = (v) => (v === null || v === undefined || v === '' ? '' : Number(v) >= 1000 ? `${Number(v) / 1000}K` : String(v));
+
+/**
+ * Search as you type under an input: from the second letter, the items whose words start with what is typed (any
+ * word: first name, last name, email), best first; arrows and Enter pick, Esc closes. `items` is a list or a function
+ * giving one: { label, sub?, value? }. `onPick(item)` is called with the item chosen.
+ */
+export function typeahead(input, items, { onPick, min = 2, max = 8 } = {}) {
+  const box = document.createElement('div');
+  box.className = 'ta-list';
+  box.setAttribute('role', 'listbox');
+  box.hidden = true;
+  input.setAttribute('autocomplete', 'off');
+  input.setAttribute('aria-autocomplete', 'list');
+  input.after(box);
+  let shown = [];
+  let at = 0;
+  const words = (t) => String(t ?? '').toLowerCase().split(/[\s.@_-]+/).filter(Boolean);
+  const score = (it, q) => {
+    const label = String(it.label ?? '').toLowerCase();
+    if (label.startsWith(q)) return 0;
+    if (words(it.label).some((w) => w.startsWith(q))) return 1;
+    if (words(it.sub).some((w) => w.startsWith(q))) return 2;
+    if (q.length >= 3 && `${label} ${String(it.sub ?? '').toLowerCase()}`.includes(q)) return 3;
+    return -1;
+  };
+  const draw = () => {
+    box.innerHTML = shown.map((it, i) => `<div role="option" class="ta-item${i === at ? ' on' : ''}" data-i="${i}" aria-selected="${i === at}"><b>${esc(it.label)}</b>${it.sub ? `<span>${esc(it.sub)}</span>` : ''}</div>`).join('');
+    box.hidden = !shown.length;
+  };
+  const find = () => {
+    const q = input.value.trim().toLowerCase();
+    if (q.length < min) return ((shown = []), draw());
+    const list = typeof items === 'function' ? items() : items;
+    shown = list.map((it) => [it, score(it, q)]).filter(([, n]) => n >= 0).sort((a, b) => a[1] - b[1] || String(a[0].label).localeCompare(String(b[0].label))).slice(0, max).map(([it]) => it);
+    at = 0;
+    draw();
+  };
+  const pick = (it) => {
+    shown = [];
+    draw();
+    onPick?.(it);
+  };
+  input.addEventListener('input', find);
+  input.addEventListener('focus', find);
+  input.addEventListener('keydown', (e) => {
+    if (box.hidden) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      at = (at + (e.key === 'ArrowDown' ? 1 : shown.length - 1)) % shown.length;
+      draw();
+    } else if (e.key === 'Enter' && shown[at]) {
+      e.preventDefault();
+      e.stopPropagation();
+      pick(shown[at]);
+    } else if (e.key === 'Escape') {
+      e.stopPropagation();
+      shown = [];
+      draw();
+    }
+  });
+  // A mousedown, not a click: it lands before the input loses its focus.
+  box.addEventListener('mousedown', (e) => {
+    const el = e.target.closest('[data-i]');
+    if (!el) return;
+    e.preventDefault();
+    pick(shown[Number(el.dataset.i)]);
+  });
+  input.addEventListener('blur', () => setTimeout(() => ((shown = []), draw()), 120));
+  return { refresh: find };
+}

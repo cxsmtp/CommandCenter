@@ -723,7 +723,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       // people), else the opportunity's owner in the Salesforce report.
       accountManager: (() => {
         const am = (opp.stakeholders ?? []).find((p) => p.side === 'internal' && AM_ROLES.includes(p.povRole) && p.name);
-        if (am) return { name: am.name, from: 'team' };
+        if (am) return { name: am.name, email: am.email ?? '', title: am.title ?? '', id: am.id, from: 'team' };
         const ftrAm = ftrAccountManagerOf(opp);
         if (ftrAm) return { name: ftrAm, from: 'ftr' };
         return opp.salesforce?.owner ? { name: String(opp.salesforce.owner), from: 'report' } : null;
@@ -1236,6 +1236,12 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     // People and teams
     // The account managers already on any opportunity (POV team, as Account manager), and those picked in the FTR
     // command center: offered wherever an account manager is chosen, so someone added once is there for the next.
+    // Which of the Portfolio's opportunities this person may change in place: asked beside the Portfolio, whose list
+    // is shared by everyone who sees the same POVs.
+    if (route === 'GET /overview/editable') {
+      const s = fullSettings();
+      return send(res, 200, { ids: opps.visible(user).filter((o) => opps.canEdit(user, o, s)).map((o) => o.id) });
+    }
     if (route === 'GET /account-managers') {
       const seen = new Map();
       const put = (p, from) => {

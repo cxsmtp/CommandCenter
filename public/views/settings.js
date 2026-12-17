@@ -32,6 +32,8 @@ const TABS = [
   ['Records', [['audit', 'Audit log', () => can('audit.view')]]],
   ['System', [['general', 'General', MANAGE], ['branding', 'Branding', MANAGE], ['email', 'Email (SMTP)', MANAGE], ['sso', 'Single sign-on', MANAGE], ['linked', 'Linked apps', MANAGE], ['https', 'HTTPS & network', MANAGE], ['updates', 'Updates', MANAGE], ['backups', 'Backups & health', MANAGE], ['help', 'Get help', ALL], ['about', 'About', ALL]]],
 ];
+/** The Settings pages this person may open, for the search (Ctrl K): [key, title, group]. */
+export const settingsPages = () => TABS.flatMap(([g, items]) => items.filter(([, , ok]) => ok()).map(([k, l]) => [k, l, g]));
 // Old addresses of pages that were renamed.
 const ALIAS = { organisation: 'general', network: 'https', system: 'backups', security: 'signin' };
 const ADMINS = 'for the whole of Kendra · Admins only';

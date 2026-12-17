@@ -1,5 +1,5 @@
 // One opportunity, from discovery to the outcome: the micro view a manager drills into and the SE works in.
-import { $, $$, esc, fmt, api, pngFromSvg, state, can, ago, when, day, tc, toast, attempt, download, copy, openDialog, closeDialog, formData, HEALTH, sevBar, sevLegend, progressBar, ring, scanTypeBadge, stageBadge, daysBadge, alertList, table, peopleOptions, reloadPeople, ask, quarterSelect, quarterLabel, acvText, acvInput } from '../core.js';
+import { $, $$, esc, fmt, api, pngFromSvg, state, can, ago, when, day, tc, toast, attempt, download, copy, openDialog, closeDialog, formData, HEALTH, sevBar, sevLegend, progressBar, ring, scanTypeBadge, stageBadge, daysBadge, alertList, table, peopleOptions, reloadPeople, ask, quarterSelect, quarterLabel, acvText, acvInput, typeahead } from '../core.js';
 
 const AM_ROLES = ['Account manager', 'Checkmarx sponsor'];
 const SE_ROLES = ['Solution engineer', 'Checkmarx technical lead'];
@@ -2054,6 +2054,9 @@ async function addTeamMember(kind) {
         };
         dl.querySelector('[name="pick"]')?.addEventListener('change', (e) => fill(users.find((x) => x.id === e.target.value)));
         dl.querySelector('[name="pickAm"]')?.addEventListener('change', (e) => fill(knownAms[Number(e.target.value)]));
+        // Typing 2 letters of a name offers the account managers already on an opportunity (and, for an SE, Kendra's people).
+        const pool = kind === 'am' ? knownAms.map((x) => ({ ...x, label: x.name, sub: [x.title, x.email].filter(Boolean).join(' · ') })) : users.map((u) => ({ ...u, label: u.name, sub: u.email ?? '' }));
+        if (pool.length) typeahead(dl.querySelector('[name="name"]'), pool, { onPick: fill });
       },
     },
   );

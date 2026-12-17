@@ -5,6 +5,7 @@ import { renderSettings, placeFields } from './views/settings.js';
 import { openNewOpportunity } from './views/new-opportunity.js';
 import { renderInsights } from './views/insights.js';
 import { renderAudit } from './views/audit.js';
+import { openFind } from './views/find.js';
 
 // ——— The detail drawer: a POV opened from a list, on the right half, the list still in view ———
 let drawerFor = '';
@@ -139,6 +140,7 @@ function shell() {
       <header class="topbar">
         <button class="btn ghost menu-btn" data-action="menu" aria-label="Menu">☰</button>
         <div class="crumbs" id="crumbs"></div>
+        <button class="btn ghost tb-find" data-action="find" title="Search opportunities, people and pages (Ctrl K)" aria-label="Search"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span class="tb-find-t">Search</span><kbd>${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'} K</kbd></button>
         <span class="refresh-note" id="refreshNote" aria-live="polite"></span>
         ${can('settings.manage') ? '<button class="btn ghost" data-action="refresh-all" title="Read every POV tenant now, whatever its schedule (Admins)">Refresh</button>' : ''}
         <span class="tb-me"><button class="tb-who" data-action="me" aria-haspopup="true" aria-expanded="false"><b>${esc(u.name)}</b><small>${esc(u.roleLabel)}</small></button>
@@ -522,6 +524,7 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if (action === 'refresh-all') return refreshAllTenants();
+  if (action === 'find') return openFind();
   if (action === 'notices') return $('#noticePanel') ? closeNotices() : openNotices();
   const go = e.target.closest('[data-go]');
   if (go && !e.target.closest('a, button, input, select, textarea, label')) {

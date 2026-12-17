@@ -2,6 +2,29 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.158 · 2026-12-17
+
+**A cleaner Portfolio that fits any screen, changed in place; one search for everything (Ctrl K); account managers offered everywhere once added**
+
+- The Portfolio fits every screen without scrolling the page sideways (phones, small laptops, Safari): a wide table
+  scrolls inside its own panel with the POV column kept in view, and the search, view and sort controls wrap
+- Shorter column headings (the full name is on hover); people are shown by their initials (Varun Kumar Mahavir → VM),
+  the full name, email and role on hover
+- Less repetition: the dates are one line ("5 Dec – 21 Dec", the length on hover), "must-haves" only when they differ
+  from the criteria, no "from Salesforce" under each account manager, a small "+ task link" instead of "No SFDC task
+  link" on every row, no summary line repeating the tab counts, and a compact report card (each tile's detail on hover)
+- Change things right on the Portfolio: a pencil beside the name, the dates, the ACV, the closing quarter, the account
+  manager and the task link opens a small form in the cell (for those who may change that POV); Save, or Esc to cancel.
+  Every change is recorded in the audit log as before
+- The ACV, Closes and AM columns stay, even empty, for those who can fill them in
+- One search for the whole of Kendra: Ctrl K (⌘K on a Mac), or Search at the top: opportunities, people (SEs and
+  account managers) and pages, found from the second letter, by initials too; arrows and Enter to open
+- Account managers: type 2 letters of a name on the Portfolio, on a new opportunity or in Add the account manager, and
+  those already on any opportunity (or picked in the FTR command center) come up; picking one fills the email and
+  title. A new opportunity asks for the account manager right after the ACV
+- The Portfolio opens at once: it shows what it showed last (kept in this browser for 12 hours) while the new figures
+  load, and changing the view, grouping or sorting no longer reloads it
+
 ## 1.0.156 · 2026-12-16
 
 **Tenants read on a schedule: running POVs every interval, finished or failing ones once a day; Admin-only Refresh all; Insights names POVs in no sales region; Linked apps lists people not in the FTR command center**

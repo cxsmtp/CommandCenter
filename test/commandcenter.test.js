@@ -1812,3 +1812,18 @@ test('account managers added on any opportunity are offered on every other one, 
   assert.ok(!list.some((x) => x.povRole || x.side), 'names, emails and titles only');
   app.db.write('ftrProjections', { at: new Date().toISOString(), ok: true, items: {} });
 });
+
+test('the Portfolio is told which rows each person may change in place', async () => {
+  const r = await call('se1', '/api/opportunities', { method: 'POST', body: { sfTaskUrl: TASK, customer: 'Northwind In Place', capabilities: ['sast'], startDate: new Date().toISOString().slice(0, 10), endDate: '2030-01-01' } });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  const id = r.body.opportunity?.id ?? r.body.id;
+  assert.ok((await call('se1', '/api/overview/editable')).body.ids.includes(id), 'the owner may change it');
+  assert.ok(!(await call('se2', '/api/overview/editable')).body.ids.includes(id), 'another SE may not');
+  const one = (await call('se1', '/api/overview')).body.rows.find((x) => x.id === id);
+  assert.equal(one.accountManager ?? null, null);
+  const am = await call('se1', `/api/opportunities/${id}/stakeholders`, { method: 'POST', body: { name: 'Varun Kumar Mahavir', email: 'vkm@checkmarx.example', title: 'Strategic Account Manager', side: 'internal', povRole: 'Account manager', notify: true } });
+  assert.ok(am.status < 300, JSON.stringify(am.body));
+  const row = (await call('se1', '/api/overview')).body.rows.find((x) => x.id === id);
+  assert.equal(row.accountManager.from, 'team');
+  assert.ok(row.accountManager.id, 'the row names the stakeholder, so it can be changed in place');
+});

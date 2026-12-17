@@ -1,7 +1,7 @@
 // The portfolio: every opportunity the viewer can see, most urgent first, each saying in one line what is going on.
 // Three numbers to narrow it, a search, and the rest of the filters in one sheet.
 import { reportCardHtml, wireReportCard } from './report-card.js';
-import { esc, fmt, api, state, local, openDialog, closeDialog, download, attempt, ago, when, day, KIND, scanTypeBadge, stageBadge, daysBadge, peopleOptions, can, quarterLabel, quarterOf, acvText } from '../core.js';
+import { esc, fmt, api, state, local, openDialog, closeDialog, download, attempt, ago, when, day, KIND, scanTypeBadge, stageBadge, daysBadge, peopleOptions, can, quarterLabel, quarterOf, acvText, acvInput, quarterSelect, nameChip, typeahead, toast } from '../core.js';
 
 // Whole calendar days from today (UTC) to a date: 27 Nov → 18 Dec is 21, whatever the hour.
 const daysTo = (date, now = Date.now()) => Math.round((Date.parse(`${String(date).slice(0, 10)}T00:00:00Z`) - Date.parse(`${new Date(now).toISOString().slice(0, 10)}T00:00:00Z`)) / 86_400_000);
@@ -37,6 +37,40 @@ function adoptKept() {
 }
 const defaultView = () => state.session.user.prefs?.view || (state.session.user.role === 'associate' ? 'cards' : 'table');
 
+// A redraw that only changes how the Portfolio is shown (a filter, a sort, a group folded) draws from what it has;
+// anything else reads the POVs again. Opening the Portfolio shows the last list at once, then the new one.
+let reuse = false;
+const redraw = () => {
+  reuse = true;
+  document.dispatchEvent(new CustomEvent('cc:rerender'));
+};
+const reread = () => {
+  state.overview = null;
+  document.dispatchEvent(new CustomEvent('cc:rerender'));
+};
+const SNAP = 'cc.portfolioSnap';
+const snapKey = (owner) => `${state.session?.user?.id ?? ''}|${owner}`;
+function snapshot(owner) {
+  try {
+    const s = local.get(SNAP, null);
+    return s?.key === snapKey(owner) && Date.now() - (s.at ?? 0) < 12 * 3_600_000 ? s.data : null;
+  } catch {
+    return null;
+  }
+}
+function keepSnapshot(owner, data) {
+  try {
+    if (JSON.stringify(data).length < 1_500_000) local.set(SNAP, { key: snapKey(owner), at: Date.now(), data });
+  } catch {}
+}
+const onPortfolio = () => /^#\/(dashboard)?(\?|$)/.test(location.hash || '#/');
+
+/** The Portfolio narrowed to what was searched for (the search box, Ctrl K on a person). */
+export function findInPortfolio(q) {
+  ui.q = q;
+  ui.focus = '';
+  save();
+}
 export async function renderDashboard(main, { crumbs, open = '' }) {
   adoptKept();
   // A focus kept from an earlier version ("likely to win" became "proven") reads as none.
@@ -44,7 +78,26 @@ export async function renderDashboard(main, { crumbs, open = '' }) {
   ui.open = open;
   crumbs('<h2 style="font-size:16px">Portfolio</h2>');
   const owner = ui.owner && state.users.some((u) => u.id === ui.owner) ? ui.owner : '';
-  state.overview = await api(`/overview${owner ? `?owner=${encodeURIComponent(owner)}` : ''}`);
+  const again = reuse && state.overview && state.overviewKey === owner;
+  reuse = false;
+  if (!again) {
+    const snap = state.overview ? null : snapshot(owner);
+    if (snap) {
+      state.overview = snap;
+      state.overviewKey = owner;
+      paint(main, owner);
+    }
+    const [fresh, editable] = await Promise.all([api(`/overview${owner ? `?owner=${encodeURIComponent(owner)}` : ''}`), api('/overview/editable').catch(() => ({ ids: [] }))]);
+    state.overview = fresh;
+    state.overviewKey = owner;
+    state.editable = new Set(editable.ids ?? []);
+    keepSnapshot(owner, fresh);
+    if (snap && (!main.isConnected || !onPortfolio())) return;
+  }
+  paint(main, owner);
+}
+
+function paint(main, owner) {
   const o = state.overview;
 
   if (!o.rows.length && !owner) {
@@ -69,12 +122,8 @@ export async function renderDashboard(main, { crumbs, open = '' }) {
   const filters = activeFilters(owner, regions);
   const table = (ui.view ?? defaultView()) === 'table';
 
-  const running = o.rows.filter((r) => r.stage === 'pov').length;
-  const summary = [`${o.rows.filter((r) => !isClosed(r)).length} open`, `${running} POV${running === 1 ? '' : 's'} running`].join(' · ');
-
   main.innerHTML = `
-    <div class="page-head"><div class="grow"><div class="sub" style="margin:0">${summary}</div></div>
-      <div class="actions desk-only">${can('opps.create') ? '<button class="btn primary" data-action="new-opp">New opportunity</button>' : ''}</div></div>
+    ${can('opps.create') ? '<div class="page-head pf-head"><div class="grow"></div><div class="actions desk-only"><button class="btn primary" data-action="new-opp">New opportunity</button></div></div>' : ''}
     ${reportCardHtml(o.reportCard, { open: ui.rcOpen })}
     <div class="headline" role="group" aria-label="Show">
       ${Object.entries(FOCUS).map(([k, f]) => `<button data-focus="${k}" aria-pressed="${ui.focus === k}" class="${counts[k] ? f.tone : ''}"><b>${counts[k]}</b><span>${f.label}</span></button>`).join('')}
@@ -93,7 +142,7 @@ export async function renderDashboard(main, { crumbs, open = '' }) {
     ${filters.length ? `<div class="chips">${filters.map(([k, label]) => `<button class="chip-x" data-clear="${k}" aria-label="Remove filter ${esc(label)}">${esc(label)}</button>`).join('')}</div>` : ''}
     ${table ? tableHtml(all, everyRow.length) : `<div class="list-scroll">${all.length ? groupedRows(all) : `<div class="panel empty-line" style="padding:16px">${ui.focus || filters.length || q ? 'Nothing matches. <button class="btn sm" data-act="reset">Show everything</button>' : `Nothing ${ptab === 'progress' ? 'in progress' : ptab === 'planned' ? 'planned or on hold' : 'completed or cancelled'}.`}</div>`}</div>`}`;
   wire(main, { owner, regions });
-  wireReportCard(main, o.reportCard, { rows: o.rows, onSe: (id, open) => { if (id) ui.owner = id; else ui.rcOpen = open; save(); if (id) document.dispatchEvent(new CustomEvent('cc:rerender')); } });
+  wireReportCard(main, o.reportCard, { rows: o.rows, onSe: (id, open) => { if (id) ui.owner = id; else ui.rcOpen = open; save(); if (id) redraw(); } });
   if (table) wireTable(main, all);
 }
 
@@ -180,7 +229,7 @@ function rowsHtml(rows) {
       const pct = p.total ? Math.round((100 * p.met) / p.total) : 0;
       return `<a class="pov${ui.open === r.id ? ' selected' : ''}${late(r) ? ' late' : ''}" href="${wide() ? `#/dashboard?open=${esc(r.id)}` : `#/opp/${esc(r.id)}`}">
         <span class="dot ${tone}" aria-hidden="true"></span>
-        <span class="who">${oppName(r)}<span>${esc([r.owner.name, r.accountManager ? `AM ${r.accountManager.name}` : '', r.tenant ? r.tenant.tenant : r.stage === 'pov' ? 'no tenant yet' : ''].filter(Boolean).join(' · '))}</span>${taskLink(r)}${lateBadge(r)}</span>
+        <span class="who">${oppName(r)}<span>${nameChip(r.owner.name, { note: 'SE' })}${r.accountManager ? ` ${nameChip(r.accountManager.name, { note: 'account manager' })}` : ''}${esc(r.tenant ? ` · ${r.tenant.tenant}` : r.stage === 'pov' ? ' · no tenant yet' : '')}</span>${taskLink(r)}${lateBadge(r)}</span>
         <span class="stg"><span>${stageText(r)}${days(r) ? ` · ${days(r)}` : ''}</span></span>
         <span class="crit">${p.total ? `<span class="meter" title="${p.met} of ${p.total} criteria met"><i style="width:${pct}%"></i></span><span class="n">${p.met}/${p.total}</span>` : '<span class="muted">—</span>'}</span>
         <span class="dts">${datesLine(r) || '<span class="muted">—</span>'}</span>
@@ -225,7 +274,8 @@ const span = (a, b) => Math.round((Date.parse(`${String(b).slice(0, 10)}T00:00:0
 const dateBlock = (start, end, { endClass = '', note = '' } = {}) => {
   if (!start && !end) return '<span class="muted">—</span>';
   const total = start && end ? span(start, end) + 1 : null;
-  return `<div class="pdates"><span><i>Start</i>${start ? tableDay(start) : '—'}</span><span class="${endClass}"><i>End</i>${end ? tableDay(end) : '—'}</span><span class="pd-total small muted">${total !== null ? `${total} days` : ''}${note ? `${total !== null ? ' · ' : ''}${note}` : ''}</span></div>`;
+  const tip = `Start ${start ? day(start) : '—'} · end ${end ? day(end) : '—'}${total !== null ? ` · ${total} days` : ''}${note ? ` · ${note}` : ''}`;
+  return `<span class="pdates1" title="${esc(tip)}">${start ? shortDay(start) : '—'} – <span class="${endClass}">${end ? shortDay(end) : '—'}</span></span>`;
 };
 // The end in red when the POV is late, or its status says it is behind, blocked or a must-have failed.
 const datesCell = (r) => dateBlock(r.startDate, r.endDate, { endClass: late(r) || ['behind', 'blocked', 'must-failed'].includes(r.status?.key) ? 'bad-t' : '' });
@@ -244,7 +294,7 @@ const progressCell = (r) => {
   const p = r.progress;
   if (!p.total) return '<span class="muted small">no criteria</span>';
   const pct = Math.round((100 * p.met) / p.total);
-  return `<div class="pt-prog"><span class="pt-bar"><i style="width:${pct}%" class="${pct >= 80 ? 'ok' : pct >= 40 ? 'mid' : 'low'}"></i></span><b>${p.met}/${p.total}</b></div>${p.must ? `<div class="small ${p.mustMet === p.must ? 'ok-t' : 'muted'}">must-haves ${p.mustMet}/${p.must}</div>` : ''}`;
+  return `<div class="pt-prog"><span class="pt-bar"><i style="width:${pct}%" class="${pct >= 80 ? 'ok' : pct >= 40 ? 'mid' : 'low'}"></i></span><b>${p.met}/${p.total}</b></div>${p.must && p.must !== p.total ? `<div class="small ${p.mustMet === p.must ? 'ok-t' : 'muted'}">must ${p.mustMet}/${p.must}</div>` : ''}`;
 };
 const licenceCell = (r) => {
   if (!r.tenant) return r.stage === 'pov' ? '<span class="warn-t small">no tenant connected</span>' : '<span class="muted">—</span>';
@@ -274,7 +324,7 @@ function ftrCell(r) {
 function povCreditsCell(r) {
   const c = r.creditUse;
   const r1 = (v) => fmt(Math.round(Number(v) * 10) / 10);
-  const month = c?.used30d ? `<div class="small muted" title="Credits the tenant used in the last 30 days (Fusion scans, AI Triage, AI Remediation)">${r1(c.used30d)} used in 30 d</div>` : '';
+  const month = c?.used30d ? `<div class="small muted" title="Credits the tenant used in the last 30 days (Fusion scans, AI Triage, AI Remediation)">${r1(c.used30d)} in 30 d</div>` : '';
   return c?.total && c.available != null ? `<span title="Credits available of the total, as the tenant's Credit Usage page shows them">${r1(c.available)}/${fmt(c.total)}</span>${month}` : c?.used30d ? month : '—';
 }
 /** Developer Assist on the POV's tenant: developers in the last 30 days of the seats, and their fixes. */
@@ -283,20 +333,22 @@ function devAssistCell(r) {
   if (!a || (a.users30d == null && a.seats == null && a.users == null)) return '—';
   const devs = `${fmt(a.users30d ?? 0)}${a.seats != null ? `/${fmt(a.seats)}` : ''}`;
   const tip = `Developer Assist: ${fmt(a.users30d ?? 0)} developer(s) in the last 30 days${a.seats != null ? ` of ${fmt(a.seats)} seats` : ''}; ${fmt(a.fixes30d ?? 0)} fixes and ${fmt(a.detected30d ?? 0)} issues found as they typed in 30 days${a.users != null ? `; ${fmt(a.users)} developer(s) in a year` : ''}`;
-  return `<span title="${esc(tip)}">${devs} devs</span>${a.fixes30d ? `<div class="small muted">${fmt(a.fixes30d)} fixes in 30 d</div>` : ''}`;
+  return `<span title="${esc(tip)}">${devs}</span>${a.fixes30d ? `<div class="small muted">${fmt(a.fixes30d)} fixes</div>` : ''}`;
 }
 /** The credit projection the FTR command center holds for the POV's Salesforce opportunity (its report). */
 function projectionCell(r) {
   const p = r.projection;
   if (p?.total != null) return `<b title="${esc(`${p.account}: ${p.how === 'marked' ? 'the report marked primary' : 'the latest report'} in the FTR command center${p.at ? `, made ${day(p.at)}` : ''}${p.sold ? `, ${fmt(p.sold)} sold` : ''}`)}">${fmt(p.total)}</b>${p.sold ? `<div class="small muted">${fmt(p.sold)} sold</div>` : ''}`;
   if (p) return `<span class="small muted" title="${esc(`${p.account} in the FTR command center has no report yet`)}">no report yet</span>`;
-  return r.sfId ? '<span class="small muted" title="No account in the FTR command center is on this Salesforce opportunity">not in FTR</span>' : '<span class="small muted" title="Add the Salesforce opportunity link to read its projection">no opportunity link</span>';
+  return r.sfId ? '<span class="small muted" title="No opportunity in the FTR command center is on this Salesforce opportunity">—</span>' : '<span class="small muted" title="Add the Salesforce opportunity link to read its projection">—</span>';
 }
 
 /** The opportunity's name, opening its Salesforce opportunity in a new tab when it has the link. */
 const oppName = (r) => (r.salesforceUrl ? `<b class="opp-link" role="link" tabindex="0" data-task="${esc(r.salesforceUrl)}" title="Open the opportunity in Salesforce">${esc(r.customer)} <span class="small">↗</span></b>` : `<b>${esc(r.customer)}</b>`);
 /** The POV's SFDC task link, under the SE's name: opens Salesforce in a new tab (a span, as it sits inside a link). */
-const taskLink = (r) => (r.sfTaskUrl ? `<span class="small task-link" role="link" tabindex="0" data-task="${esc(r.sfTaskUrl)}" title="Open the POV's task in Salesforce">SFDC task ↗</span>` : ['won', 'lost', 'cancelled'].includes(r.stage) ? '' : '<span class="small warn-t" title="No SFDC task link yet: add it on the POV (Edit)">No SFDC task link</span>');
+const taskLink = (r) => (r.sfTaskUrl ? `<span class="small task-link" role="link" tabindex="0" data-task="${esc(r.sfTaskUrl)}" title="Open the POV's task in Salesforce">task ↗</span>${pen(r, 'task', 'the SFDC task link')}` : ['won', 'lost', 'cancelled'].includes(r.stage) ? '' : state.editable?.has(r.id) ? `<button type="button" class="ie-add" data-ie="task" data-id="${esc(r.id)}" title="No SFDC task link yet: add it here">+ task link</button>` : '<span class="small warn-t" title="No SFDC task link yet">no task link</span>');
+/** A pencil beside what can be changed right here, for those who may change the POV. */
+const pen = (r, kind, what) => (state.editable?.has(r.id) ? `<button type="button" class="ie-pen" data-ie="${kind}" data-id="${esc(r.id)}" title="Change ${esc(what)}" aria-label="Change ${esc(what)}">✎</button>` : '');
 document.addEventListener('click', (e) => {
   const t = e.target.closest('[data-task]');
   if (!t) return;
@@ -311,46 +363,46 @@ document.addEventListener('keydown', (e) => {
   open(t.dataset.task, '_blank', 'noopener');
 });
 const COLS = [
-  { key: 'pov', label: 'POV', on: true, filter: 'text', v: (r) => `${r.customer} ${r.owner.name} ${r.accountManager?.name ?? ''} ${r.tenant?.tenant ?? ''}`, sortV: (r) => r.customer, html: (r) => `${oppName(r)}<div class="small muted">${esc(r.owner.name)}${r.tenant ? ` · ${esc(r.tenant.tenant)}` : ''}${r.insightsOff ? ' · <span title="Insights does not count it">left out of Insights</span>' : ''}</div><div>${taskLink(r)}</div>${r.managerOpen ? `<div class="small warn-t" title="Notes from the SE’s manager not done yet">📌 ${r.managerOpen} from the manager</div>` : ""}${lateBadge(r)}` },
-  { key: 'timeline', label: 'POV dates', on: true, filter: 'text', v: (r) => `${r.startDate || ''} ${r.endDate || ''}`.trim(), sortV: (r) => r.endDate || null, html: datesCell },
+  { key: 'pov', label: 'POV', on: true, filter: 'text', v: (r) => `${r.customer} ${r.owner.name} ${r.accountManager?.name ?? ''} ${r.tenant?.tenant ?? ''}`, sortV: (r) => r.customer, html: (r) => `<div class="pt-name">${oppName(r)}${pen(r, 'name', 'the customer and Salesforce link')}</div><div class="small muted pt-sub">${nameChip(r.owner.name, { note: 'SE' })}${r.tenant ? ` · ${esc(r.tenant.tenant)}` : ''}${r.insightsOff ? ' · <span title="Insights does not count it">not in Insights</span>' : ''} ${taskLink(r)}</div>${r.managerOpen ? `<div class="small warn-t" title="Notes from the SE’s manager not done yet">📌 ${r.managerOpen} from the manager</div>` : ""}${lateBadge(r)}` },
+  { key: 'timeline', label: 'POV dates', short: 'Dates', on: true, filter: 'text', v: (r) => `${r.startDate || ''} ${r.endDate || ''}`.trim(), sortV: (r) => r.endDate || null, html: (r) => `${datesCell(r)}${pen(r, 'dates', 'the POV dates')}` },
   { key: 'povdays', label: 'Days', tip: 'Days left (or over) of the POV; planned POVs show the days to their start', on: true, num: true, filter: 'num', v: (r) => (['pov', 'technical', 'discovery', 'first_call', 'on_hold'].includes(r.stage) ? r.daysLeft : null), html: daysCell },
   { key: 'progress', label: 'Criteria', on: true, num: true, filter: 'num', v: (r) => (r.progress.total ? Math.round((100 * r.progress.met) / r.progress.total) : null), html: progressCell },
-  { key: 'licence', label: 'Tenant dates', on: true, filter: 'text', v: (r) => r.live?.summary?.license?.end ?? (r.tenant ? '' : 'none'), html: licenceCell },
+  { key: 'licence', label: 'Tenant dates', short: 'Tenant', on: true, filter: 'text', v: (r) => r.live?.summary?.license?.end ?? (r.tenant ? '' : 'none'), html: licenceCell },
   { key: 'customer', label: 'Customer', on: false, filter: 'text', v: (r) => r.customer, html: (r) => `<b>${esc(r.customer)}</b>${r.name && r.name !== r.customer ? `<div class="small muted">${esc(r.name)}</div>` : ''}` },
-  { key: 'se', label: 'SE', on: false, filter: 'select', v: (r) => r.owner.name },
-  { key: 'am', label: 'Account manager', tip: 'As on the POV team (Customer tab), else as picked in the FTR command center, else the opportunity owner in the Salesforce report', on: true, filter: 'select', v: (r) => r.accountManager?.name ?? '', html: (r) => (r.accountManager ? `${esc(r.accountManager.name)}${r.accountManager.from === 'report' ? '<div class="small muted">from Salesforce</div>' : r.accountManager.from === 'ftr' ? '<div class="small muted">from the FTR command center</div>' : ''}` : '<span class="muted">—</span>') },
-  { key: 'manager', label: 'Manager', on: false, filter: 'select', v: (r) => r.managers?.[0]?.name ?? '' },
+  { key: 'se', label: 'SE', on: false, filter: 'select', v: (r) => r.owner.name, html: (r) => nameChip(r.owner.name) },
+  { key: 'am', label: 'Account manager', short: 'AM', tip: 'Account manager: as on the POV team (Customer tab), else as picked in the FTR command center, else the opportunity owner in the Salesforce report', on: true, filter: 'select', v: (r) => r.accountManager?.name ?? '', html: (r) => `${r.accountManager ? nameChip(r.accountManager.name, { email: r.accountManager.email, note: { report: 'from Salesforce', ftr: 'from the FTR command center' }[r.accountManager.from] ?? 'account manager' }) : '<span class="muted">—</span>'}${pen(r, 'am', 'the account manager')}` },
+  { key: 'manager', label: 'Manager', on: false, filter: 'select', v: (r) => r.managers?.[0]?.name ?? '', html: (r) => nameChip(r.managers?.[0]?.name ?? '') || '—' },
   { key: 'region', label: 'Region', on: false, filter: 'select', v: (r) => r.region || '' },
   { key: 'stage', label: 'Stage', on: false, filter: 'select', v: (r) => state.meta.stages[r.stage] ?? r.stage, html: (r) => stageBadge(r.stage) },
   { key: 'start', label: 'POV start', on: false, filter: 'text', v: (r) => r.startDate || '', html: (r) => (r.startDate ? day(r.startDate) : '—') },
   { key: 'end', label: 'POV end', on: false, filter: 'text', v: (r) => r.endDate || '', html: (r) => (r.endDate ? day(r.endDate) : '—') },
-  { key: 'close', label: 'Close date', on: false, filter: 'text', v: (r) => r.closeDate || '', html: (r) => closeCell(r) },
+  { key: 'close', label: 'Close date', short: 'Close', on: false, filter: 'text', v: (r) => r.closeDate || '', html: (r) => closeCell(r) },
   { key: 'days', label: 'Days left', on: false, num: true, filter: 'num', v: (r) => (['pov', 'technical', 'discovery', 'first_call'].includes(r.stage) ? r.daysLeft : null), html: (r) => (['pov', 'technical', 'discovery', 'first_call'].includes(r.stage) && r.daysLeft !== null ? `<span class="${r.daysLeft < 0 ? 'bad-t' : r.daysLeft <= 7 ? 'warn-t' : ''}">${r.daysLeft}</span>` : '—') },
-  { key: 'criteria', label: 'Criteria met', on: false, num: true, filter: 'num', v: (r) => (r.progress.total ? Math.round((100 * r.progress.met) / r.progress.total) : null), html: (r) => (r.progress.total ? `${r.progress.met}/${r.progress.total} <span class="small muted">${Math.round((100 * r.progress.met) / r.progress.total)}%</span>` : '—') },
-  { key: 'must', label: 'Must-haves', on: false, num: true, filter: 'num', v: (r) => (r.progress.must ? r.progress.mustMet : null), html: (r) => (r.progress.must ? `<span class="${r.progress.mustMet === r.progress.must ? 'ok-t' : ''}">${r.progress.mustMet}/${r.progress.must}</span>` : '—') },
-  { key: 'tStart', label: 'Tenant start', on: false, filter: 'text', v: (r) => r.live?.summary?.license?.start ?? '', html: (r) => (r.live?.summary?.license?.start ? day(r.live.summary.license.start) : '—') },
-  { key: 'tEnd', label: 'Tenant end', on: false, filter: 'text', v: (r) => r.live?.summary?.license?.end ?? '', html: (r) => tenantEnd(r.live?.summary?.license?.end, r.endDate) },
-  { key: 'tenant', label: 'Tenant name', on: false, filter: 'text', v: (r) => r.tenant?.tenant ?? '', html: (r) => (r.tenant ? esc(r.tenant.tenant) : r.stage === 'pov' ? '<span class="warn-t">not connected</span>' : '—') },
+  { key: 'criteria', label: 'Criteria met', short: 'Met', on: false, num: true, filter: 'num', v: (r) => (r.progress.total ? Math.round((100 * r.progress.met) / r.progress.total) : null), html: (r) => (r.progress.total ? `${r.progress.met}/${r.progress.total} <span class="small muted">${Math.round((100 * r.progress.met) / r.progress.total)}%</span>` : '—') },
+  { key: 'must', label: 'Must-haves', short: 'Must', on: false, num: true, filter: 'num', v: (r) => (r.progress.must ? r.progress.mustMet : null), html: (r) => (r.progress.must ? `<span class="${r.progress.mustMet === r.progress.must ? 'ok-t' : ''}">${r.progress.mustMet}/${r.progress.must}</span>` : '—') },
+  { key: 'tStart', label: 'Tenant start', short: 'T. start', on: false, filter: 'text', v: (r) => r.live?.summary?.license?.start ?? '', html: (r) => (r.live?.summary?.license?.start ? day(r.live.summary.license.start) : '—') },
+  { key: 'tEnd', label: 'Tenant end', short: 'T. end', on: false, filter: 'text', v: (r) => r.live?.summary?.license?.end ?? '', html: (r) => tenantEnd(r.live?.summary?.license?.end, r.endDate) },
+  { key: 'tenant', label: 'Tenant name', short: 'Tenant', on: false, filter: 'text', v: (r) => r.tenant?.tenant ?? '', html: (r) => (r.tenant ? esc(r.tenant.tenant) : r.stage === 'pov' ? '<span class="warn-t">not connected</span>' : '—') },
   { key: 'scans', label: 'Scans 7d', on: false, num: true, filter: 'num', v: (r) => n0(r.live?.summary?.scans7d) },
   { key: 'critical', label: 'Critical', on: false, num: true, filter: 'num', v: (r) => n0(r.live?.summary?.findings?.critical) },
   { key: 'high', label: 'High', on: false, num: true, filter: 'num', v: (r) => n0(r.live?.summary?.findings?.high) },
-  { key: 'users', label: 'Users active', on: false, num: true, filter: 'num', v: (r) => n0(r.live?.summary?.users?.active), html: (r) => (r.live?.summary?.users?.total != null ? `${r.live.summary.users.active}/${r.live.summary.users.total}` : '—') },
+  { key: 'users', label: 'Users active', short: 'Users', on: false, num: true, filter: 'num', v: (r) => n0(r.live?.summary?.users?.active), html: (r) => (r.live?.summary?.users?.total != null ? `${r.live.summary.users.active}/${r.live.summary.users.total}` : '—') },
   { key: 'credits', label: 'Credits used', on: false, num: true, filter: 'num', v: (r) => n0(r.live?.summary?.credits?.used) },
-  { key: 'saved', label: 'AI saved (h)', on: false, num: true, filter: 'num', v: (r) => (r.value?.hours ? Math.round(r.value.hours) : null) },
-  { key: 'acv', label: 'ACV', tip: 'Annual contract value in US dollars, as the SE gives it (Edit details)', on: true, num: true, filter: 'num', v: (r) => (Number.isFinite(r.acv) ? r.acv : null), sortV: (r) => (Number.isFinite(r.acv) ? r.acv : null), html: (r) => (Number.isFinite(r.acv) ? `<b class="acv">${esc(acvText(r.acv))}</b>` : '<span class="muted">—</span>') },
-  { key: 'quarter', label: 'Closes', tip: 'Closing quarter, as in Salesforce (given by the SE)', on: true, filter: 'select', v: (r) => quarterLabel(r.closeQuarter) || '', sortV: (r) => r.closeQuarter || null, html: (r) => (r.closeQuarter ? `<span class="${r.closeQuarter < quarterOf() && !['won', 'lost', 'cancelled'].includes(r.stage) ? 'bad-t' : ''}">${esc(quarterLabel(r.closeQuarter))}</span>` : '<span class="muted">—</span>') },
+  { key: 'saved', label: 'AI saved (h)', short: 'AI h', on: false, num: true, filter: 'num', v: (r) => (r.value?.hours ? Math.round(r.value.hours) : null) },
+  { key: 'acv', label: 'ACV', tip: 'Annual contract value in US dollars, as the SE gives it (Edit details)', on: true, num: true, filter: 'num', v: (r) => (Number.isFinite(r.acv) ? r.acv : null), sortV: (r) => (Number.isFinite(r.acv) ? r.acv : null), html: (r) => `${Number.isFinite(r.acv) ? `<b class="acv">${esc(acvText(r.acv))}</b>` : '<span class="muted">—</span>'}${pen(r, 'acv', 'the ACV')}` },
+  { key: 'quarter', label: 'Closes', tip: 'Closing quarter, as in Salesforce (given by the SE)', on: true, filter: 'select', v: (r) => quarterLabel(r.closeQuarter) || '', sortV: (r) => r.closeQuarter || null, html: (r) => `${r.closeQuarter ? `<span class="${r.closeQuarter < quarterOf() && !['won', 'lost', 'cancelled'].includes(r.stage) ? 'bad-t' : ''}">${esc(quarterLabel(r.closeQuarter))}</span>` : '<span class="muted">—</span>'}${pen(r, 'quarter', 'the closing quarter')}` },
   { key: 'ftr', label: 'FTR', on: true, filter: 'select', v: (r) => (r.ftr?.state === 'done' ? r.ftr.letters : r.ftr?.state === 'none' ? '✕' : 'NA'), sortV: (r) => (r.ftr?.state === 'done' ? r.ftr.letters.length : r.ftr?.state === 'none' ? 0 : -1), html: ftrCell },
   { key: 'povCredits', label: 'Credits', tip: 'POV credits: available / total on the POV tenant, and what the last 30 days used', on: true, num: true, filter: 'num', v: (r) => r.creditUse?.used30d ?? r.creditUse?.used ?? null, html: povCreditsCell },
   { key: 'apma', label: 'APMA', tip: 'APMA report: Yes when one is attached to the POV (Customer tab)', on: true, filter: 'select', v: (r) => (r.apma ? 'Yes' : 'No'), html: (r) => (r.apma ? `<span class="badge ok" title="${esc(`APMA report${r.apma.name ? `: ${r.apma.name}` : ''}${r.apma.at ? `, added ${new Date(r.apma.at).toLocaleDateString()}` : ''}`)}">Yes</span>` : '<span class="muted">No</span>') },
-  { key: 'devAssist', label: 'Dev Assist', tip: 'Developer Assist on the POV tenant: developers in the last 30 days / seats, and their fixes', on: true, num: true, filter: 'num', v: (r) => (r.devAssist ? r.devAssist.users30d ?? 0 : null), html: devAssistCell },
-  { key: 'ftrCredits', label: 'Projection', tip: 'Credit projection read from the FTR command center (its report for the POV’s Salesforce opportunity)', on: true, num: true, filter: 'num', v: (r) => r.projection?.total ?? null, html: projectionCell },
+  { key: 'devAssist', label: 'Dev Assist', short: 'Dev', tip: 'Developer Assist on the POV tenant: developers in the last 30 days / seats, and their fixes', on: true, num: true, filter: 'num', v: (r) => (r.devAssist ? r.devAssist.users30d ?? 0 : null), html: devAssistCell },
+  { key: 'ftrCredits', label: 'Projection', short: 'Proj.', tip: 'Credit projection read from the FTR command center (its report for the POV’s Salesforce opportunity)', on: true, num: true, filter: 'num', v: (r) => r.projection?.total ?? null, html: projectionCell },
   { key: 'outlook', label: 'Status', on: true, filter: 'text', v: (r) => r.status?.label ?? '', sortV: (r) => STATUS_ORDER.indexOf(r.status?.key ?? ''), html: (r) => statusPill(r) },
   { key: 'health', label: 'Health', on: false, filter: 'select', v: (r) => healthOf(r), html: (r) => { const h = healthOf(r); return `<span class="badge ${h === 'Needs you' ? 'bad' : h === 'Watch' ? 'warn' : h === 'On track' ? 'ok' : ''}">${h}</span>`; } },
   { key: 'status', label: 'Needs', on: true, filter: 'text', v: (r) => `${healthOf(r)} ${why(r)[1]}`, sortV: (r) => ({ 'Needs you': 0, Watch: 1, 'On track': 2, 'Before the POV': 3, Closed: 4 })[healthOf(r)] ?? 5, html: (r) => { const h = healthOf(r); const [t, x] = why(r); return `<span class="badge ${h === 'Needs you' ? 'bad' : h === 'Watch' ? 'warn' : h === 'On track' ? 'ok' : ''}">${h}</span><div class="small ${t ? `${t}-t` : 'muted'} pt-why">${esc(x)}</div>`; } },
-  { key: 'next', label: 'Next task', on: false, filter: 'text', v: (r) => (r.nextTask ? `${r.nextTask.title}${r.nextTask.due ? ` (${r.nextTask.due})` : ''}` : '') },
-  { key: 'sfStage', label: 'Salesforce stage', on: false, filter: 'select', v: (r) => r.sf?.stage ?? '' },
+  { key: 'next', label: 'Next task', short: 'Next', on: false, filter: 'text', v: (r) => (r.nextTask ? `${r.nextTask.title}${r.nextTask.due ? ` (${r.nextTask.due})` : ''}` : '') },
+  { key: 'sfStage', label: 'Salesforce stage', short: 'SF stage', on: false, filter: 'select', v: (r) => r.sf?.stage ?? '' },
   { key: 'amount', label: 'Amount', on: false, num: true, filter: 'num', v: (r) => n0(r.sf?.amount ?? r.amount) },
-  { key: 'note', label: 'Last note', on: false, filter: 'text', v: (r) => r.lastNoteAt ?? '', html: (r) => (r.lastNoteAt ? ago(r.lastNoteAt) : '—') },
+  { key: 'note', label: 'Last note', short: 'Note', on: false, filter: 'text', v: (r) => r.lastNoteAt ?? '', html: (r) => (r.lastNoteAt ? ago(r.lastNoteAt) : '—') },
 ];
 // The table's new layout (1.0.110): everyone starts on it once; their own choice of columns after that is kept.
 if (ui.tableV !== 2) {
@@ -425,21 +477,9 @@ function sortRows(rows) {
 function tableRows(rows) {
   const cols = shownCols();
   const f = ui.colFilter ?? {};
-  let out = rows.filter((r) => cols.every((c) => passes(c, r, f[c.key])));
-  const s = ui.sort && COLS.find((c) => c.key === ui.sort.key);
-  if (s) {
-    const dir = ui.sort.dir === 'desc' ? -1 : 1;
-    out = [...out].sort((a, b) => {
-      const x = (s.sortV ?? s.v)(a);
-      const y = (s.sortV ?? s.v)(b);
-      if (x === y) return 0;
-      if (x === null || x === undefined || x === '') return 1;
-      if (y === null || y === undefined || y === '') return -1;
-      return (s.num ? x - y : String(x).localeCompare(String(y))) * dir;
-    });
-  }
+  let out = sortRows(rows.filter((r) => cols.every((c) => passes(c, r, f[c.key]))));
   // No column chosen: the most urgent first (needs you, then watch, …), then the soonest to end.
-  if (!s) out = [...out].sort((a, b) => (STATUS_RANK[healthOf(a)] ?? 5) - (STATUS_RANK[healthOf(b)] ?? 5) || (a.daysLeft ?? 9999) - (b.daysLeft ?? 9999));
+  if (!(ui.sort && COLS.some((c) => c.key === ui.sort.key))) out = [...out].sort((a, b) => (STATUS_RANK[healthOf(a)] ?? 5) - (STATUS_RANK[healthOf(b)] ?? 5) || (a.daysLeft ?? 9999) - (b.daysLeft ?? 9999));
   return out;
 }
 const STATUS_RANK = { 'Needs you': 0, Watch: 1, 'On track': 2, 'Before the POV': 3, Closed: 4 };
@@ -453,17 +493,18 @@ const STAGE_GROUPS = [
 function tableHtml(rows, everything = rows.length) {
   // A column empty in every row says nothing: left out (it comes back when it has something).
   // The projection column stays while a POV has a Salesforce opportunity, to say why it has none.
-  const cols = shownCols().filter((c) => c.key === 'pov' || c.key === 'customer' || (c.key === 'ftrCredits' && rows.some((r) => r.sfId || r.projection)) || rows.some((r) => { const v = c.v(r); return v !== null && v !== undefined && v !== '' && v !== 'none'; }));
+  // A column that can be filled in place stays, empty or not, for someone who can change those rows.
+  const fillable = (c) => ['acv', 'quarter', 'am'].includes(c.key) && rows.some((r) => state.editable?.has(r.id));
+  const cols = shownCols().filter((c) => c.key === 'pov' || c.key === 'customer' || fillable(c) || (c.key === 'ftrCredits' && rows.some((r) => r.sfId || r.projection)) || rows.some((r) => { const v = c.v(r); return v !== null && v !== undefined && v !== '' && v !== 'none'; }));
   const f = ui.colFilter ?? {};
   const list = tableRows(rows);
   const opts = (c) => [...new Set(rows.map((r) => String(c.v(r) ?? '')).filter(Boolean))].sort();
   const arrow = (c) => (ui.sort?.key === c.key ? (ui.sort.dir === 'desc' ? ' ▼' : ' ▲') : '');
   const any = Object.values(f).some(Boolean);
   return `<div class="panel ptable-wrap"><div class="ptable-meta small muted">${list.length} of ${everything} shown${any ? ' · <button class="btn sm ghost" data-act="clear-cols">Clear column filters</button>' : ''}<span class="spacer"></span><button class="btn sm ghost" data-act="colfilters" aria-pressed="${Boolean(ui.showColFilters)}" title="A filter under each column: text, a choice, or a number like >5, <10, =0">${ui.showColFilters ? 'Hide column filters' : 'Filter by column'}</button></div>
-    <div class="ptable-scroll"><table class="ptable${can('settings.manage') ? ' can-move' : ''}"><thead><tr>${cols.map((c) => `<th data-col="${c.key}"${can('settings.manage') ? ` draggable="true" title="Drag to move this column for everyone"` : ''} class="${c.num ? 'n' : ''}" aria-sort="${ui.sort?.key === c.key ? (ui.sort.dir === 'desc' ? 'descending' : 'ascending') : 'none'}"><button type="button" data-sort="${c.key}" aria-label="Sort by ${esc(c.label)}"${c.tip ? ` title="${esc(c.tip)}"` : ''}>${esc(c.label)}${arrow(c)}</button></th>`).join('')}</tr>
+    <div class="ptable-scroll"><table class="ptable${can('settings.manage') ? ' can-move' : ''}"><thead><tr>${cols.map((c) => `<th data-col="${c.key}"${can('settings.manage') ? ` draggable="true" title="Drag to move this column for everyone"` : ''} class="${c.num ? 'n' : ''}" aria-sort="${ui.sort?.key === c.key ? (ui.sort.dir === 'desc' ? 'descending' : 'ascending') : 'none'}"><button type="button" data-sort="${c.key}" aria-label="Sort by ${esc(c.label)}" title="${esc(c.tip ?? c.label)}">${esc(c.short ?? c.label)}${arrow(c)}</button></th>`).join('')}</tr>
       ${ui.showColFilters || any ? `<tr class="frow">${cols.map((c) => `<th>${c.filter === 'select' ? `<select data-cf="${c.key}" aria-label="Filter ${esc(c.label)}"><option value="">All</option>${opts(c).map((o) => `<option ${f[c.key] === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>` : `<input data-cf="${c.key}" value="${esc(f[c.key] ?? '')}" placeholder="${c.filter === 'num' ? '>0' : 'Filter'}" aria-label="Filter ${esc(c.label)}"${badNum(c, f[c.key]) ? ' aria-invalid="true" title="Use a number, or >, <, = and a number: >5, <10, =0"' : ''}>`}</th>`).join('')}</tr>` : ''}</thead>
-      ${groupedBodies(list, cols)}
-      <tbody hidden>${[].map((r) => `<tr data-row="${esc(r.id)}" class="${ui.open === r.id ? 'selected' : ''}" tabindex="0">${cols.map((c) => `<td class="${c.num ? 'n' : ''}" title="${esc(String(c.v(r) ?? ''))}">${c.html ? c.html(r) : esc(c.v(r) ?? '—') || '—'}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${cols.length}" class="muted">Nothing matches these filters.</td></tr>`}</tbody></table></div></div>`;
+      ${groupedBodies(list, cols)}</table></div></div>`;
 }
 /** The table's rows under a heading row per group (Group by), each with its count; a group can be folded. */
 function groupedBodies(list, cols) {
@@ -481,20 +522,21 @@ function groupedBodies(list, cols) {
 }
 function wireTable(main, rows) {
   wireColumnMoves(main);
+  wireEdits(main);
   for (const b of main.querySelectorAll('[data-group]'))
     b.addEventListener('click', () => {
       const set = new Set(ui.closedGroups ?? []);
       set.has(b.dataset.group) ? set.delete(b.dataset.group) : set.add(b.dataset.group);
       ui.closedGroups = [...set];
       save();
-      document.dispatchEvent(new CustomEvent('cc:rerender'));
+      redraw();
     });
   main.querySelector('[data-act="colfilters"]')?.addEventListener('click', () => {
     ui.showColFilters = !ui.showColFilters;
     save();
-    document.dispatchEvent(new CustomEvent('cc:rerender'));
+    redraw();
   });
-  const rerender = () => document.dispatchEvent(new CustomEvent('cc:rerender'));
+  const rerender = redraw;
   for (const b of main.querySelectorAll('[data-sort]'))
     b.addEventListener('click', () => {
       const k = b.dataset.sort;
@@ -522,8 +564,8 @@ function wireTable(main, rows) {
   main.querySelector('[data-act="clear-cols"]')?.addEventListener('click', () => ((ui.colFilter = {}), save(), rerender()));
   const go = (id) => (location.hash = wide() ? `#/dashboard?open=${encodeURIComponent(id)}` : `#/opp/${encodeURIComponent(id)}`);
   for (const tr of main.querySelectorAll('tr[data-row]')) {
-    tr.addEventListener('click', (e) => !e.target.closest('a,button,select,input') && go(tr.dataset.row));
-    tr.addEventListener('keydown', (e) => e.key === 'Enter' && go(tr.dataset.row));
+    tr.addEventListener('click', (e) => !e.target.closest('a,button,select,input,form,.ie-form') && go(tr.dataset.row));
+    tr.addEventListener('keydown', (e) => e.key === 'Enter' && !e.target.closest('form') && go(tr.dataset.row));
   }
   main.querySelector('[data-act="cols"]')?.addEventListener('click', () => {
     const on = new Set(shownCols().map((c) => c.key));
@@ -570,7 +612,7 @@ function groupedRows(rows) {
 }
 
 function wire(main, { owner, regions }) {
-  const rerender = () => document.dispatchEvent(new CustomEvent('cc:rerender'));
+  const rerender = redraw;
   let timer;
   main.querySelector('#fQ').addEventListener('input', (e) => {
     clearTimeout(timer);
@@ -621,14 +663,14 @@ function openFilters(owner, regions) {
           Object.assign(ui, { owner: '', region: '', stage: '', groupBy: 'stage' });
           save();
           closeDialog();
-          document.dispatchEvent(new CustomEvent('cc:rerender'));
+          redraw();
         });
         f.addEventListener('submit', (e) => {
           e.preventDefault();
           Object.assign(ui, { owner: f.owner.value, region: f.region?.value ?? '', stage: f.stage.value, groupBy: f.groupBy.value });
           save();
           closeDialog();
-          document.dispatchEvent(new CustomEvent('cc:rerender'));
+          redraw();
         });
       },
     },
@@ -774,7 +816,7 @@ async function openSfImport(file = null) {
           try {
             const r = await uploadReport(f);
             out.innerHTML = importResult(r);
-            document.dispatchEvent(new CustomEvent('cc:rerender'));
+            reread();
           } catch (error) {
             out.innerHTML = `<p class="form-error">${esc(error.message)}</p>`;
           }
@@ -829,7 +871,7 @@ async function saveOrder(keys) {
   const r = await attempt(() => api('/settings/portfolio-columns', { method: 'PUT', body: { order: keys } }), keys.length ? 'Column moved for everyone' : 'Columns back in their default order');
   if (!r) return;
   state.meta.portfolioColumns = r.order;
-  document.dispatchEvent(new CustomEvent('cc:rerender'));
+  redraw();
 }
 /** Dragging a heading onto another moves it there (before it, or after it when dropped on its right half). */
 function wireColumnMoves(main) {
@@ -865,4 +907,76 @@ function wireColumnMoves(main) {
       saveOrder(keys);
     });
   }
+}
+
+// ——— Changing a POV right in the table: the pencil beside a value opens a small form in its cell ———
+const EDITS = {
+  name: { what: 'Customer and Salesforce link', form: (r) => `<input name="customer" value="${esc(r.customer)}" required maxlength="160" aria-label="Customer"><input name="salesforceUrl" type="url" value="${esc(r.salesforceUrl ?? '')}" placeholder="Salesforce opportunity link" aria-label="Salesforce opportunity link">`, body: (f) => ({ customer: f.customer.value.trim(), salesforceUrl: f.salesforceUrl.value.trim() }), check: (b) => (!b.customer ? 'Give the customer name.' : b.salesforceUrl && !/^https:\/\//i.test(b.salesforceUrl) ? 'Paste the whole Salesforce link, starting with https://' : '') },
+  task: { what: 'SFDC task link', form: (r) => `<input name="sfTaskUrl" type="url" value="${esc(r.sfTaskUrl ?? '')}" placeholder="https://….lightning.force.com/…/Task/00T…" aria-label="SFDC task link">`, body: (f) => ({ sfTaskUrl: f.sfTaskUrl.value.trim() }), check: (b) => (b.sfTaskUrl && !/^https:\/\/([^/]+\.)?(salesforce|force)\.com\//i.test(b.sfTaskUrl) ? 'Paste the https link of the POV task in Salesforce.' : '') },
+  dates: { what: 'POV dates', form: (r) => `<input type="date" name="startDate" value="${esc(String(r.startDate ?? '').slice(0, 10))}" aria-label="POV start"><input type="date" name="endDate" value="${esc(String(r.endDate ?? '').slice(0, 10))}" aria-label="POV end">`, body: (f) => ({ startDate: f.startDate.value, endDate: f.endDate.value }), check: (b) => (b.startDate && b.endDate && b.endDate < b.startDate ? 'The POV ends before it starts.' : '') },
+  acv: { what: 'ACV', form: (r) => `<input name="acv" inputmode="decimal" value="${esc(acvInput(r.acv))}" placeholder="120K" aria-label="ACV in US dollars">`, body: (f) => ({ acv: f.acv.value.trim() }), check: () => '' },
+  quarter: { what: 'Closing quarter', form: (r) => quarterSelect('closeQuarter', r.closeQuarter ?? ''), body: (f) => ({ closeQuarter: f.closeQuarter.value }), check: () => '' },
+  am: { what: 'Account manager', form: (r) => `<input name="am_name" value="${esc(r.accountManager?.from === 'team' ? r.accountManager.name : '')}" placeholder="Type 2 letters of a name" aria-label="Account manager"><input name="am_email" type="email" value="${esc(r.accountManager?.from === 'team' ? r.accountManager.email ?? '' : '')}" placeholder="Email" aria-label="Email"><input name="am_title" type="hidden" value="${esc(r.accountManager?.from === 'team' ? r.accountManager.title ?? '' : 'Strategic Account Manager')}">`, body: (f) => ({ name: f.am_name.value.trim(), email: f.am_email.value.trim(), title: f.am_title.value.trim() }), check: (b) => (b.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email) ? 'This email address is not complete.' : '') },
+};
+let amCache = null;
+async function knownAms() {
+  if (!amCache || Date.now() - amCache.at > 60_000) amCache = { at: Date.now(), list: (await api('/account-managers').catch(() => ({ accountManagers: [] }))).accountManagers ?? [] };
+  return amCache.list;
+}
+async function saveEdit(kind, r, b) {
+  if (kind !== 'am') return api(`/opportunities/${encodeURIComponent(r.id)}`, { method: 'PATCH', body: b });
+  const team = r.accountManager?.from === 'team' && r.accountManager.id;
+  if (!b.name) return team ? api(`/opportunities/${encodeURIComponent(r.id)}/stakeholders/${encodeURIComponent(team)}`, { method: 'DELETE' }) : null;
+  const item = { name: b.name, email: b.email, title: b.title || 'Strategic Account Manager', ...(team ? {} : { side: 'internal', povRole: 'Account manager', notify: true }) };
+  return api(`/opportunities/${encodeURIComponent(r.id)}/stakeholders${team ? `/${encodeURIComponent(team)}` : ''}`, { method: 'POST', body: item });
+}
+function wireEdits(main) {
+  if (main.dataset.ieWired) return;
+  main.dataset.ieWired = '1';
+  main.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-ie]');
+    if (!b) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const r = state.overview?.rows.find((x) => x.id === b.dataset.id);
+    const kind = b.dataset.ie;
+    const ed = EDITS[kind];
+    const td = b.closest('td, .pov');
+    if (!r || !ed || !td || td.querySelector('.ie-form')) return;
+    const before = td.innerHTML;
+    td.innerHTML = `<form class="ie-form" data-kind="${kind}"><span class="ie-what small muted">${esc(ed.what)}</span><div class="ie-fields">${ed.form(r)}</div><div class="ie-acts"><button class="btn sm primary">Save</button><button type="button" class="btn sm ghost" data-ie-cancel>Cancel</button></div><div class="ie-err small bad-t" role="alert"></div></form>`;
+    const f = td.querySelector('form');
+    const cancel = () => (td.innerHTML = before);
+    f.querySelector('[data-ie-cancel]').addEventListener('click', (x) => (x.stopPropagation(), cancel()));
+    f.addEventListener('keydown', (x) => x.key === 'Escape' && (x.stopPropagation(), cancel()));
+    if (kind === 'am') {
+      const list = await knownAms();
+      typeahead(f.am_name, () => list.map((a) => ({ label: a.name, sub: [a.title, a.email].filter(Boolean).join(' · '), a })), {
+        onPick: ({ a }) => {
+          f.am_name.value = a.name;
+          f.am_email.value = a.email ?? '';
+          if (a.title) f.am_title.value = a.title;
+        },
+      });
+    }
+    f.querySelector('input, select')?.focus();
+    f.addEventListener('submit', async (x) => {
+      x.preventDefault();
+      const body = ed.body(f);
+      const bad = ed.check(body);
+      const err = f.querySelector('.ie-err');
+      if (bad) return void (err.textContent = bad);
+      const btn = f.querySelector('.primary');
+      btn.disabled = true;
+      try {
+        await saveEdit(kind, r, body);
+        toast(`${ed.what} saved`);
+        amCache = kind === 'am' ? null : amCache;
+        reread();
+      } catch (error) {
+        err.textContent = error.message;
+        btn.disabled = false;
+      }
+    });
+  });
 }
