@@ -1827,3 +1827,37 @@ test('the Portfolio is told which rows each person may change in place', async (
   assert.equal(row.accountManager.from, 'team');
   assert.ok(row.accountManager.id, 'the row names the stakeholder, so it can be changed in place');
 });
+
+test('a meeting held: its notes as a PDF, the email drafted with the PDF attached, and the reminder ends once sent', async () => {
+  const { compliance } = await import('../src/effectiveness.js');
+  const today = new Date().toISOString().slice(0, 10);
+  await call('se1', `/api/opportunities/${ids.alpha}/stakeholders`, { method: 'POST', body: { name: 'Dana Champion', email: 'dana@northwind.example', side: 'customer', role: 'Champion' } });
+  assert.equal((await call('se1', `/api/opportunities/${ids.alpha}/sessions`, { method: 'POST', body: { date: today, type: 'technical', title: 'GitHub integration', attendees: 'Dana Champion', did: 'Connected GitHub\nScanned 3 repositories', theirNext: 'Invite 5 developers', status: 'done' } })).status, 200);
+  let opp = (await call('se1', `/api/opportunities/${ids.alpha}`)).body.opportunity;
+  const sess = opp.sessions.find((x) => x.title === 'GitHub integration');
+  if (today >= '2026-12-17') {
+    const item = compliance(opp, {}).find((i) => i.key === `send-notes-${sess.id}`);
+    assert.ok(item, 'reminded to send the notes');
+    assert.equal(item.tab, `notes?send=${sess.id}`, 'the link opens the drafted email');
+  }
+  const pdf = await fetch(`${base}/api/opportunities/${ids.alpha}/sessions/${sess.id}/pdf`, { headers: { ...H, Cookie: jar.get('se1') } });
+  assert.equal(pdf.status, 200);
+  assert.equal(pdf.headers.get('content-type'), 'application/pdf');
+  assert.match(Buffer.from(await pdf.arrayBuffer()).subarray(0, 8).toString('latin1'), /^%PDF-1\.4/);
+  const draft = (await call('se1', `/api/opportunities/${ids.alpha}/sessions/${sess.id}/mail`, { method: 'POST', body: {} })).body;
+  assert.equal(draft.to, 'dana@northwind.example');
+  assert.match(draft.subject, /notes of GitHub integration/);
+  assert.match(draft.body, /Invite 5 developers/);
+  const eml = await call('se1', `/api/opportunities/${ids.alpha}/email/eml`, { method: 'POST', body: { ...draft, attachNotes: sess.id }, raw: true });
+  assert.equal(eml.status, 200);
+  assert.match(eml.body, /X-Unsent: 1/);
+  assert.match(eml.body, /application\/pdf/);
+  opp = (await call('se1', `/api/opportunities/${ids.alpha}`)).body.opportunity;
+  const after = opp.sessions.find((x) => x.id === sess.id);
+  assert.ok(after.notesSentAt, 'drafting it in the SE’s mail ends the reminder');
+  assert.ok(!compliance(opp, {}).some((i) => i.key === `send-notes-${sess.id}`));
+  assert.ok(opp.history.some((h) => /Drafted the notes email of "GitHub integration"/.test(h.what)));
+  // Editing the meeting keeps it marked sent.
+  await call('se1', `/api/opportunities/${ids.alpha}/sessions/${sess.id}`, { method: 'POST', body: { ...after, notes: 'More' } });
+  assert.ok((await call('se1', `/api/opportunities/${ids.alpha}`)).body.opportunity.sessions.find((x) => x.id === sess.id).notesSentAt);
+});

@@ -2,28 +2,39 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.159 · 2026-12-17
+
+**Meeting notes go to the customer as a PDF, with the email drafted; reminded until they are sent**
+
+- Each meeting with notes has Notes PDF and Email the notes: the email is drafted to the customer's attendees (the
+  Checkmarx ones copied), with what was done and the next steps, and the notes PDF attached
+- Send it from Kendra when an email server is set up, or open it as a draft (.eml) in Outlook with the PDF attached;
+  "Already sent" when it went another way
+- A meeting held with notes not yet sent is on the daily email and at the top of the Notes tab; its link opens the
+  drafted email. Meetings from today on are reminded of; older ones are not raised again
+- Ticking a task on the Notes tab no longer tries to open it as a link
+
 ## 1.0.158 · 2026-12-17
 
-**A cleaner Portfolio that fits any screen, changed in place; one search for everything (Ctrl K); account managers offered everywhere once added**
+**A cleaner Portfolio that fits any screen, changed in place; one search for everything (Ctrl K)**
 
-- The Portfolio fits every screen without scrolling the page sideways (phones, small laptops, Safari): a wide table
-  scrolls inside its own panel with the POV column kept in view, and the search, view and sort controls wrap
-- Shorter column headings (the full name is on hover); people are shown by their initials (Varun Kumar Mahavir → VM),
-  the full name, email and role on hover
-- Less repetition: the dates are one line ("5 Dec – 21 Dec", the length on hover), "must-haves" only when they differ
-  from the criteria, no "from Salesforce" under each account manager, a small "+ task link" instead of "No SFDC task
-  link" on every row, no summary line repeating the tab counts, and a compact report card (each tile's detail on hover)
-- Change things right on the Portfolio: a pencil beside the name, the dates, the ACV, the closing quarter, the account
-  manager and the task link opens a small form in the cell (for those who may change that POV); Save, or Esc to cancel.
-  Every change is recorded in the audit log as before
-- The ACV, Closes and AM columns stay, even empty, for those who can fill them in
-- One search for the whole of Kendra: Ctrl K (⌘K on a Mac), or Search at the top: opportunities, people (SEs and
-  account managers) and pages, found from the second letter, by initials too; arrows and Enter to open
-- Account managers: type 2 letters of a name on the Portfolio, on a new opportunity or in Add the account manager, and
-  those already on any opportunity (or picked in the FTR command center) come up; picking one fills the email and
-  title. A new opportunity asks for the account manager right after the ACV
-- The Portfolio opens at once: it shows what it showed last (kept in this browser for 12 hours) while the new figures
-  load, and changing the view, grouping or sorting no longer reloads it
+- No sideways page scroll at any width (phones, small laptops, Safari); the table scrolls in its panel with the POV
+  column kept in view; shorter headings; people shown by initials with the full name on hover
+- Less repetition: one-line dates, must-haves only when they differ, no per-row "from Salesforce" or "No SFDC task
+  link", no summary line repeating the tab counts, compact report card
+- Pencils on the Portfolio change the name, dates, ACV, closing quarter, account manager and task link in place, for
+  those who may change the POV (GET /overview/editable)
+- Ctrl K / Search: opportunities, people and pages from the second letter; account managers come up as you type on the
+  Portfolio, the new opportunity form and Add the account manager
+- The Portfolio paints from what it showed last while new figures load; view changes no longer reload it
+
+## 1.0.157 · 2026-12-16
+
+**Account managers added once are offered everywhere; asked after the ACV on a new opportunity**
+
+- New opportunity: the account manager is asked on the first step, right after the ACV, picked from the account
+  managers already on any opportunity (or picked in the FTR command center), or typed
+- Add the account manager: those account managers are offered too, beside Kendra's people
 
 ## 1.0.156 · 2026-12-16
 

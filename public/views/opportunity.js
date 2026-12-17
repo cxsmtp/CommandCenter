@@ -1136,6 +1136,15 @@ function discoveryText(o) {
 }
 
 // ——— Sessions ———
+// A meeting held with notes written: its notes go to the customer as a PDF, with an email drafted for it.
+const hasNotes = (x) => Boolean(x.did || x.notes || x.theirNext || x.ourNext);
+const NOTES_MAIL_FROM = '2026-12-17';
+const unsentNotes = (x) => hasNotes(x) && !x.notesSentAt && x.status !== 'planned' && x.date >= NOTES_MAIL_FROM && x.date <= new Date().toISOString().slice(0, 10);
+/** Meetings held whose notes are not sent yet: first on the Notes tab, each with its drafted email. */
+function unsentBanner(d) {
+  const list = current.canEdit ? [...(d.opportunity.sessions ?? [])].filter(unsentNotes).sort((a, b) => b.date.localeCompare(a.date)) : [];
+  return list.map((x) => `<div class="panel body row center" style="margin-bottom:12px;gap:12px;justify-content:space-between"><div><b>Send the notes of “${esc(x.title)}”</b><div class="small muted">Held ${day(x.date)}. The email is drafted for you, with the notes as a PDF attached.</div></div><button class="btn primary" data-mail-notes="${esc(x.id)}">Email the notes</button></div>`).join('');
+}
 function sessions(d) {
   const list = [...(d.opportunity.sessions ?? [])].sort((a, b) => b.date.localeCompare(a.date));
   return `<div class="toolbar"><span class="muted small">Discovery calls, technical sessions, workshops, checkpoints and the readout.</span><span class="spacer"></span>${(d.opportunity.sessions ?? []).some((x) => x.status !== 'done' && x.date >= new Date().toISOString().slice(0, 10)) ? '<button class="btn" data-act="invites">Calendar invites</button>' : ''}${current.canEdit ? '<button class="btn primary" data-act="add-session">Session</button>' : ''}</div>
@@ -1145,7 +1154,7 @@ function sessions(d) {
       ${x.theirNext || x.ourNext ? `<div class="row small" style="margin-top:6px;align-items:flex-start">${x.theirNext ? `<div class="grow"><b>Next from the customer</b><div class="notes-box">${esc(x.theirNext)}</div></div>` : ''}${x.ourNext ? `<div class="grow"><b>From our side</b><div class="notes-box">${esc(x.ourNext)}</div></div>` : ''}</div>` : ''}
       ${x.notes ? `<div class="notes-box" style="margin-top:6px">${esc(x.notes)}</div>` : ''}
       ${x.followUps ? `<div style="margin-top:6px"><b class="small">Follow-ups</b><div class="notes-box small">${esc(x.followUps)}</div></div>` : ''}
-      <div class="row" style="margin-top:8px"><button class="btn sm" data-copy-session="${esc(x.id)}">Copy</button>${x.status !== 'done' && x.date >= new Date().toISOString().slice(0, 10) ? `<button class="btn sm" data-ics-session="${esc(x.id)}">Invite (.ics)</button>` : ''}${current.canEdit ? `<button class="btn sm" data-edit-session="${esc(x.id)}">Edit</button><button class="btn sm ghost danger" data-del-session="${esc(x.id)}">Remove</button>` : ''}</div></div>`).join('') || '<div class="empty panel">No sessions yet.</div>'}</div>`;
+      <div class="row" style="margin-top:8px">${hasNotes(x) ? `${current.canEdit && !x.notesSentAt ? `<button class="btn sm${unsentNotes(x) ? ' primary' : ''}" data-mail-notes="${esc(x.id)}">Email the notes</button>` : ''}<a class="btn sm" href="/api/opportunities/${esc(oid())}/sessions/${esc(x.id)}/pdf" target="_blank" rel="noopener">Notes PDF</a>${x.notesSentAt ? `<span class="badge ok" title="${esc(when(x.notesSentAt))}">Notes sent ${ago(x.notesSentAt)}</span>${current.canEdit ? `<button class="btn sm ghost" data-mail-notes="${esc(x.id)}">Email again</button>` : ''}` : ''}` : ''}<button class="btn sm" data-copy-session="${esc(x.id)}">Copy</button>${x.status !== 'done' && x.date >= new Date().toISOString().slice(0, 10) ? `<button class="btn sm" data-ics-session="${esc(x.id)}">Invite (.ics)</button>` : ''}${current.canEdit ? `<button class="btn sm" data-edit-session="${esc(x.id)}">Edit</button><button class="btn sm ghost danger" data-del-session="${esc(x.id)}">Remove</button>` : ''}</div></div>`).join('') || '<div class="empty panel">No sessions yet.</div>'}</div>`;
 }
 
 // ——— Notes & tasks ———
@@ -1318,7 +1327,7 @@ const VIEWS = {
   tenant,
   ai: () => aiTab(),
   criteria,
-  notes: (d) => `${notes(d)}<h2 class="sec-title">Sessions with the customer</h2>${sessions(d)}`,
+  notes: (d) => `${unsentBanner(d)}${notes(d)}<h2 class="sec-title">Sessions with the customer</h2>${sessions(d)}`,
   email: (d) => `${(d.opportunity.goals ?? []).length ? '<section class="panel talk-panel" id="talkTrack" hidden></section>' : ''}${email(d)}<details class="panel fold-panel" ${wants('discovery') ? 'open' : ''}><summary><h3>Discovery</h3><span class="small muted">goals, tools, what they want to see</span></summary><div class="body">${discovery(d)}</div></details>`,
   report: (d) => `${report(d)}<details class="panel fold-panel"><summary><h3>Everything that happened</h3><span class="small muted">${(d.opportunity.history ?? []).length} entries</span></summary>${history(d)}</details>`,
 };
@@ -1512,6 +1521,13 @@ const WIRES = {
     on(main, '[data-ics-session]', (b) => attempt(() => download(`/opportunities/${oid()}/calendar`, { sessionId: b.dataset.icsSession, time: '10:00', minutes: 60 }), 'Invite downloaded'));
     on(main, '[data-edit-session]', (b) => editSession(d.opportunity.sessions.find((x) => x.id === b.dataset.editSession)));
     on(main, '[data-del-session]', (b) => removeItem('sessions', b.dataset.delSession, 'this session'));
+    on(main, '[data-mail-notes]', (b) => mailNotes(b.dataset.mailNotes));
+    // From the reminder (the end-of-day email, or Needs on the Portfolio): the draft opens by itself.
+    const asked = new URLSearchParams(location.hash.split('?')[1] ?? '').get('send');
+    if (asked && current.canEdit && d.opportunity.sessions?.some((x) => x.id === asked) && !$('#dialog')?.open) {
+      window.history.replaceState(null, '', location.hash.replace(/([?&])send=[^&]*&?/, '$1').replace(/[?&]$/, ''));
+      mailNotes(asked);
+    }
     on(main, '[data-copy-session]', (b) => {
       const x = d.opportunity.sessions.find((s) => s.id === b.dataset.copySession);
       copy(`${x.title} — ${day(x.date)}\n${x.attendees ? `Attendees: ${x.attendees}\n` : ''}\n${x.notes}\n${x.followUps ? `\nFollow-ups\n${x.followUps}\n` : ''}`);
@@ -1942,6 +1958,74 @@ async function invitesDialog() {
       });
     },
   });
+}
+
+/** The notes of a meeting as an email, drafted, with the notes PDF attached: sent from here, or opened in the SE's mail. */
+async function mailNotes(sessionId) {
+  const d = current;
+  const m = await attempt(() => api(`/opportunities/${oid()}/sessions/${encodeURIComponent(sessionId)}/mail`, { method: 'POST', body: {} }));
+  if (!m) return;
+  const canSend = can('mail.send') && d?.mailConfigured;
+  const pdfHref = `/api/opportunities/${esc(oid())}/sessions/${esc(sessionId)}/pdf`;
+  openDialog(
+    `<form method="dialog" id="notesMail" class="stack" style="gap:8px"><h3>Email the meeting notes</h3>
+      ${m.sentAt ? `<p class="small muted" style="margin:0">Sent before, ${esc(ago(m.sentAt))}.</p>` : ''}
+      <label class="field">To<input name="to" value="${esc(m.to)}" placeholder="name@customer.com, …" required></label>
+      <label class="field">Cc<input name="cc" value="${esc(m.cc)}"></label>
+      <label class="field">Subject<input name="subject" value="${esc(m.subject)}" required></label>
+      <label class="field">Message<textarea name="body" rows="14">${esc(m.body)}</textarea></label>
+      <div class="small">📎 <a href="${pdfHref}" target="_blank" rel="noopener">${esc(m.pdf)}</a> <span class="muted">attached</span></div>
+      <p class="small muted" id="notesErr" role="alert" style="margin:0"></p>
+      <div class="row" style="justify-content:flex-end;flex-wrap:wrap">
+        <button class="btn ghost" value="" formnovalidate>Cancel</button>
+        <button class="btn ghost" type="button" data-n="mark" title="You sent them another way: the reminder stops">Already sent</button>
+        <button class="btn ${canSend ? '' : 'primary'}" type="button" data-n="eml" title="Opens in Outlook or your mail app as a draft with the PDF attached: check it and press Send there">Open as a draft (.eml)</button>
+        ${canSend ? `<button class="btn primary" value="send">${d.mailFromOwn ? 'Send from my mailbox' : 'Send'}</button>` : ''}
+      </div>
+      ${canSend ? '' : '<p class="small muted" style="margin:0">Open the draft in Outlook (or your mail app), check it, and send it from there: the PDF is attached.</p>'}
+    </form>`,
+    {
+      wide: true,
+      onOpen(dl) {
+        const form = dl.querySelector('#notesMail');
+        const msg = () => ({ ...Object.fromEntries(new FormData(form)), attachNotes: sessionId, template: 'notes' });
+        const err = (e) => (dl.querySelector('#notesErr').textContent = e.message);
+        const doneWith = (text) => {
+          closeDialog();
+          toast(text);
+          rerender();
+        };
+        form.addEventListener('submit', async (e) => {
+          if (e.submitter?.value !== 'send') return;
+          e.preventDefault();
+          if (!(await ask(`Send the notes to ${form.to.value}?`, { ok: 'Send' }))) return;
+          try {
+            await api(`/opportunities/${oid()}/email/send`, { method: 'POST', body: msg() });
+            doneWith('Notes sent');
+          } catch (error) {
+            err(error);
+          }
+        });
+        dl.querySelector('[data-n="eml"]').addEventListener('click', async () => {
+          if (!form.reportValidity()) return;
+          try {
+            await download(`/opportunities/${oid()}/email/eml`, msg(), 'notes.eml');
+            doneWith('Draft downloaded: open it, check it and press Send');
+          } catch (error) {
+            err(error);
+          }
+        });
+        dl.querySelector('[data-n="mark"]').addEventListener('click', async () => {
+          try {
+            await api(`/opportunities/${oid()}/sessions/${encodeURIComponent(sessionId)}/sent`, { method: 'POST', body: {} });
+            doneWith('Marked as sent');
+          } catch (error) {
+            err(error);
+          }
+        });
+      },
+    },
+  );
 }
 
 function editSession(x) {

@@ -30,6 +30,9 @@ export const BADGES = [
   { days: 365, key: '1y', label: 'Year streak', icon: '🏆' },
 ];
 
+/** Meetings from this day on are reminded of when their notes are not sent (1.0.157). */
+export const NOTES_MAIL_FROM = '2026-12-17';
+
 /** The latest time the SE wrote down where a POV is: a note, or the notes of a meeting. */
 function lastWritten(opp) {
   const at = [
@@ -67,6 +70,10 @@ export function compliance(opp, row = {}, { now = Date.now() } = {}) {
     const sessions = opp.sessions ?? [];
     const unwritten = sessions.filter((s) => s.date < today && s.status !== 'done' && !s.notes && !s.did && daysBetween(s.date, today) <= 30);
     for (const s of unwritten.slice(0, 3)) add('warn', `session-notes-${s.id ?? s.date}`, `“${s.title}” on ${s.date} has no notes`, 'Write what was done and what is next, or mark it held', 'notes');
+    // A meeting held (on or after the day this reminder came in, so older meetings are not raised again) whose notes
+    // were written but not yet sent: the link opens the drafted email with the notes PDF attached.
+    const unsent = sessions.filter((s) => s.date >= NOTES_MAIL_FROM && s.date <= today && daysBetween(s.date, today) <= 3 && s.status !== 'planned' && (s.did || s.notes) && !s.notesSentAt);
+    for (const s of unsent.slice(0, 3)) add('warn', `send-notes-${s.id ?? s.date}`, `The notes of “${s.title}” (${s.date}) are not sent to the customer yet`, 'Send the meeting notes (the email is drafted, with the PDF attached)', `notes?send=${encodeURIComponent(s.id ?? '')}`);
     const ahead = sessions.some((s) => s.date >= today && s.status !== 'done');
     const recent = sessions.some((s) => held(s, today) && daysBetween(s.date, today) <= 7);
     if (!ahead && !(opp.endDate && opp.endDate <= today)) add('warn', 'next-meeting', recent ? 'No next meeting planned with the customer' : 'No meeting held this week and none planned', 'Plan the next meeting with the customer', 'notes');

@@ -350,14 +350,14 @@ const taskLink = (r) => (r.sfTaskUrl ? `<span class="small task-link" role="link
 /** A pencil beside what can be changed right here, for those who may change the POV. */
 const pen = (r, kind, what) => (state.editable?.has(r.id) ? `<button type="button" class="ie-pen" data-ie="${kind}" data-id="${esc(r.id)}" title="Change ${esc(what)}" aria-label="Change ${esc(what)}">✎</button>` : '');
 document.addEventListener('click', (e) => {
-  const t = e.target.closest('[data-task]');
+  const t = e.target.closest('[data-task^="http"]');
   if (!t) return;
   e.preventDefault();
   e.stopPropagation();
   open(t.dataset.task, '_blank', 'noopener');
 }, true);
 document.addEventListener('keydown', (e) => {
-  const t = e.target.closest?.('[data-task]');
+  const t = e.target.closest?.('[data-task^="http"]');
   if (!t || e.key !== 'Enter') return;
   e.preventDefault();
   open(t.dataset.task, '_blank', 'noopener');

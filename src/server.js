@@ -31,6 +31,7 @@ import { Catalog, CATEGORIES, tenantFacts, evaluate, provingScans } from './cata
 import { Opportunities, STAGES, CRITERION_STATUS, SESSION_TYPES, ftrOf, sfOppIdOf, publicOpp, keepProof, track, criterionTimeline, progressOf, wordsOf, isMuted, povTeam, customerText } from './opportunities.js';
 import { Monitor } from './monitor.js';
 import { Mailer, TEMPLATES, draft, cleanMessage, toEml } from './mail.js';
+import { notesPdf, notesPdfName, notesMail } from './notes-pdf.js';
 import { successReport } from './report.js';
 import { evidencePack } from './evidence-pack.js';
 import { Notices, dueNotices } from './notices.js';
@@ -235,6 +236,25 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     const am = id ? db.read('ftrProjections', {}).items?.[id]?.accountManager : null;
     const name = typeof am?.name === 'string' ? am.name.trim().slice(0, 120) : '';
     return name || null;
+  };
+  // A meeting's notes PDF as an email attachment, when the email carries them (`attachNotes` is the meeting's id).
+  const notesAttachment = (opp, sessionId) => {
+    if (!sessionId) return null;
+    const sess = (opp.sessions ?? []).find((x) => x.id === String(sessionId));
+    if (!sess) throw fail(404, 'No such meeting.');
+    return { session: sess, file: { filename: notesPdfName(opp, sess), content: notesPdf(opp, sess, { by: users.get(opp.ownerId)?.name ?? '' }), contentType: 'application/pdf' } };
+  };
+  // The notes went to the customer: kept on the meeting (the end-of-day reminder stops) and in the history.
+  const markNotesSent = (user, oppId, sessionId, what) => {
+    opps.mutate({ ...user, role: 'admin' }, oppId, fullSettings(), (o) => {
+      const sess = (o.sessions ?? []).find((x) => x.id === sessionId);
+      if (!sess) return;
+      sess.notesSentAt = new Date().toISOString();
+      sess.notesSentBy = user.id;
+      const line = what.replace('%s', sess.title || 'the meeting');
+      (o.history ??= []).push({ at: sess.notesSentAt, by: user.id, what: line });
+      opps.onHistory?.({ opp: o, actor: user, what: line });
+    });
   };
   const projectionOf = (opp) => {
     const id = sfOppIdOf(opp);
@@ -2672,6 +2692,20 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
           return done();
         }
       }
+      // ——— A meeting's notes: the PDF, the email that sends it, and "sent" (which ends the reminder) ———
+      if (sub === 'sessions' && parts[3] && ['pdf', 'mail', 'sent'].includes(parts[4])) {
+        const opp = viewOpp(user, id);
+        const sess = (opp.sessions ?? []).find((x) => x.id === parts[3]);
+        if (!sess) throw fail(404, 'No such meeting.');
+        const by = users.get(opp.ownerId)?.name ?? user.name;
+        if (parts[4] === 'pdf' && m === 'GET') return file(res, notesPdfName(opp, sess), 'application/pdf', notesPdf(opp, sess, { by }));
+        if (parts[4] === 'mail' && m === 'POST') return send(res, 200, { ...notesMail(opp, sess, { by: user.name }), sessionId: sess.id, pdf: notesPdfName(opp, sess), sentAt: sess.notesSentAt ?? null });
+        if (parts[4] === 'sent' && m === 'POST') {
+          if (!opps.canEdit(user, opp, s)) throw fail(403, 'You can view this opportunity but not change it.');
+          markNotesSent(user, id, sess.id, 'Marked the notes of "%s" as sent');
+          return done();
+        }
+      }
       if (KINDS.has(sub) && m === 'POST') {
         const b = await readBody(req);
         opps.upsertItem(user, id, sub, parts[3] ? { ...b, id: parts[3] } : b, s);
@@ -2914,6 +2948,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         let messageId;
         if (b.attachDeck && opp.stage !== 'completed') throw fail(409, 'The final presentation is attached once the POV is marked completed.');
         const attachments = b.attachDeck ? [{ filename: `${opp.customer} - POV results.pptx`, content: await deckOf(opp) }] : [];
+        const notesOf = notesAttachment(opp, b.attachNotes);
+        if (notesOf) attachments.push(notesOf.file);
         const own = sendsOwn(user);
         try {
           const sf = sfAddressOf(user.id);
@@ -2924,6 +2960,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         }
         mailer.record({ oppId: id, by: user.id, status: 'sent', template: text(b.template, 20), ...msg, messageId, from: own ? user.email : undefined, attachments: attachments.map((a) => a.filename) });
         opps.mutate({ ...user, role: 'admin' }, id, s, (o) => (o.history ??= []).push({ at: new Date().toISOString(), by: user.id, what: `Emailed "${msg.subject}" to ${msg.to.join(', ')}${own ? ` from ${user.email}` : ''}` }));
+        if (notesOf) markNotesSent(user, id, notesOf.session.id, 'Emailed the notes of "%s"');
         return done();
       }
       if (sub === 'email' && parts[3] === 'eml' && m === 'POST') {
@@ -2932,6 +2969,10 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         const msg = cleanMessage(b);
         if (b.attachDeck && opp.stage !== 'completed') throw fail(409, 'The final presentation is attached once the POV is marked completed.');
         const attachments = b.attachDeck ? [{ filename: `${opp.customer} - POV results.pptx`, content: await deckOf(opp) }] : [];
+        const notesOf = notesAttachment(opp, b.attachNotes);
+        if (notesOf) attachments.push(notesOf.file);
+        // The draft opened in the SE's own mail: the reminder ends, as the SE is sending it from there.
+        if (notesOf && opps.canEdit(user, opp, s)) markNotesSent(user, id, notesOf.session.id, 'Drafted the notes email of "%s" (.eml with the PDF)');
         mailer.record({ oppId: id, by: user.id, status: 'downloaded', template: text(b.template, 20), ...msg, attachments: attachments.map((a) => a.filename) });
         return file(res, `${opp.customer} - ${msg.subject}.eml`.slice(0, 120), 'message/rfc822', await toEml(msg, user.email, attachments));
       }
