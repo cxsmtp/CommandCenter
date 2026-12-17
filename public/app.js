@@ -6,6 +6,7 @@ import { openNewOpportunity } from './views/new-opportunity.js';
 import { renderInsights } from './views/insights.js';
 import { renderAudit } from './views/audit.js';
 import { openFind } from './views/find.js';
+import { refreshGuide } from './views/quick-guide.js';
 
 // ——— The detail drawer: a POV opened from a list, on the right half, the list still in view ———
 let drawerFor = '';
@@ -127,6 +128,7 @@ function shell() {
     <nav class="nav" id="nav" aria-label="Main">
       <div class="brand" title="${KENDRA_MEANING}">${markHtml()}<span><span class="brand-name">${esc(state.session.settings.orgName || 'Kendra')}</span><span class="brand-tag">${esc(state.session.settings.brand?.tagline ?? 'One line of sight')}</span></span></div>
       <div class="nav-main">${NAV[0][1].filter(([, , , need]) => !need || can(need)).map(([id, ico, label]) => `<a href="#/${id}" ${r.view === id || (id === 'dashboard' && r.view === 'opp') ? 'aria-current="page"' : ''}><span class="ico">${ico}</span>${label}${id === 'dashboard' && attention ? `<span class="badge-n" title="Need attention">${attention}</span>` : ''}</a>`).join('')}</div>
+      <div class="nav-guide" id="navGuide"></div>
       <div class="nav-low">
         ${state.session.linked?.ftr ? `<a href="/link/ftr?to=%2F" target="_blank" rel="noopener" title="The FTR Credits Command Center, signed in as you"><span class="ico">${ICON.ext}</span>FTR command center</a>` : ''}
         <a href="#/settings/help"><span class="ico">${ICON.help}</span>Get help</a>
@@ -192,6 +194,7 @@ export function render() {
 async function renderNow() {
   if (!state.session?.user) return;
   if (!$('#main')) shell();
+  refreshGuide();
   const r = route();
   for (const a of document.querySelectorAll('.nav a[href^="#/"]')) a.toggleAttribute('aria-current', a.getAttribute('href') === `#/${r.view}` || (r.view === 'opp' && a.getAttribute('href') === '#/dashboard'));
   for (const a of document.querySelectorAll('.tabbar a[href^="#/"]')) a.toggleAttribute('aria-current', a.getAttribute('href') === `#/${r.view}` || (r.view === 'opp' && a.getAttribute('href') === '#/dashboard') || (r.view === 'settings' && ['people', 'teams'].includes(r.id) && a.getAttribute('href') === '#/settings/people'));
@@ -544,7 +547,7 @@ addEventListener('hashchange', () => {
   lastView = r.view;
   render();
 });
-document.addEventListener('cc:rerender', () => render());
+document.addEventListener('cc:rerender', () => (refreshGuide({ minAge: 3000 }), render()));
 document.addEventListener('cc:signed-out', () => {
   state.session = { ...(state.session ?? {}), user: null };
   showLogin();

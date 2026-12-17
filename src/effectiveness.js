@@ -191,3 +191,18 @@ export function badgesHeld(state) {
   for (const b of state?.badges ?? []) n.set(b.key, (n.get(b.key) ?? 0) + 1);
   return BADGES.filter((b) => n.has(b.key)).reverse().map((b) => ({ ...b, times: n.get(b.key) }));
 }
+
+/**
+ * The SE's quick guide: the steps of a POV, each with how to do it in Kendra. Every check `compliance()` makes belongs
+ * to one step, so the guide counts exactly what the daily email lists; a check added later shows under "Anything else"
+ * until it is given a step.
+ */
+export const GUIDE = [
+  { key: 'setup', title: 'Set up each POV', how: 'SFDC task link, closing quarter, end date, the tenant’s API key and the success criteria. Change them with ✎ on the Portfolio.', keys: ['task', 'quarter', 'quarter-past', 'end', 'tenant', 'criteria', 'stakeholder'] },
+  { key: 'meet', title: 'After each meeting', how: 'Write its notes (Notes & tasks), send them with Email the notes — the PDF is attached — and plan the next meeting.', keys: ['notes', 'next-meeting'], prefixes: ['session-notes-', 'send-notes-'] },
+  { key: 'manager', title: 'What your manager asked', how: 'On the POV’s Overview: do it, then mark it done.', prefixes: ['manager-'] },
+  { key: 'dates', title: 'Keep the dates true', how: 'Start a planned POV on its day; complete a running one by its end date, or move the date with the reason.', keys: ['start-late', 'overdue'] },
+  { key: 'tasks', title: 'Your tasks', how: 'Close them, or give them a new date (Notes & tasks).', keys: ['tasks'] },
+  { key: 'close', title: 'At the end', how: 'Complete the POV, record its result and share the results (Results).', keys: ['result'] },
+];
+export const guideStepOf = (key) => GUIDE.find((s) => s.keys?.includes(key) || s.prefixes?.some((p) => key.startsWith(p)))?.key ?? 'other';

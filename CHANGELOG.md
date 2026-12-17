@@ -2,6 +2,17 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.160 · 2026-12-17
+
+**A quick guide for SEs in the side menu, counting what is left on their own POVs**
+
+- Quick guide under the menu: set up each POV, after each meeting, what your manager asked, keep the dates true, your
+  tasks, at the end; each with how to do it in Kendra and a tick or how many of your POVs need it, opening the POV
+  where it is done
+- Built from the same checks as the daily email, so it changes as soon as the POVs do; a check added later shows under
+  "Anything else" until it has a step. Ctrl K and the full user guide from there too
+- The side menu scrolls on short screens
+
 ## 1.0.159 · 2026-12-17
 
 **Meeting notes go to the customer as a PDF, with the email drafted; reminded until they are sent**

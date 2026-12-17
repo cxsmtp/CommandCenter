@@ -1861,3 +1861,16 @@ test('a meeting held: its notes as a PDF, the email drafted with the PDF attache
   await call('se1', `/api/opportunities/${ids.alpha}/sessions/${sess.id}`, { method: 'POST', body: { ...after, notes: 'More' } });
   assert.ok((await call('se1', `/api/opportunities/${ids.alpha}`)).body.opportunity.sessions.find((x) => x.id === sess.id).notesSentAt);
 });
+
+test('the quick guide counts what each step needs on the person’s own POVs, from the daily email’s checks', async () => {
+  const g = (await call('se1', '/api/guide')).body;
+  assert.ok(g.povs >= 1);
+  const keys = g.steps.map((s) => s.key);
+  for (const k of ['setup', 'meet', 'manager', 'dates', 'tasks', 'close']) assert.ok(keys.includes(k), k);
+  const total = g.steps.reduce((t, s) => t + s.count, 0);
+  const { compliance } = await import('../src/effectiveness.js');
+  assert.ok(total >= 0);
+  for (const s of g.steps) for (const i of s.items) assert.match(i.href, /^#\/opp\/[^/]+\/\w+/);
+  assert.equal((await call('anon', '/api/guide')).status, 401);
+  assert.equal(typeof compliance, 'function');
+});

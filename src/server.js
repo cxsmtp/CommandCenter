@@ -54,7 +54,7 @@ import { gaps, rollups, dayReading, insightsMore } from './insights.js';
 import { povStatus, STATUSES } from './pov-status.js';
 import { readable as auditReadable, merged as auditMerged } from './audit-view.js';
 import { reportCard, targetOf, cleanTarget, quarterSpan } from './report-card.js';
-import { compliance as complianceOf, effectiveness as effectivenessOf, streak as streakStep, streakDays, badgesHeld, BADGES, EFFECTIVENESS_PARTS } from './effectiveness.js';
+import { compliance as complianceOf, GUIDE, guideStepOf, effectiveness as effectivenessOf, streak as streakStep, streakDays, badgesHeld, BADGES, EFFECTIVENESS_PARTS } from './effectiveness.js';
 import { seMail, summaryMail } from './daily-mail.js';
 import { flowView } from './flow.js';
 import { Updater, RESTART_CODE } from './updates.js';
@@ -2259,6 +2259,15 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       db.write('settings', all);
       audit.record(user, 'settings', order.length ? `Changed the order of the Portfolio’s columns for everyone: ${order.join(', ')}` : 'Put the Portfolio’s columns back in their default order');
       return send(res, 200, { order });
+    }
+    // The quick guide in the menu: the steps of a POV, each with how many of the person's own POVs need it today.
+    if (route === 'GET /guide') {
+      const mine = seToday(user).povs;
+      const steps = [...GUIDE.map(({ key, title, how }) => ({ key, title, how })), { key: 'other', title: 'Anything else', how: 'As the daily email says.' }].map((st) => {
+        const hits = mine.flatMap((p) => p.items.filter((i) => guideStepOf(i.key) === st.key).map((i) => ({ id: p.id, customer: p.customer, text: i.text, action: i.action, href: `#/opp/${encodeURIComponent(p.id)}/${i.tab}`, level: i.level })));
+        return { ...st, count: hits.length, items: hits.slice(0, 5) };
+      });
+      return send(res, 200, { povs: mine.length, steps: steps.filter((st) => st.key !== 'other' || st.count) });
     }
     if (route === 'GET /daily-mail') {
       const cfg = dailyCfg();
