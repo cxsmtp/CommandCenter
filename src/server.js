@@ -2842,13 +2842,17 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
           return done();
         }
       }
+      if (sub === 'blocker' && m === 'PUT') {
+        opps.setBlocker(user, id, await readBody(req), s);
+        return done();
+      }
       if (KINDS.has(sub) && m === 'POST') {
         const b = await readBody(req);
         opps.upsertItem(user, id, sub, parts[3] ? { ...b, id: parts[3] } : b, s);
         return done();
       }
       if (KINDS.has(sub) && parts[3] && m === 'DELETE') {
-        opps.removeItem(user, id, sub, parts[3], s);
+        opps.removeItem(user, id, sub, parts[3], s, { reason: url.searchParams.get('reason') ?? '' });
         return done();
       }
       // ——— AI actions and credits ———

@@ -212,6 +212,7 @@ export class Opportunities {
     // From the wizard: each capability with its own priority, and criteria in the team's own words.
     for (const it of Array.isArray(body.criteria) ? body.criteria.slice(0, 200) : []) if (it?.capabilityId && this.#catalog.get(it.capabilityId)) this.#addCriterion(opp, { capabilityId: text(it.capabilityId, 60), priority: it.priority === 'nice' ? 'nice' : 'must' }, actor);
     for (const c of Array.isArray(body.custom) ? body.custom.slice(0, 50) : []) if (text(c?.title)) this.#addCriterion(opp, { title: c.title, category: 'custom', priority: c.priority === 'must' ? 'must' : 'nice' }, actor);
+    if (opp.stage === 'pov') lockAtStart(opp);
     if (body.__draft) return opp;
     const all = this.#all();
     all.push(opp);
@@ -308,7 +309,7 @@ export class Opportunities {
 
   update(actor, id, body, settings) {
     return this.mutate(actor, id, settings, (opp) => {
-      const before = { stage: opp.stage, ownerId: opp.ownerId };
+      const before = { stage: opp.stage, ownerId: opp.ownerId, endDate: opp.endDate ?? '' };
       if (body.ownerId && body.ownerId !== opp.ownerId) {
         if (!(this.#users.can(actor, 'opps.reassign', settings) && this.#users.isBelow(actor, body.ownerId, { self: true }))) throw fail(403, 'You can only give an opportunity to someone in your team.');
         opp.ownerId = body.ownerId;
@@ -325,6 +326,12 @@ export class Opportunities {
           opp.outcome = null;
           log(opp, actor, `Revived the POV${opp.startDate || opp.endDate ? ` (${opp.startDate || '…'} to ${opp.endDate || '…'})` : ''}`, this.onHistory);
         }
+      }
+      if (opp.stage === 'pov' && before.stage !== 'pov') {
+        // The POV starts: what it is judged on is locked from here — its must-haves and its end date as agreed.
+        lockAtStart(opp);
+      } else if (opp.stage === 'pov' && (opp.endDate ?? '') !== before.endDate) {
+        moveEnd(opp, actor, before.endDate, body.endReason, this.onHistory);
       }
       if (changed.includes('povResult')) log(opp, actor, opp.povResult ? `Marked the POV ${opp.povResult}` : 'Cleared the POV result', this.onHistory);
       const rest = changed.filter((k) => k !== 'povResult');
@@ -479,6 +486,7 @@ export class Opportunities {
       if (kind === 'criteria' && !existing) return this.#addCriterion(opp, item, actor);
       const next = clean({ ...(existing ?? {}), ...item }, actor, existing);
       const what = describe(kind, next, existing);
+      if (kind === 'criteria' && existing && existing.priority === 'must' && next.priority !== 'must') dropMust(opp, actor, existing, 'made nice to have', item.reason, this.onHistory);
       if (kind === 'criteria' && existing) trackChange(existing, next, actor);
       if (existing) Object.assign(existing, next);
       else list.push({ id: randomUUID(), ...next });
@@ -487,12 +495,38 @@ export class Opportunities {
     });
   }
 
-  removeItem(actor, id, kind, itemId, settings) {
+  removeItem(actor, id, kind, itemId, settings, { reason = '' } = {}) {
     if (!CLEANERS[kind]) throw fail(404, 'Unknown item.');
     return this.mutate(actor, id, settings, (opp) => {
       const item = (opp[kind] ?? []).find((x) => x.id === itemId);
+      if (kind === 'criteria' && item?.priority === 'must') dropMust(opp, actor, item, 'removed', reason, this.onHistory);
       opp[kind] = (opp[kind] ?? []).filter((x) => x.id !== itemId);
       if (item) log(opp, actor, `Removed ${KIND_LABEL[kind]} "${item.title || item.name || item.text?.slice(0, 40) || ''}"`, this.onHistory);
+    });
+  }
+
+  /**
+   * What the POV is waiting on, as the SE records it: { owner: 'customer' | 'checkmarx', text, since, by }. While it is
+   * set the POV is Blocked, saying who it waits on; a POV waiting on the customer is left out of the SE's "On schedule".
+   * An empty text clears it (kept in the history, with how long it lasted).
+   */
+  setBlocker(actor, id, body, settings) {
+    return this.mutate(actor, id, settings, (opp) => {
+      const what = text(body?.text, 300);
+      const was = opp.blocker ?? null;
+      if (!what) {
+        if (!was) return null;
+        opp.blocker = null;
+        opp.blockers = [...(opp.blockers ?? []), { ...was, cleared: new Date().toISOString().slice(0, 10), clearedBy: actor.id }].slice(-50);
+        log(opp, actor, `No longer waiting on ${BLOCK_OWNER[was.owner]}: “${was.text}” (since ${was.since})`, this.onHistory);
+        return null;
+      }
+      const owner = BLOCK_OWNER[body?.owner] ? body.owner : null;
+      if (!owner) throw fail(400, 'Say who it waits on: the customer or Checkmarx.');
+      const since = dateOnly(body?.since) || was?.since || new Date().toISOString().slice(0, 10);
+      opp.blocker = { owner, text: what, since, by: actor.id };
+      log(opp, actor, `Waiting on ${BLOCK_OWNER[owner]} since ${since}: “${what}”`, this.onHistory);
+      return opp.blocker;
     });
   }
 
@@ -614,6 +648,48 @@ function describe(kind, next, existing) {
   if (kind === 'notes') return existing ? 'Edited a note' : 'Added a note';
   const name = next.title || next.name || '';
   return `${existing ? 'Updated' : 'Added'} ${KIND_LABEL[kind]}${name ? ` "${name}"` : ''}`;
+}
+
+export const BLOCK_OWNER = { customer: 'the customer', checkmarx: 'Checkmarx' };
+
+/** The POV starts: its must-haves and its end date as they are now are what it is measured against. */
+function lockAtStart(opp) {
+  opp.mustAtStart = (opp.criteria ?? []).filter((c) => c.priority === 'must').map((c) => c.id);
+  opp.originalEndDate = opp.endDate || '';
+  opp.endMoves = [];
+  opp.lockedAt = new Date().toISOString();
+}
+
+/**
+ * A running POV's end date changed. Setting the first one is not a move. On a POV that ran before this was kept, the
+ * date it had when first moved is taken as the original (and said so: `originalEndSeen`).
+ */
+function moveEnd(opp, actor, from, reason, onHistory) {
+  const to = opp.endDate ?? '';
+  if (!from) {
+    if (!opp.originalEndDate) opp.originalEndDate = to;
+    return;
+  }
+  if (!opp.originalEndDate) {
+    opp.originalEndDate = from;
+    opp.originalEndSeen = true;
+  }
+  const why = text(reason, 300);
+  opp.endMoves = [...(opp.endMoves ?? []), { at: new Date().toISOString(), by: actor.id, from, to, reason: why }].slice(-50);
+  log(opp, actor, `Moved the end date ${from} → ${to || 'none'} (move ${opp.endMoves.length})${why ? `: ${why}` : ''}`, onHistory);
+}
+
+/**
+ * A must-have of a running POV is dropped (made nice to have, or removed): only with the reason, kept on the POV and in
+ * its history. A POV that ran before the must-haves were locked takes the ones it has now as its baseline.
+ */
+function dropMust(opp, actor, crit, how, reason, onHistory = null) {
+  if (opp.stage !== 'pov') return;
+  opp.mustAtStart ??= (opp.criteria ?? []).filter((c) => c.priority === 'must').map((c) => c.id);
+  const why = text(reason, 300);
+  if (why.length < 3) throw fail(409, `“${crit.title}” is a must-have of a running POV: say why it is ${how} (the customer agreed, it cannot be tested…).`);
+  opp.mustChanges = [...(opp.mustChanges ?? []), { at: new Date().toISOString(), by: actor.id, criterionId: crit.id, title: crit.title, change: how, reason: why }].slice(-100);
+  log(opp, actor, `Must-have “${crit.title}” ${how}: ${why}`, onHistory);
 }
 
 export const CLEANERS = {

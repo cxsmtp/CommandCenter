@@ -1891,6 +1891,53 @@ test('To do: each of the SE’s POVs with something to put right, every item wit
   assert.equal((await call('anon', '/api/todo')).status, 401);
 });
 
+test('score review: must-haves locked at the start, the blocker and who owns it, the end date measured as agreed', async () => {
+  const { povStatus } = await import('../src/pov-status.js');
+  const { effectiveness } = await import('../src/effectiveness.js');
+  let o = (await call('se1', '/api/opportunities', { method: 'POST', body: { sfTaskUrl: TASK, customer: 'Lock Ltd', stage: 'pov', startDate: '2026-11-01', endDate: '2026-11-30', custom: [{ title: 'Scan the payments app', priority: 'must' }, { title: 'Jira tickets', priority: 'nice' }] } })).body.opportunity;
+  assert.deepEqual(o.mustAtStart.length, 1, 'the must-haves are locked at the start');
+  assert.equal(o.originalEndDate, '2026-11-30');
+  const must = o.criteria.find((c) => c.priority === 'must');
+  // Dropping a must-have needs the reason.
+  assert.equal((await call('se1', `/api/opportunities/${o.id}/criteria/${must.id}`, { method: 'POST', body: { ...must, priority: 'nice' } })).status, 409);
+  assert.equal((await call('se1', `/api/opportunities/${o.id}/criteria/${must.id}`, { method: 'DELETE' })).status, 409);
+  assert.equal((await call('se1', `/api/opportunities/${o.id}/criteria/${must.id}`, { method: 'POST', body: { ...must, priority: 'nice', reason: 'The customer agreed: out of scope' } })).status, 200);
+  o = (await call('se1', `/api/opportunities/${o.id}`)).body.opportunity;
+  assert.equal(o.mustChanges.length, 1);
+  assert.match(o.mustChanges[0].reason, /out of scope/);
+  assert.ok(!('reason' in o.criteria.find((c) => c.id === must.id)), 'the reason is not kept on the criterion');
+  assert.ok(povStatus(o, {}).facts.some((f) => /1 must-have dropped since the start/.test(f)));
+  // A nice-to-have goes without a reason.
+  const nice = o.criteria.find((c) => c.title === 'Jira tickets');
+  assert.equal((await call('se1', `/api/opportunities/${o.id}/criteria/${nice.id}`, { method: 'DELETE' })).status, 200);
+  // The end date moves: counted, the agreed one kept.
+  await call('se1', `/api/opportunities/${o.id}`, { method: 'PATCH', body: { endDate: '2026-12-10', endReason: 'Customer holidays' } });
+  await call('se1', `/api/opportunities/${o.id}`, { method: 'PATCH', body: { endDate: '2026-12-20' } });
+  o = (await call('se1', `/api/opportunities/${o.id}`)).body.opportunity;
+  assert.equal(o.originalEndDate, '2026-11-30');
+  assert.equal(o.endMoves.length, 2);
+  assert.equal(o.endMoves[0].reason, 'Customer holidays');
+  assert.ok(povStatus(o, {}, { now: Date.parse('2026-12-15T12:00:00Z') }).facts.some((f) => /end date moved 2 times/.test(f)));
+  // The blocker and its owner.
+  assert.equal((await call('se1', `/api/opportunities/${o.id}/blocker`, { method: 'PUT', body: { owner: 'nobody', text: 'x' } })).status, 400);
+  await call('se1', `/api/opportunities/${o.id}/blocker`, { method: 'PUT', body: { owner: 'customer', text: 'Waiting for repository access', since: '2026-12-01' } });
+  o = (await call('se1', `/api/opportunities/${o.id}`)).body.opportunity;
+  const st = povStatus({ ...o, tenant: { id: 't' } }, {}, { now: Date.parse('2026-12-15T12:00:00Z') });
+  assert.equal(st.key, 'blocked');
+  assert.match(st.reasons[0], /Waiting on the customer since 1 Dec: Waiting for repository access/);
+  const eff = effectiveness([{ opp: o, row: { status: st } }], { now: Date.parse('2026-12-15T12:00:00Z') });
+  assert.ok(!eff.parts.find((p) => p.key === 'schedule').lines.some((l) => l.id === o.id), 'waiting on the customer is left out of On schedule');
+  await call('se1', `/api/opportunities/${o.id}/blocker`, { method: 'PUT', body: { text: '' } });
+  o = (await call('se1', `/api/opportunities/${o.id}`)).body.opportunity;
+  assert.equal(o.blocker, null);
+  assert.equal(o.blockers.length, 1);
+  // Closed after the agreed end date: late, even though the date was moved.
+  const closed = { ...o, stage: 'completed', history: [...o.history, { at: '2026-12-18T10:00:00Z', what: 'Stage: POV running → POV completed' }] };
+  const line = effectiveness([{ opp: closed, row: {} }], { now: Date.parse('2026-12-19T12:00:00Z') }).parts.find((p) => p.key === 'closure').lines[0];
+  assert.equal(line.ok, false);
+  assert.match(line.text, /after the agreed end date \(2026-11-30\).*moved 2 times/);
+});
+
 test('Salesforce API: Admins only; set up, checked, the last good sign-in kept; it reads the linked opportunities onto the POVs', async () => {
   assert.equal((await call('se1', '/api/salesforce/api')).status, 403);
   assert.equal((await call('se1', '/api/salesforce/api/sync', { method: 'POST', body: {} })).status, 403);

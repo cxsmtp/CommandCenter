@@ -6,7 +6,8 @@
  *   pipeline   open POVs whose closing quarter (as in Salesforce) is this quarter, and their ACV
  *   coverage   that pipeline's ACV over the ACV still to win for the target
  *   winRate    Won over Won + Lost, for POVs decided in the last 12 months
- *   onTime     POVs closed this quarter (completed, won or lost) by their end date, with 2 days' grace
+ *   onTime     POVs closed this quarter (completed, won or lost) by the end date agreed when they started, with
+ *              2 days' grace; how often each end date was moved is shown with it
  *   upToDate   open POVs with nothing to put right today (the same check as the end-of-day email)
  *   meetings   customer meetings held this quarter
  *
@@ -14,7 +15,7 @@
  * the sum of its SEs'.
  */
 import { STAGES } from './opportunities.js';
-import { compliance } from './effectiveness.js';
+import { compliance, agreedEnd } from './effectiveness.js';
 
 const DAY = 86_400_000;
 const OPEN = ['first_call', 'discovery', 'technical', 'on_hold', 'pov', 'completed'];
@@ -72,8 +73,10 @@ export function figures(list, target, { now = Date.now() } = {}) {
     .map(({ opp }) => ({ opp, at: reached(opp, ['completed', 'won', 'lost']) }))
     .filter((x) => inQ(x.at))
     .map(({ opp, at }) => {
-      const late = Math.round((Date.parse(at.slice(0, 10)) - Date.parse(opp.endDate)) / DAY);
-      return brief(opp, { at: at.slice(0, 10), endDate: opp.endDate, late: late > GRACE ? late : 0 });
+      // Against the end date agreed when the POV started: moving it does not make a late POV on time.
+      const end = agreedEnd(opp);
+      const late = Math.round((Date.parse(at.slice(0, 10)) - Date.parse(end)) / DAY);
+      return brief(opp, { at: at.slice(0, 10), endDate: end, movedTo: end !== opp.endDate ? opp.endDate : '', moves: (opp.endMoves ?? []).length, late: late > GRACE ? late : 0 });
     });
   const pipeline = counted.filter(({ opp }) => !['won', 'lost', 'cancelled'].includes(opp.stage) && opp.closeQuarter === span.quarter).map(({ opp, row }) => brief(opp, { stage: opp.stage, endDate: opp.endDate ?? '' }));
   const open = counted.filter(({ opp }) => OPEN.includes(opp.stage)).map(({ opp, row }) => brief(opp, { items: compliance(opp, row ?? {}, { now }).map((i) => i.text) }));

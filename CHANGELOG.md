@@ -2,6 +2,20 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.165 · 2026-12-17
+
+**A POV is measured against what was agreed when it started**
+
+- Must-haves are locked when the POV starts. Making one nice to have, or removing it, then needs the reason (the
+  customer agreed, it cannot be tested…), kept on the POV, in its history and shown with its status. POVs already
+  running take the must-haves they have now as their baseline
+- The end date as agreed at the start is kept, and each move of it is counted (with its reason when given). Closed on
+  time (report card) and Closed by the end date (SE effectiveness) are measured against the agreed end date and show
+  how often it moved. A POV already running takes the date it had when first moved
+- On a running POV's Overview, the SE records what it is waiting on and on whom — the customer or Checkmarx. The POV
+  shows as Blocked with it; one waiting on the customer is left out of the SE's On schedule. "It is unblocked" clears
+  it, kept in the history
+
 ## 1.0.164 · 2026-12-17
 
 **To do: where an SE lands when they sign in**

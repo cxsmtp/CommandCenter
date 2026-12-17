@@ -91,6 +91,9 @@ export function compliance(opp, row = {}, { now = Date.now() } = {}) {
   return out.sort((a, b) => order[a.level] - order[b.level]);
 }
 
+/** The end date agreed when the POV started (or as first seen on one that ran before it was kept), else the current one. */
+export const agreedEnd = (opp) => opp.originalEndDate || opp.endDate || '';
+
 /** When a POV reached a closed stage (completed, won, lost), from its history. */
 function closedAt(opp) {
   const names = [STAGES.completed, STAGES.won, STAGES.lost].filter(Boolean);
@@ -104,15 +107,15 @@ function closedAt(opp) {
  * cannot be read, a licence that ended, the customer's verdict).
  */
 const PARTS = [
-  { key: 'schedule', label: 'On schedule', how: 'Running POVs not behind: not past their end date, and no criterion past its planned date unmet. POVs blocked by the tenant or its licence are left out.' },
+  { key: 'schedule', label: 'On schedule', how: 'Running POVs not behind: not past their end date, and no criterion past its planned date unmet. POVs blocked by the tenant, its licence, or waiting on the customer (as the SE recorded it) are left out.' },
   { key: 'held', label: 'Met in the last 14 days', how: 'Running POVs with a customer meeting held (marked held, or with its notes) in the last 14 days.' },
   { key: 'next', label: 'Next meeting planned', how: 'Running POVs with a customer meeting planned from today on.' },
   { key: 'notes', label: 'Note in the last 7 days', how: 'Running POVs with a note, or a meeting’s notes, written in the last 7 days.' },
-  { key: 'closure', label: 'Closed by the end date', how: 'POVs completed, won or lost in the last 6 months, closed no more than 2 days after the end date in force then. Moves of an end date are in the audit log.' },
+  { key: 'closure', label: 'Closed by the end date', how: 'POVs completed, won or lost in the last 6 months, closed no more than 2 days after the end date agreed when the POV started (each move of it is counted and shown).' },
   { key: 'records', label: 'Records up to date today', how: 'Open POVs with nothing for the SE to update today: task link, closing quarter, dates, criteria, notes, next meeting, the manager’s notes, the result.' },
 ];
 export const EFFECTIVENESS_PARTS = PARTS.map(({ key, label, how }) => ({ key, label, how }));
-const NOT_THE_SE = new Set(['tenant-read', 'licence']);
+const NOT_THE_SE = new Set(['tenant-read', 'licence', 'customer']);
 const TENANT_ITEMS = new Set(['tenant']);
 
 /**
@@ -141,8 +144,11 @@ export function effectiveness(list, { now = Date.now() } = {}) {
     if (['completed', 'won', 'lost'].includes(opp.stage) && opp.endDate) {
       const at = closedAt(opp);
       if (at && now - Date.parse(at) <= 182 * DAY) {
-        const late = daysBetween(opp.endDate, at);
-        line('closure', opp, late <= 2, late > 2 ? `Closed ${late} days after its end date (${opp.endDate})` : 'Closed by its end date');
+        const end = agreedEnd(opp);
+        const late = daysBetween(end, at);
+        const moves = (opp.endMoves ?? []).length;
+        const moved = moves ? ` · end date moved ${moves === 1 ? 'once' : `${moves} times`}, to ${opp.endDate}` : '';
+        line('closure', opp, late <= 2, `${late > 2 ? `Closed ${late} days after the agreed end date (${end})` : 'Closed by the agreed end date'}${moved}`);
       }
     }
     if (OPEN.includes(opp.stage)) {

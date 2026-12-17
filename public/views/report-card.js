@@ -18,7 +18,7 @@ const HOW = {
   acv: 'The ACV of those POVs, as given on each POV. A won POV with no ACV adds nothing.',
   pipeline: 'Open POVs whose closing quarter (as in Salesforce) is this quarter, and their ACV. Coverage is that ACV over the ACV still to win for the target.',
   winRate: 'Won over Won + Lost, for POVs decided in the last 12 months. Cancelled POVs are not counted.',
-  onTime: 'POVs completed, won or lost this quarter, and how many of them were closed by their end date (2 days’ grace).',
+  onTime: 'POVs completed, won or lost this quarter, and how many of them were closed by the end date agreed when they started (2 days’ grace). Moving the end date does not make a late POV on time; each move is shown.',
   upToDate: 'Open POVs with nothing to put right today: the same check as the end-of-day email (task link, closing quarter, dates, tenant, notes, next meeting, your manager’s notes…).',
   meetings: 'Customer meetings held this quarter: marked held, or with their notes written.',
 };
@@ -35,7 +35,7 @@ function tiles(f, { self }) {
     tile('acv', 'ACV won', t.acv !== null ? `${acvText(f.won.acv)} <small>of ${acvText(t.acv)}</small>` : acvText(f.won.acv), t.acv !== null ? (f.won.acv >= t.acv ? 'Target reached' : `${acvText(t.acv - f.won.acv)} to go`) : 'Of the POVs won this quarter', bar(f.won.acv, t.acv, f.pace.acv), tone(acvP)),
     tile('pipeline', 'Closing this quarter', `${f.pipeline.count} <small>· ${acvText(f.pipeline.acv)}</small>`, f.pipeline.coverage !== null ? `covers ${f.pipeline.coverage}% of the ${acvText(f.pipeline.left)} left` : f.pipeline.left === 0 ? 'Target already reached' : 'open POVs, as in Salesforce', '', f.pipeline.coverage === null ? '' : f.pipeline.coverage >= 100 ? 'ok' : 'warn'),
     tile('winRate', 'Win rate', f.winRate.pct !== null ? `${f.winRate.pct}%` : '—', f.winRate.decided ? `${f.winRate.won} won of ${f.winRate.decided} decided · 12 months` : 'None decided in 12 months'),
-    tile('onTime', 'Closed on time', f.onTime.total ? `${f.onTime.ok} <small>of ${f.onTime.total}</small>` : '—', f.onTime.total ? 'by their end date, this quarter' : 'None closed this quarter', '', f.onTime.total ? (f.onTime.ok === f.onTime.total ? 'ok' : 'warn') : ''),
+    tile('onTime', 'Closed on time', f.onTime.total ? `${f.onTime.ok} <small>of ${f.onTime.total}</small>` : '—', f.onTime.total ? 'by the agreed end date, this quarter' : 'None closed this quarter', '', f.onTime.total ? (f.onTime.ok === f.onTime.total ? 'ok' : 'warn') : ''),
     tile('upToDate', 'Up to date today', f.upToDate.total ? `${f.upToDate.ok} <small>of ${f.upToDate.total}</small>` : '—', self && f.streak ? `${f.streak}-day streak` : f.upToDate.total ? 'open POVs with nothing to fix' : 'No open POVs', '', f.upToDate.total ? (f.upToDate.ok === f.upToDate.total ? 'ok' : 'bad') : ''),
     tile('meetings', 'Meetings held', `${f.meetings.count}`, 'with customers, this quarter'),
   ].join('');
@@ -71,7 +71,7 @@ export function wireReportCard(main, card, { rows, onSe }) {
     acv: ['ACV won', () => list(f.won.list, [['Won on', (x) => esc(x.at)], ['ACV', (x) => esc(acvText(x.acv) || 'not given')]])],
     pipeline: ['Closing this quarter', () => list(f.pipeline.list, [['Stage', (x) => stageBadge(x.stage)], ['End date', (x) => esc(x.endDate || '—')], ['ACV', (x) => esc(acvText(x.acv) || 'not given')]])],
     winRate: ['Win rate', () => list(f.winRate.list, [['Result', (x) => (x.stage === 'won' ? '<span class="ok-t">Won</span>' : '<span class="bad-t">Lost</span>')], ['On', (x) => esc(x.at)]])],
-    onTime: ['Closed on time', () => list(f.onTime.list, [['End date', (x) => esc(x.endDate)], ['Closed on', (x) => esc(x.at)], ['', (x) => (x.late ? `<span class="bad-t">${x.late} days late</span>` : '<span class="ok-t">On time</span>')]])],
+    onTime: ['Closed on time', () => list(f.onTime.list, [['Agreed end', (x) => `${esc(x.endDate)}${x.moves ? `<div class="small muted">moved ${x.moves}×${x.movedTo ? ` to ${esc(x.movedTo)}` : ''}</div>` : ''}`], ['Closed on', (x) => esc(x.at)], ['', (x) => (x.late ? `<span class="bad-t">${x.late} days late</span>` : '<span class="ok-t">On time</span>')]])],
     upToDate: ['Up to date today', () => list(f.upToDate.list, [['To put right', (x) => (x.items.length ? `<span class="bad-t">${esc(x.items.slice(0, 3).join(' · '))}${x.items.length > 3 ? ` (+${x.items.length - 3})` : ''}</span>` : '<span class="ok-t">Nothing</span>')]])],
     meetings: ['Meetings held', () => list(f.meetings.list, [['Meeting', (x) => esc(x.title)], ['On', (x) => esc(x.date)]])],
   };

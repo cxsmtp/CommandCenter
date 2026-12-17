@@ -10,7 +10,7 @@
  *   proven           every must-have met (with no must-haves: every criterion met); when the POV is completed or
  *                    past its end date and no result is recorded, it says so
  *   awaiting         POV completed, no result recorded yet (and for how many days)
- *   blocked          running with: no tenant connected, the tenant unreadable for more than a day, its licence
+ *   blocked          running with: what the SE recorded it waits on (the customer or Checkmarx), no tenant connected, the tenant unreadable for more than a day, its licence
  *                    ended, no success criteria, or no end date
  *   behind           running past its end date, or a criterion's planned date passed without it being met
  *   in-progress      running, none of the above: the facts, and no verdict
@@ -96,6 +96,11 @@ export function povStatus(opp, row = {}, { now = Date.now() } = {}) {
       const d = daysBetween(opp.startDate, today) + 1;
       if (opp.stage === 'pov') facts.push(d < 1 ? `starts ${short(opp.startDate)}` : d > len ? `${d - len} days past its end (${short(opp.endDate)})` : `day ${d} of ${len}`);
     }
+    // Measured against what was agreed at the start: the end date as it was, and the must-haves locked then.
+    const moves = (opp.endMoves ?? []).length;
+    if (opp.stage === 'pov' && moves) facts.push(`end date moved ${moves === 1 ? 'once' : `${moves} times`} (first ${short(opp.originalEndDate)})`);
+    const dropped = (opp.mustChanges ?? []).length;
+    if (dropped) facts.push(`${dropped} must-have${dropped === 1 ? '' : 's'} dropped since the start, each with its reason`);
     if (opp.stage === 'pov' && s) facts.push(s.lastActivityAt ? `last scan ${short(dayOf(s.lastActivityAt))}` : 'no scan yet');
     if (opp.stage === 'pov') {
       const sessions = opp.sessions ?? [];
@@ -129,6 +134,8 @@ export function povStatus(opp, row = {}, { now = Date.now() } = {}) {
   }
   // Running.
   const blockers = [];
+  // What the SE recorded the POV is waiting on, and on whom.
+  if (opp.blocker?.text) blockers.push({ key: opp.blocker.owner === 'customer' ? 'customer' : 'checkmarx', text: `Waiting on ${opp.blocker.owner === 'customer' ? 'the customer' : 'Checkmarx'} since ${short(opp.blocker.since)}: ${opp.blocker.text}` });
   if (!opp.tenant) blockers.push({ key: 'tenant', text: 'No Checkmarx One tenant connected' });
   else if (row.live?.health === 'failed') {
     const since = row.live?.error?.since;

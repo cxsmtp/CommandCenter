@@ -110,6 +110,14 @@ async function item(kind, body, ok = 'Saved') {
   return r;
 }
 async function removeItem(kind, itemId, what) {
+  // A must-have of a running POV was agreed at its start: removing it needs the reason, kept on the POV.
+  const must = kind === 'criteria' && current.opportunity?.stage === 'pov' && current.opportunity.criteria?.find((c) => c.id === itemId)?.priority === 'must';
+  if (must) {
+    const why = await ask(`Remove ${what}? It is a must-have agreed when the POV started.`, { title: 'Why is it removed?', ok: 'Remove', danger: true, input: '', placeholder: 'e.g. The customer agreed it is out of scope (call of 12 Dec)' });
+    if (why === null) return;
+    if (await attempt(() => api(`/opportunities/${oid()}/${kind}/${itemId}?reason=${encodeURIComponent(why)}`, { method: 'DELETE' }), 'Removed')) rerender();
+    return;
+  }
   if (!(await ask(`Remove ${what}?`, { ok: 'Remove', danger: true }))) return;
   if (await attempt(() => api(`/opportunities/${oid()}/${kind}/${itemId}`, { method: 'DELETE' }), 'Removed')) rerender();
 }
@@ -125,6 +133,16 @@ const FIX = {
 };
 const FIX_LABEL = { connect: 'Connect', 'add-caps': 'Add', 'go-criteria': 'Open', edit: 'Edit', 'go-tenant': 'Open', 'add-person': 'Add', 'go-notes': 'Open', result: 'Record', 'open-sf': 'Salesforce ↗', won: 'Mark won' };
 /** Notes from the SE's manager: what they asked the SE to do on this POV, the SE's reply, and done or not. */
+/** What a running POV waits on, and on whom (the customer or Checkmarx): it is Blocked while this is set. */
+function blockerPanel(d) {
+  const o = d.opportunity;
+  if (o.stage !== 'pov' || (!o.blocker && !current.canEdit)) return '';
+  const b = o.blocker;
+  if (b?.text)
+    return `<section class="panel bk-panel"><div class="body row center"><span class="dot bad"></span><div style="flex:1;min-width:200px"><b>Waiting on ${b.owner === 'customer' ? 'the customer' : 'Checkmarx'}</b> <span class="small muted">since ${esc(day(b.since))}${b.by ? ` · recorded by ${esc(person(b.by))}` : ''}</span><div>${esc(b.text)}</div></div>${current.canEdit ? '<button class="btn primary" data-act="unblock">It is unblocked</button>' : ''}</div></section>`;
+  return `<details class="panel bk-panel"><summary class="body small">Waiting on the customer or on Checkmarx? Record it — the POV shows as Blocked, and who it waits on</summary><form id="bkForm" class="body row center" style="gap:8px;flex-wrap:wrap"><select name="owner" aria-label="Waiting on"><option value="customer">The customer</option><option value="checkmarx">Checkmarx</option></select><input name="text" required placeholder="e.g. Waiting for the repository access from their IT" style="flex:1;min-width:220px" aria-label="What it waits on"><input type="date" name="since" value="${new Date().toISOString().slice(0, 10)}" aria-label="Since"><button class="btn">Record</button></form></details>`;
+}
+
 function managerNotesPanel(d) {
   const o = d.opportunity;
   const notes = [...(o.managerNotes ?? [])].sort((a, b) => Number(a.done) - Number(b.done) || b.at.localeCompare(a.at));
@@ -349,6 +367,7 @@ function overview(d) {
   return `${success ? `<section class="panel success-banner"><div class="body row center"><div style="flex:1;min-width:220px"><b>The POV was successful</b><div class="small muted">${p.met} of ${p.total} criteria completed successfully. Share the final presentation with the stakeholders.</div></div><button class="btn" data-act="deck">Presentation</button>${current.canEdit ? '<button class="btn primary" data-act="share-deck">Email it</button>' : ''}</div></section>` : ''}
   ${o.stage === 'completed' && !o.povResult && current.canEdit ? '<section class="panel"><div class="body row center"><span style="flex:1">The POV is complete. Was it successful?</span><button class="btn primary" data-result="successful">Successful</button><button class="btn" data-result="unsuccessful">Not successful</button></div></section>' : ''}
   <div class="layout"><div class="stack">
+    ${blockerPanel(d)}
     ${managerNotesPanel(d)}
     <section class="panel"><div class="head"><h3>To do</h3><span class="small muted">${shown.length ? `${shown.length} thing${shown.length > 1 ? 's' : ''}` : ''}</span></div>
       <div class="todo">${shown.map(line).join('') || '<div class="all-good">✓ Nothing needs you on this one.</div>'}</div>
@@ -1340,6 +1359,14 @@ const WIRES = {
     wireAiTab(main, oid(), { canEdit: current.canEdit, rerender });
   },
   overview(main, d) {
+    $('#bkForm', main)?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = Object.fromEntries(new FormData(e.target));
+      if (await attempt(() => api(`/opportunities/${oid()}/blocker`, { method: 'PUT', body: f }), 'Recorded: the POV shows as Blocked')) rerender();
+    });
+    on(main, '[data-act="unblock"]', async () => {
+      if (await attempt(() => api(`/opportunities/${oid()}/blocker`, { method: 'PUT', body: { text: '' } }), 'Unblocked')) rerender();
+    });
     // From To do ("… (Edit details)"): the details form opens by itself.
     if (new URLSearchParams(location.hash.split('?')[1] ?? '').get('edit') && current.canEdit && !$('#dialog')?.open) {
       window.history.replaceState(null, '', location.hash.replace(/([?&])edit=[^&]*&?/, '$1').replace(/[?&]$/, ''));
@@ -1927,6 +1954,7 @@ function editCriterion(c) {
      <label class="field">Test item <span class="muted small">what is done in the POV</span><textarea name="test" rows="2">${esc(c?.test ?? '')}</textarea></label>
      <label class="field">Benefit <span class="muted small">what the customer gains</span><textarea name="benefit" rows="2">${esc(c?.benefit ?? '')}</textarea></label>
      <div class="row"><label class="field">Milestone<select name="milestone"><option value="">—</option>${['M1', 'M2', 'M3', 'M1 / M2'].map((m) => `<option ${c?.milestone === m ? 'selected' : ''}>${m}</option>`).join('')}</select></label><label class="field">Customer tracker references <span class="muted small">e.g. 2, 8, 12</span><input name="refs" value="${esc(c?.refs ?? '')}"></label></div>
+     ${c?.priority === 'must' && current.opportunity?.stage === 'pov' ? '<label class="field">If you make it nice to have: why <span class="muted small">it was a must-have when the POV started; the reason is kept on the POV</span><input name="reason" placeholder="e.g. The customer agreed it is out of scope"></label>' : ''}
      <label class="field">Notes<textarea name="notes" rows="4">${esc(c?.notes ?? '')}</textarea></label>
      <label class="field">Evidence link (screenshot, document)<input name="evidenceLink" type="url" value="${esc(c?.evidenceLink ?? '')}"></label>`,
     (b) => api(`/opportunities/${oid()}/criteria${c ? `/${c.id}` : ''}`, { method: 'POST', body: { ...(c ?? { category: 'custom' }), ...b } }),
