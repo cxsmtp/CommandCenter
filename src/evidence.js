@@ -203,7 +203,16 @@ export function proofOf(capId, { proof = null, snapshot = null, projects = [], s
     }
     case 'llm-scanner': {
       const models = ev.aiAssets?.['AI Model'] ?? 0;
-      if (models) return withWhere(result('partial', { sentence: `${plural(models, 'AI model')} found in the code.`, missing: 'Their risk evaluation is shown per model on the scan’s AI Supply Chain view: confirm the LLM risks were reviewed.', source: 'GET /api/ai-sc/global-inventory/results/aggregate' }));
+      const lr = ev.llmRisk;
+      const RISKS = 'GET /api/ai-sc/reader/scans/{scan}/assets/{model}/risks';
+      // Proven: the LLM Scanner evaluated the risk of at least one model (a model with no risk found counts: it was evaluated).
+      if (lr?.evaluated) {
+        const sev = ['critical', 'high', 'medium', 'low', 'info'].filter((k) => lr.bySeverity?.[k]).map((k) => `${num(lr.bySeverity[k])} ${k}`).join(', ');
+        return withWhere(result('proven', { sentence: `The LLM Scanner evaluated the risk of ${plural(lr.evaluated, 'AI model')}${lr.models > lr.evaluated ? ` of the ${num(lr.models)} found` : ''}: ${lr.risks ? `${plural(lr.risks, 'risk')} found${sev ? ` (${sev})` : ''}` : 'no risk found'}.`, source: RISKS }));
+      }
+      // Every model found is a hosted one (OpenAI, Anthropic, Google…): Checkmarx One cannot evaluate those, and says so.
+      if (lr?.notScannable && models) return withWhere(result('partial', { sentence: `${plural(models, 'AI model')} found in the code${lr.examples?.length ? ` (${lr.examples.join(', ')}${models > lr.examples.length ? '…' : ''})` : ''}.`, missing: `${lr.notScannable === lr.models ? 'All of them are hosted models' : `${plural(lr.notScannable, 'is a hosted model', 'are hosted models')}`}: Checkmarx One evaluates the risk of open models only (e.g. from Hugging Face), not of a hosted model like these. To prove it in the tenant, scan code that uses an open model; or confirm the LLM risks were reviewed with the customer.`, source: RISKS }));
+      if (models) return withWhere(result('partial', { sentence: `${plural(models, 'AI model')} found in the code.`, missing: 'Their risk evaluation could not be read yet (it is on the scan’s AI Supply Chain view): confirm the LLM risks were reviewed.', source: 'GET /api/ai-sc/global-inventory/results/aggregate' }));
       return withWhere(result('unseen', { missing: UNSEEN['llm-scanner'] }));
     }
     case 'risk-orchestration': {

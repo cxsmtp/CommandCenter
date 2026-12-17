@@ -2,6 +2,21 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.167 · 2026-12-17
+
+**Customer emails are downloaded, never sent by Kendra; LLM risk read from the tenant**
+
+- Kendra sends an email itself only when every recipient is in the team (an email domain of Kendra's own people).
+  Anything for a customer, or anyone else, is a draft to download (.eml) and send from the person's own mail — never
+  from the email address set up in Kendra. The POV's Email tab leads with Download .eml; the meeting-notes email has no
+  Send at all; the server refuses to send outside the team
+- To do: unsent meeting notes have Download the email (.eml) — drafted, the notes PDF attached — and Already sent,
+  right on the list
+- LLM risk: the LLM Scanner's risk evaluation of each AI model is now read from the tenant. A model it evaluated
+  proves the criterion, with the risks found by severity. Hosted models (OpenAI, Anthropic, Google…) cannot be
+  evaluated by Checkmarx One: the criterion now says so, and what would prove it
+- Each release bundle carries signed build provenance; SECURITY.md links where to report a vulnerability
+
 ## 1.0.166 · 2026-12-17
 
 **Security: findings from the Checkmarx One scan fixed**

@@ -614,3 +614,5 @@ iframe.mailprev { width: 100%; height: 60vh; border: 1px solid var(--line, #e5e7
   .td-item { grid-template-columns: 10px 1fr; }
   .td-go { grid-column: 2; justify-self: start; white-space: normal; }
 }
+.td-acts { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 640px) { .td-acts { grid-column: 2; justify-content: flex-start; } }

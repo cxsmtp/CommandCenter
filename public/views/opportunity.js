@@ -1223,13 +1223,13 @@ function email(d) {
       <label class="field">Message<textarea name="body" rows="18" class="copy-area"></textarea></label>
       <label class="check"><input type="checkbox" name="attachDeck" id="attachDeck"> Attach the final presentation (.pptx)</label>
       <div class="row">
-        ${can('mail.send') && current.canEdit ? `<button class="btn primary" data-mail="send" ${d.mailConfigured ? (d.mailFromOwn ? 'title="From your own Microsoft 365 mailbox; kept in your Sent Items"' : '') : 'disabled title="No email server is set up (Settings → Email)"'}>${d.mailFromOwn ? 'Send from my mailbox' : 'Send'}</button>` : ''}
+        <button class="btn primary" type="button" data-mail="eml" title="Opens in Outlook or your mail app as an email ready to send, from your own address">Download .eml</button>
         <button class="btn sm" type="button" data-mail="outlook" title="Opens in Outlook on the web, from your own address: check it and press Send there">Open in Outlook</button>
-        <button class="btn ghost sm" type="button" data-mail="eml" title="Download .eml: opens in Outlook or your mail app as an email ready to send">Download .eml</button>
         <button class="btn ghost sm" type="button" data-mail="mailto">Open in mail app</button>
         <button class="btn ghost sm" type="button" data-mail="copy">Copy</button>
+        ${can('mail.send') && current.canEdit && d.mailConfigured ? `<button class="btn ghost sm" data-mail="send" hidden title="Only for emails within the team">${d.mailFromOwn ? 'Send from my mailbox' : 'Send'}</button>` : ''}
       </div>
-      ${d.mailConfigured ? '' : '<p class="small muted" style="margin:0">No email server is set up, so Send is off: download the .eml or copy it into your own mail.</p>'}
+      <p class="small muted" style="margin:0">Emails to customers are sent from your own mail: download the .eml (or open it in Outlook), check it and press Send there. Kendra sends only within the team.</p>
     </form></section>
     <section class="panel"><div class="head"><h3>Outbox</h3></div><ul class="feed">${d.outbox.map((m) => `<li data-outbox="${esc(m.id)}" style="cursor:pointer"><span class="icon">${m.status === 'sent' ? '✉' : m.status === 'draft' ? '✎' : '⇩'}</span><div><div class="t">${esc(m.subject)}</div><div class="m">${esc(m.status)} · ${esc((m.to ?? []).join(', '))}${m.by ? ` · ${esc(person(m.by))}` : ' · scheduled draft'}</div></div><span class="when">${ago(m.at)}</span></li>`).join('') || '<li class="empty" style="display:block">Nothing yet.</li>'}</ul></section></div>`;
 }
@@ -1613,6 +1613,7 @@ const WIRES = {
       form.body.value = m.body ?? '';
       form.attachDeck.checked = m.template === 'completion';
       form.hidden = false;
+      form.to.dispatchEvent(new Event('input'));
     };
     const load = async (template) => {
       const m = await attempt(() => api(`/opportunities/${oid()}/email/draft`, { method: 'POST', body: { template } }));
@@ -1623,8 +1624,20 @@ const WIRES = {
     if (wants('discovery')) load('discovery');
     if (wants('completion')) load('completion');
     const msg = () => formData(form);
+    // Send is offered only when every recipient is in the team (Kendra's own email domains); a customer's email is
+    // downloaded and sent from the person's own mail.
+    const inside = (a) => (d.internalDomains ?? []).includes(String(a).trim().toLowerCase().split('@')[1]);
+    const sendable = () => {
+      const all = `${form.to.value},${form.cc.value}`.split(/[,;]/).map((x) => x.trim()).filter(Boolean);
+      const b = form.querySelector('[data-mail="send"]');
+      if (b) b.hidden = !(all.length && all.every(inside));
+    };
+    form.to.addEventListener('input', sendable);
+    form.cc.addEventListener('input', sendable);
+    new MutationObserver(sendable).observe(form, { attributes: true, attributeFilter: ['hidden'] });
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (form.querySelector('[data-mail="send"]')?.hidden !== false) return;
       if (!(await ask(`Send "${form.subject.value}" to ${form.to.value}?`, { ok: 'Send' }))) return;
       if (await attempt(() => api(`/opportunities/${oid()}/email/send`, { method: 'POST', body: msg() }), 'Sent')) rerender();
     });
@@ -2000,7 +2013,8 @@ async function mailNotes(sessionId) {
   const d = current;
   const m = await attempt(() => api(`/opportunities/${oid()}/sessions/${encodeURIComponent(sessionId)}/mail`, { method: 'POST', body: {} }));
   if (!m) return;
-  const canSend = can('mail.send') && d?.mailConfigured;
+  // Meeting notes go to the customer: never sent by Kendra, always a draft sent from the SE's own mail.
+  const canSend = false;
   const pdfHref = `/api/opportunities/${esc(oid())}/sessions/${esc(sessionId)}/pdf`;
   openDialog(
     `<form method="dialog" id="notesMail" class="stack" style="gap:8px"><h3>Email the meeting notes</h3>
@@ -2014,10 +2028,10 @@ async function mailNotes(sessionId) {
       <div class="row" style="justify-content:flex-end;flex-wrap:wrap">
         <button class="btn ghost" value="" formnovalidate>Cancel</button>
         <button class="btn ghost" type="button" data-n="mark" title="You sent them another way: the reminder stops">Already sent</button>
-        <button class="btn ${canSend ? '' : 'primary'}" type="button" data-n="eml" title="Opens in Outlook or your mail app as a draft with the PDF attached: check it and press Send there">Open as a draft (.eml)</button>
+        <button class="btn ${canSend ? '' : 'primary'}" type="button" data-n="eml" title="Opens in Outlook or your mail app as a draft with the PDF attached: check it and press Send there">Download the draft (.eml)</button>
         ${canSend ? `<button class="btn primary" value="send">${d.mailFromOwn ? 'Send from my mailbox' : 'Send'}</button>` : ''}
       </div>
-      ${canSend ? '' : '<p class="small muted" style="margin:0">Open the draft in Outlook (or your mail app), check it, and send it from there: the PDF is attached.</p>'}
+      <p class="small muted" style="margin:0">Download the draft and open it in Outlook (or your mail app): check it and send it from your own address — the PDF is attached. Kendra does not send emails to customers.</p>
     </form>`,
     {
       wide: true,
