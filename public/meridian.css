@@ -924,3 +924,6 @@ abbr.ini { display: inline-flex; align-items: center; justify-content: center; m
 .find-hint { padding: 12px 10px; }
 .find-foot { display: flex; justify-content: space-between; gap: 8px; padding: 8px 14px; border-top: 1px solid var(--line); flex-wrap: wrap; }
 @media (max-width: 640px) { .find-back { padding-top: 8px; } .find-kind { width: 64px; } .find { max-height: 85vh; } }
+/* Cells that hold a short value with its pencil (AM, ACV, closing quarter, dates) are never squeezed into "…": the
+   table scrolls inside its panel instead. */
+.ptable td:not(.pt-pov):not(.pt-status):has(.ie-pen, .ie-add, abbr.ini, .pdates1) { overflow: visible; text-overflow: clip; max-width: none; }

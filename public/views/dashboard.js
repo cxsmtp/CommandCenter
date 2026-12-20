@@ -371,6 +371,7 @@ const COLS = [
   { key: 'customer', label: 'Customer', on: false, filter: 'text', v: (r) => r.customer, html: (r) => `<b>${esc(r.customer)}</b>${r.name && r.name !== r.customer ? `<div class="small muted">${esc(r.name)}</div>` : ''}` },
   { key: 'se', label: 'SE', on: false, filter: 'select', v: (r) => r.owner.name, html: (r) => nameChip(r.owner.name) },
   { key: 'am', label: 'Account manager', short: 'AM', tip: 'Account manager: as on the POV team (Customer tab), else as picked in the FTR command center, else the opportunity owner in the Salesforce report', on: true, filter: 'select', v: (r) => r.accountManager?.name ?? '', html: (r) => `${r.accountManager ? nameChip(r.accountManager.name, { email: r.accountManager.email, note: { report: 'from Salesforce', ftr: 'from the FTR command center' }[r.accountManager.from] ?? 'account manager' }) : '<span class="muted">—</span>'}${pen(r, 'am', 'the account manager')}` },
+  { key: 'amFrom', label: 'Account manager from', short: 'AM from', tip: 'Where the account manager comes from: the POV team, the FTR command center or the Salesforce report', on: false, filter: 'select', v: (r) => (r.accountManager ? ({ report: 'Salesforce', ftr: 'FTR command center', team: 'POV team' })[r.accountManager.from] ?? 'POV team' : '') },
   { key: 'manager', label: 'Manager', on: false, filter: 'select', v: (r) => r.managers?.[0]?.name ?? '', html: (r) => nameChip(r.managers?.[0]?.name ?? '') || '—' },
   { key: 'region', label: 'Region', on: false, filter: 'select', v: (r) => r.region || '' },
   { key: 'stage', label: 'Stage', on: false, filter: 'select', v: (r) => state.meta.stages[r.stage] ?? r.stage, html: (r) => stageBadge(r.stage) },
@@ -400,6 +401,7 @@ const COLS = [
   { key: 'health', label: 'Health', on: false, filter: 'select', v: (r) => healthOf(r), html: (r) => { const h = healthOf(r); return `<span class="badge ${h === 'Needs you' ? 'bad' : h === 'Watch' ? 'warn' : h === 'On track' ? 'ok' : ''}">${h}</span>`; } },
   { key: 'status', label: 'Needs', on: true, filter: 'text', v: (r) => `${healthOf(r)} ${why(r)[1]}`, sortV: (r) => ({ 'Needs you': 0, Watch: 1, 'On track': 2, 'Before the POV': 3, Closed: 4 })[healthOf(r)] ?? 5, html: (r) => { const h = healthOf(r); const [t, x] = why(r); return `<span class="badge ${h === 'Needs you' ? 'bad' : h === 'Watch' ? 'warn' : h === 'On track' ? 'ok' : ''}">${h}</span><div class="small ${t ? `${t}-t` : 'muted'} pt-why">${esc(x)}</div>`; } },
   { key: 'next', label: 'Next task', short: 'Next', on: false, filter: 'text', v: (r) => (r.nextTask ? `${r.nextTask.title}${r.nextTask.due ? ` (${r.nextTask.due})` : ''}` : '') },
+  { key: 'task', label: 'SFDC task link', short: 'Task', tip: 'The POV task in Salesforce, or that none is given yet', on: false, filter: 'select', v: (r) => (r.sfTaskUrl ? 'Given' : 'None'), html: (r) => taskLink(r) || '—' },
   { key: 'sfStage', label: 'Salesforce stage', short: 'SF stage', on: false, filter: 'select', v: (r) => r.sf?.stage ?? '' },
   { key: 'amount', label: 'Amount', on: false, num: true, filter: 'num', v: (r) => n0(r.sf?.amount ?? r.amount) },
   { key: 'note', label: 'Last note', short: 'Note', on: false, filter: 'text', v: (r) => r.lastNoteAt ?? '', html: (r) => (r.lastNoteAt ? ago(r.lastNoteAt) : '—') },
@@ -495,7 +497,9 @@ function tableHtml(rows, everything = rows.length) {
   // The projection column stays while a POV has a Salesforce opportunity, to say why it has none.
   // A column that can be filled in place stays, empty or not, for someone who can change those rows.
   const fillable = (c) => ['acv', 'quarter', 'am'].includes(c.key) && rows.some((r) => state.editable?.has(r.id));
-  const cols = shownCols().filter((c) => c.key === 'pov' || c.key === 'customer' || fillable(c) || (c.key === 'ftrCredits' && rows.some((r) => r.sfId || r.projection)) || rows.some((r) => { const v = c.v(r); return v !== null && v !== undefined && v !== '' && v !== 'none'; }));
+  // A column empty in every row is left out of the default set; one a person picked under Columns is always shown.
+  const picked = (c) => ui.cols?.includes(c.key) && !COLS.find((x) => x.key === c.key)?.on;
+  const cols = shownCols().filter((c) => c.key === 'pov' || picked(c) || c.key === 'customer' || fillable(c) || (c.key === 'ftrCredits' && rows.some((r) => r.sfId || r.projection)) || rows.some((r) => { const v = c.v(r); return v !== null && v !== undefined && v !== '' && v !== 'none'; }));
   const f = ui.colFilter ?? {};
   const list = tableRows(rows);
   const opts = (c) => [...new Set(rows.map((r) => String(c.v(r) ?? '')).filter(Boolean))].sort();
@@ -570,7 +574,7 @@ function wireTable(main, rows) {
   main.querySelector('[data-act="cols"]')?.addEventListener('click', () => {
     const on = new Set(shownCols().map((c) => c.key));
     openDialog(
-      `<form class="dbody" id="colsForm"><h2>Columns</h2><div class="cols-pick">${orderedCols().map((c) => `<label class="check"><input type="checkbox" name="${c.key}" ${on.has(c.key) ? 'checked' : ''} ${c.key === 'customer' ? 'disabled checked' : ''}> ${esc(c.label)}</label>`).join('')}</div>
+      `<form class="dbody" id="colsForm"><h2>Columns</h2><p class="small muted">Tick any detail to add it as a column; each one is sorted and filtered like the rest. Your choice is kept on this browser.</p><div class="cols-pick">${orderedCols().map((c) => `<label class="check"><input type="checkbox" name="${c.key}" ${on.has(c.key) ? 'checked' : ''} ${c.key === 'customer' ? 'disabled checked' : ''}> ${esc(c.label)}</label>`).join('')}</div>
         ${can('settings.manage') ? `<p class="small muted">Drag a column’s heading in the table to move it: the order is everyone’s.${state.meta?.portfolioColumns?.length ? ' <button type="button" class="btn sm ghost" data-order-reset>Back to the default order</button>' : ''}</p>` : ''}
         <div class="dialog-actions"><button type="button" class="btn ghost" data-default>Default columns</button><span class="spacer"></span><button class="btn primary">Show</button></div></form>`,
       {
