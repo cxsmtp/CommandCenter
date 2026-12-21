@@ -137,7 +137,7 @@ function regionNote(d) {
   const out = (d.regionsSeen ?? []).filter((g) => !g.inSales);
   if (!out.length) return '';
   const n = out.reduce((t, g) => t + g.povs, 0);
-  return `<div class="notice-box small" style="margin:0 0 12px"><b>${n} open POV${n === 1 ? '' : 's'} ${n === 1 ? 'is' : 'are'} in no sales region</b>, so ${n === 1 ? 'it shows' : 'they show'} only under Every region. A POV is in the region of its SE: ${out.map((g) => `${g.region ? `“${esc(g.region)}”` : 'no region'} (${g.povs}: ${esc(g.people.join(', '))})`).join(' · ')}. Set each person’s region to ${esc((d.regions ?? []).join(', '))} on People (or the FTR command center’s team region), or add the region in Settings → General.</div>`;
+  return `<div class="notice-box small" style="margin:0 0 12px"><b>${n} open POV${n === 1 ? '' : 's'} ${n === 1 ? 'is' : 'are'} in no sales region</b>, so ${n === 1 ? 'it shows' : 'they show'} only under Every region. A POV is in the region of its SE: ${out.map((g) => `${g.region ? `“${esc(g.region)}”` : 'no region'} (${g.povs}: ${esc(g.people.join(', '))})`).join(' · ')}. Set each person’s region to ${esc((d.regions ?? []).join(', '))} on People, give their team a sales region in Settings → Linked apps (Teams and their sales regions), or add the region in Settings → General.</div>`;
 }
 
 /** How each status and figure is counted. */

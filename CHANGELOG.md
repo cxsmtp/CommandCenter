@@ -2,6 +2,18 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.173 · 2026-12-21
+
+**Each team from the FTR command center counted in a sales region you pick**
+
+- Settings → Linked apps → Teams and their sales regions: every team read from the FTR command center, with its
+  leaders and people, the region it has there, and the sales region it counts in here (AMA, AMS, Europe…)
+- Pick a sales region for a team: its people and every team below it count in it in Insights, People and the daily
+  emails, at once and at every hourly read; changes save as you pick them and are recorded in the audit log
+- Teams left "as set there" work as before; nothing changes until an Admin picks one, and the FTR command center
+  itself is not changed
+- Insights' note on POVs in no sales region points to this table
+
 ## 1.0.172 · 2026-12-21
 
 **The customer's success criteria, imported, each with its business goal; Kendra offers to track them**

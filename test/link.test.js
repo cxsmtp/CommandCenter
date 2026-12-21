@@ -111,6 +111,12 @@ test('teams from the FTR command center: roles, managers and regions; Checkmarx 
   assert.equal(u('lead@checkmarx.com').managerId, u('vp@checkmarx.com').id);
   assert.equal(u('se2@checkmarx.com').managerId, u('vp@checkmarx.com').id, 'no APAC leader: the next one up');
   assert.deepEqual([u('se@checkmarx.com').region, u('lead@checkmarx.com').region], ['DACH', 'EMEA']);
+  // An Admin gives EMEA a sales region in Kendra: its people and every team below it count in it; APAC is untouched.
+  users.syncDirectory(dir, { teamRegions: { emea: 'Europe' } });
+  assert.deepEqual(['lead', 'tl', 'se', 'se2'].map((x) => u(`${x}@checkmarx.com`).region), ['Europe', 'Europe', 'Europe', 'APAC']);
+  users.syncDirectory(dir, { teamRegions: { emea: 'Europe', dach: 'AMA' } });
+  assert.deepEqual(['lead', 'se'].map((x) => u(`${x}@checkmarx.com`).region), ['Europe', 'AMA'], 'the nearest team given one wins');
+  users.syncDirectory(dir);
   // Someone leaves the FTR command center: turned off; nobody added by hand is touched.
   const again = users.syncDirectory({ ...dir, people: dir.people.filter((p) => p.id !== 'se2') });
   assert.equal(again.off, 1);

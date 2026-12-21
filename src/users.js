@@ -415,10 +415,11 @@ export class Users {
    *            of a team below → Team lead; Sales Engineers and Customer Success → Associate. Sales and Viewers are
    *            not added. An Admin here stays an Admin.
    *   manager  the leader of their team (for a leader, of the team above), going up until the role allows it.
-   *   region   the nearest team's region, else the name of the region team it sits in.
+   *   region   the sales region an Admin gave the nearest team in Kendra, else the nearest team's region, else the
+   *            name of the region team it sits in.
    * People added here who left the FTR command center (or were turned off there) are turned off; nobody else is.
    */
-  syncDirectory(dir, { now = Date.now() } = {}) {
+  syncDirectory(dir, { now = Date.now(), teamRegions = {} } = {}) {
     const teams = new Map((dir?.teams ?? []).map((t) => [t.id, t]));
     const people = (dir?.people ?? []).filter((p) => p?.email);
     if (!teams.size && !people.length) throw fail(502, 'The FTR command center sent no teams or people.');
@@ -437,6 +438,9 @@ export class Users {
     };
     const regionOf = (p) => {
       const chain = up(p.teamId);
+      // A sales region an Admin gave a team in Kendra (Settings → Linked apps) wins, from the nearest team up.
+      const given = chain.find((t) => teamRegions?.[t.id])?.id;
+      if (given) return teamRegions[given];
       const below = chain.filter((t) => depth(t.id) >= 1);
       return below.find((t) => t.region)?.region || below.find((t) => depth(t.id) === 1)?.name || chain.find((t) => t.region)?.region || '';
     };

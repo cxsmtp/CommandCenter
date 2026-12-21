@@ -535,6 +535,41 @@ async function system(body) {
   });
 }
 
+// ——— Teams read from the FTR command center, each counted in a sales region (Insights, People, the emails) ———
+function teamRegionsHtml(l) {
+  const head = '<div class="head"><h3>Teams and their sales regions</h3></div>';
+  const sales = l.salesRegions ?? [];
+  if (!l.ftrTeams?.teams?.length) return `${head}<div class="body"><p class="small muted" style="margin:0">The teams show here once they are read from the FTR command center (Sync now above, or within the hour).</p></div>`;
+  const rows = l.ftrTeams.teams
+    .map((t) => {
+      const auto = t.given ? 'As set there' : t.fromAbove ? `From the team above: ${t.countsIn || t.reads}` : t.countsIn ? `As set there: ${t.countsIn}` : t.reads ? `As set there: “${t.reads}” (none)` : 'Not set there';
+      const pick = t.depth === 0 ? '<span class="small muted">Top team: its leaders are the VPs</span>' : `<select data-team="${esc(t.id)}" aria-label="Sales region of ${esc(t.name)}" style="max-width:260px"><option value="">${esc(auto)}</option>${sales.map((r) => `<option value="${esc(r)}" ${t.given === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select>`;
+      const counts = t.depth === 0 ? '—' : t.countsIn ? `<b>${esc(t.countsIn)}</b>` : '<span class="warn-t">No sales region</span>';
+      return `<tr><td data-v="${esc(t.name)}"><span style="padding-left:${Math.min(t.depth, 4) * 16}px">${t.depth ? '└ ' : ''}<b>${esc(t.name)}</b></span></td><td class="small">${t.leaders.length ? t.leaders.map(esc).join(', ') : '<span class="muted">none</span>'}</td><td class="n">${t.people}</td><td class="small">${t.region ? esc(t.region) : '<span class="muted">—</span>'}</td><td>${pick}</td><td data-v="${esc(t.countsIn)}">${counts}</td></tr>`;
+    })
+    .join('');
+  return `${head}<div class="body stack" style="gap:10px">
+    <p class="small muted" style="margin:0">Each team as read from the FTR command center (${esc(ago(l.ftrTeams.at))}), with its leaders. Pick the sales region a team counts in: its people and the teams below it take it in Insights, People and the daily emails. Left “as set there”, a team takes the region set in the FTR command center, or that of the team above it. Changes save as you pick them; the FTR command center itself is not changed.</p>
+    <div class="table-wrap"><table class="itable"><thead><tr><th>Team</th><th>Leaders</th><th class="n">People</th><th>Region in the FTR command center</th><th>Sales region here</th><th>Counts in</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+}
+function wireTeamRegions(body, l) {
+  for (const sel of body.querySelectorAll('#teamRegions select[data-team]')) {
+    sel.addEventListener('change', async () => {
+      const before = l.ftrTeams.teams.find((t) => t.id === sel.dataset.team)?.given ?? '';
+      sel.disabled = true;
+      const r = await attempt(() => api('/settings/link/team-region', { method: 'PUT', body: { teamId: sel.dataset.team, region: sel.value } }), 'Saved');
+      if (r) {
+        l.ftrTeams = r.teams;
+        $('#teamRegions', body).innerHTML = teamRegionsHtml(l);
+        wireTeamRegions(body, l);
+      } else {
+        sel.value = before;
+        sel.disabled = false;
+      }
+    });
+  }
+}
+
 // ——— Linked apps: one sign-in for Kendra and the FTR Credits Command Center ———
 const syncLine = (x) => (!x ? 'Not synced yet.' : x.ok ? `${ago(x.at)}: ${x.people} people in ${x.teams} teams · ${x.added} added, ${x.updated} changed${x.off ? `, ${x.off} turned off` : ''}` : `${ago(x.at)}: ${x.error}`);
 async function linkedPage(body) {
@@ -568,7 +603,9 @@ async function linkedPage(body) {
       <li>Settings → Linked apps: give it Kendra’s address, <span class="mono">${esc(here)}</span>.</li>
       <li>Paste the same shared key on both sides (make it on one, copy it to the other).</li>
       <li>Try it: the menu of each shows the other; opening one while signed in to the other signs you in.</li></ol>
-      <p class="small muted">Each sign-in travels as a pass signed with the key, for one app, good for a minute and used once; both audit trails record it. Unlink here or there to stop it.</p></div></section></div></div>`;
+      <p class="small muted">Each sign-in travels as a pass signed with the key, for one app, good for a minute and used once; both audit trails record it. Unlink here or there to stop it.</p></div></section></div></div>
+    <section class="panel" id="teamRegions" style="margin-top:16px">${teamRegionsHtml(l)}</section>`;
+  wireTeamRegions(body, l);
   const tf = $('#teamForm', body);
   tf.addEventListener('submit', async (e) => {
     e.preventDefault();
