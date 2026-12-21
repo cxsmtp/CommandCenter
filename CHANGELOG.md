@@ -2,6 +2,17 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.171 · 2026-12-20
+
+**Portfolio: every detail can be added back as a column, and short values are never cut off**
+
+- A column picked under Columns is always shown, even when it is empty in every row (only the default columns are
+  left out when empty)
+- Two more columns to pick: Account manager from (POV team, FTR command center or Salesforce) and SFDC task link
+- The Columns dialog says it adds details, each sorted and filtered like the rest
+- The account manager, ACV, closing quarter and dates are no longer squeezed into "…"; the table scrolls inside its
+  panel instead. Nobody's chosen columns change
+
 ## 1.0.170 · 2026-12-17
 
 **The FTR command center's trusted certificate is checked before anything is sent to it**
