@@ -2,6 +2,22 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.172 · 2026-12-21
+
+**The customer's success criteria, imported, each with its business goal; Kendra offers to track them**
+
+- Criteria → Import…: a sheet (CSV or Excel, with a Criterion or Requirement column and, if they have them, Business
+  goal, Priority and Details) or the list pasted from the customer's email, one per line. Must or nice to have is read
+  from their words ("Nice:", "(must)", High, Optional…)
+- Before anything is added, each one is linked to a business goal: one the POV has, one from the bank (matched from the
+  customer's own goal words), or a new business goal in their words. Criteria already on the POV are left unticked
+- Kendra reads each criterion's words for the Checkmarx One capability that would prove it ("static analysis" → SAST,
+  "open source libraries" → SCA, "Jira tickets" → Jira). On the criteria page the SE decides: Track automatically (the
+  tenant proves it, as for any criterion picked from the catalogue) or Keep manual (marked completed by hand once shown).
+  "Track all automatically" accepts every offer at once, and the choice can be changed in the criterion's sheet
+- Each choice is in the criterion's timeline and the audit log; nothing already on a POV changes
+- Security: nodemailer 10.6.9 (CVE-2026-156110)
+
 ## 1.0.171 · 2026-12-20
 
 **Portfolio: every detail can be added back as a column, and short values are never cut off**

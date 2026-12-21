@@ -698,6 +698,7 @@ function decidedBy(c, ev) {
   if (ev?.level === 'detected') return ['ok', 'Tenant: at the next read'];
   if (ev?.level === 'unseen') return ['muted', 'API can’t see it: SE'];
   if (ev?.level === 'partial') return ['warn', 'Tenant: partly'];
+  if (!c.capabilityId && !c.capRef) return current.tracking?.[c.id] && !current.tracking[c.id].manual ? ['warn', 'Track it? You decide'] : ['muted', 'Manual: you mark it'];
   return ['muted', current.opportunity?.tenant ? 'Not seen yet' : 'No tenant'];
 }
 /** One short line on where a criterion stands: what proves it, or what is missing. */
@@ -715,6 +716,139 @@ function critNote(c, ev) {
   if (ev?.level === 'mentioned') return ['muted', `${prio} · mentioned in your notes`];
   return ['muted', prio];
 }
+/**
+ * Criteria Kendra could track by itself (typed in, or imported from the customer, and not decided on): how many, and
+ * a way to accept all of them at once.
+ */
+function trackBanner(d, all, isDone) {
+  const open = all.filter((c) => !isDone(c) && d.tracking?.[c.id] && !d.tracking[c.id].manual);
+  if (!current.canEdit || !open.length) return '';
+  return `<div class="track-banner"><span><b>${open.length} criteri${open.length === 1 ? 'on' : 'a'} Kendra can track by itself.</b> <span class="small muted">Read from their words: accept each one to have the tenant prove it, or keep it manual and mark it completed yourself.</span></span>${open.length > 1 ? `<button class="btn sm" data-track-all>Track all ${open.length} automatically</button>` : ''}</div>`;
+}
+/** Under a criterion Kendra could track: the capability its words point to, accept or keep manual. */
+function trackOffer(c, t, done) {
+  if (!t || t.manual || done || !current.canEdit) return '';
+  return `<div class="track-offer" data-offer="${esc(c.id)}"><span class="small">Track automatically from <b>${esc(t.name)}</b>? <span class="muted">Its words say “${t.matched.map(esc).join('”, “')}”. ${esc(t.sentence)}${t.condition ? ` It asks for “${esc(t.condition)}”: you check that before it is completed.` : ''}</span></span>
+    <span class="track-btns">${(t.others ?? []).filter((x) => x.provable).length ? `<select data-track-cap="${esc(c.id)}" aria-label="Capability that proves it">${[t, ...t.others.filter((x) => x.provable)].map((x) => `<option value="${esc(x.capabilityId)}">${esc(x.name)}</option>`).join('')}</select>` : ''}<button class="btn sm primary" data-track-auto="${esc(c.id)}">Track automatically</button><button class="btn sm" data-track-manual="${esc(c.id)}">Keep manual</button></span></div>`;
+}
+/** In a criterion's sheet: how it is tracked, and the way to change it (custom and imported criteria only). */
+function trackLine(c, t, cap) {
+  if (c.capabilityId || ['met', 'na'].includes(c.status)) return '';
+  const edit = current.canEdit;
+  if (c.capRef && c.tracking === 'auto') return `<p class="small track-line">Tracked automatically: the tenant proves it through <b>${esc(cap?.name ?? c.capRef)}</b>.${edit ? ' <button type="button" class="btn sm ghost" data-sheet-track="">Keep it manual instead</button>' : ''}</p>`;
+  if (c.capRef) return '';
+  if (t) return `<p class="small track-line">${t.manual ? 'Kept manual: mark it completed once shown.' : 'Not tracked yet.'} Kendra can track it from <b>${esc(t.name)}</b>.${edit ? ` <button type="button" class="btn sm" data-sheet-track="${esc(t.capabilityId)}">Track automatically</button>` : ''}</p>`;
+  return '<p class="small track-line muted">Manual: Checkmarx One has nothing in its words to prove it. Set it to Completed successfully once shown.</p>';
+}
+/** The SE's choice for one criterion: tracked from the tenant by a capability, or marked completed by hand. */
+async function setTracking(c, capId) {
+  const body = capId ? { ...c, capRef: capId, tracking: 'auto' } : { ...c, capRef: '', tracking: 'manual' };
+  return item('criteria', body, capId ? `"${c.title}" is tracked from the tenant` : `"${c.title}" stays manual: mark it completed once shown`);
+}
+
+/**
+ * The customer's success criteria, imported: from a sheet (CSV or Excel) or lines pasted from their email or document.
+ * Each one gets its business goal (one the POV has, one from the bank, or a new one in the customer's words) and its
+ * priority; Kendra reads what capability its words point to, and the SE decides on the criteria page.
+ */
+function importCriteria() {
+  openDialog(
+    `<form class="dbody stack" id="impForm"><h2>Import the customer’s success criteria</h2>
+      <p class="small muted" style="margin:0">A sheet (CSV or Excel) with a column named Criterion, Requirement or Success criteria (and, if they have them, Business goal, Priority and Details), or the list pasted from their email or document, one per line.</p>
+      <label class="field">File<input type="file" name="file" accept=".csv,.xlsx,.tsv,.txt,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>
+      <label class="field">Or paste them<textarea name="pasted" rows="7" placeholder="1. Scan our Java repositories and show the critical findings&#10;2. Find vulnerable open source libraries (must)&#10;3. Nice: create Jira tickets from findings"></textarea></label>
+      <div class="dialog-actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Read them</button></div></form>`,
+    {
+      onOpen(dl) {
+        dl.querySelector('[data-close]').addEventListener('click', () => closeDialog());
+        dl.querySelector('form').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const file = dl.querySelector('input[name="file"]').files[0];
+          const pasted = dl.querySelector('textarea[name="pasted"]').value;
+          if (!file && !pasted.trim()) return toast('Pick a file or paste the criteria.', { bad: true });
+          const res = await fetch(`/api/opportunities/${oid()}/import-criteria/read`, {
+            method: 'POST',
+            headers: file ? { 'X-Requested-With': 'Kendra', 'X-File-Name': encodeURIComponent(file.name), 'Content-Type': file.type || 'application/octet-stream' } : { 'X-Requested-With': 'Kendra', 'Content-Type': 'application/json' },
+            body: file ?? JSON.stringify({ text: pasted }),
+          });
+          const j = await res.json().catch(() => ({}));
+          if (!res.ok) return toast(j.error ?? 'That could not be read', { bad: true });
+          closeDialog();
+          setTimeout(() => reviewImport(j), 60);
+        });
+      },
+    },
+  );
+}
+
+function reviewImport({ rows, goals }) {
+  const goalOptions = (sel) =>
+    `<option value="">No business goal</option>${goals.pov.length ? `<optgroup label="This POV’s goals">${goals.pov.map((g) => `<option value="${esc(g.key)}" ${g.key === sel ? 'selected' : ''}>${esc(g.title)}</option>`).join('')}</optgroup>` : ''}${goals.bank.length ? `<optgroup label="From the bank">${goals.bank.map((g) => `<option value="${esc(g.key)}" ${g.key === sel ? 'selected' : ''}>${esc(g.title)}</option>`).join('')}</optgroup>` : ''}<option value="__new">+ New business goal…</option>`;
+  const fresh = rows.filter((r) => !r.there).length;
+  openDialog(
+    `<form class="dbody stack imp-review" id="impReview"><h2>${rows.length} success criteri${rows.length === 1 ? 'on' : 'a'} read</h2>
+      <p class="small muted" style="margin:0">Untick any to leave out. Link each to a business goal, or make a new one in the customer’s words. Where Kendra reads a capability in the words, it offers to track it on the criteria page: you accept it there, or keep it manual.</p>
+      <div class="row center small"><label class="check"><input type="checkbox" data-imp-all ${fresh ? 'checked' : ''}> All</label><span class="spacer"></span><label class="small">Business goal for the ticked ones <select data-imp-goal-all><option value="">Keep each one’s</option>${goalOptions('').replace('<option value="">No business goal</option>', '')}</select></label></div>
+      <div class="table-wrap"><table class="imp-table"><thead><tr><th></th><th>Success criterion</th><th>Priority</th><th>Business goal</th><th>Kendra can track it from</th></tr></thead><tbody>${rows
+        .map(
+          (r, i) => `<tr data-i="${i}" class="${r.there ? 'muted' : ''}"><td><input type="checkbox" name="pick" ${r.there ? '' : 'checked'} aria-label="Import ${esc(r.title)}"></td>
+            <td><input name="title" value="${esc(r.title)}" aria-label="Success criterion">${r.statement ? `<div class="small muted">${esc(r.statement)}</div>` : ''}${r.there ? '<div class="small warn-t">Already on this POV</div>' : ''}</td>
+            <td><select name="priority" aria-label="Priority"><option value="must" ${r.priority === 'must' ? 'selected' : ''}>Must have</option><option value="nice" ${r.priority === 'nice' ? 'selected' : ''}>Nice to have</option></select></td>
+            <td><select name="goal" aria-label="Business goal">${goalOptions(r.goal || (r.goalText ? '__new' : ''))}</select><input name="newGoal" placeholder="The new business goal" value="${esc(r.goal ? '' : r.goalText)}" ${r.goal || !r.goalText ? 'hidden' : ''} aria-label="New business goal"></td>
+            <td class="small">${r.tracking ? (r.tracking.provable ? `<b>${esc(r.tracking.name)}</b><div class="muted">“${r.tracking.matched.map(esc).join('”, “')}”</div>` : `<span class="muted">${esc(r.tracking.name)}: the API cannot show it, you mark it</span>`) : '<span class="muted">Nothing read: you mark it</span>'}</td></tr>`,
+        )
+        .join('')}</tbody></table></div>
+      <div class="dialog-actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Add the ticked ones</button></div></form>`,
+    {
+      wide: true,
+      onOpen(dl) {
+        dl.querySelector('[data-close]').addEventListener('click', () => closeDialog());
+        const trs = [...dl.querySelectorAll('tbody tr')];
+        const newGoalShown = (tr) => {
+          const inp = tr.querySelector('input[name="newGoal"]');
+          inp.hidden = tr.querySelector('select[name="goal"]').value !== '__new';
+          if (!inp.hidden) inp.focus();
+        };
+        for (const tr of trs) tr.querySelector('select[name="goal"]').addEventListener('change', () => newGoalShown(tr));
+        dl.querySelector('[data-imp-all]').addEventListener('change', (e) => trs.forEach((tr) => (tr.querySelector('input[name="pick"]').checked = e.target.checked)));
+        dl.querySelector('[data-imp-goal-all]').addEventListener('change', (e) => {
+          if (!e.target.value) return;
+          for (const tr of trs) {
+            if (!tr.querySelector('input[name="pick"]').checked) continue;
+            tr.querySelector('select[name="goal"]').value = e.target.value;
+            tr.querySelector('input[name="newGoal"]').hidden = e.target.value !== '__new';
+          }
+          // One new business goal for all of them: typed once, in the first ticked row, copied to the others.
+          if (e.target.value === '__new') {
+            const first = trs.find((tr) => tr.querySelector('input[name="pick"]').checked)?.querySelector('input[name="newGoal"]');
+            first?.focus();
+            first?.addEventListener('input', () => trs.forEach((tr) => tr.querySelector('input[name="pick"]').checked && (tr.querySelector('input[name="newGoal"]').value = first.value)));
+          }
+        });
+        dl.querySelector('form').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const items = [];
+          for (const tr of trs) {
+            if (!tr.querySelector('input[name="pick"]').checked) continue;
+            const r = rows[Number(tr.dataset.i)];
+            const goal = tr.querySelector('select[name="goal"]').value;
+            const newGoal = goal === '__new' ? tr.querySelector('input[name="newGoal"]').value.trim() : '';
+            if (goal === '__new' && !newGoal) return toast('Name the new business goal, or pick one.', { bad: true }), tr.querySelector('input[name="newGoal"]').focus();
+            items.push({ title: tr.querySelector('input[name="title"]').value.trim(), statement: r.statement, priority: tr.querySelector('select[name="priority"]').value, goal: goal === '__new' ? '' : goal, newGoal });
+          }
+          if (!items.length) return toast('Tick at least one, or Cancel.', { bad: true });
+          const res = await attempt(() => api(`/opportunities/${oid()}/import-criteria`, { method: 'POST', body: { items } }));
+          if (!res) return;
+          closeDialog();
+          toast(`Added ${res.added} success criteri${res.added === 1 ? 'on' : 'a'}${res.skipped ? ` (${res.skipped} already on the POV)` : ''}`);
+          critFilter = 'todo';
+          rerender();
+        });
+      },
+    },
+  );
+}
+
 function criteria(d) {
   const o = d.opportunity;
   const p = d.row.progress;
@@ -729,13 +863,14 @@ function criteria(d) {
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(c);
   }
-  if (!all.length) return `<div class="hero-empty"><h2>No success criteria yet</h2><p>Pick a template or the capabilities the customer wants to see. Kendra then marks each one done by itself when the tenant proves it.</p>${current.canEdit ? '<button class="btn primary" data-act="add-caps">Add success criteria</button>' : ''}</div>`;
+  if (!all.length) return `<div class="hero-empty"><h2>No success criteria yet</h2><p>Pick a template or the capabilities the customer wants to see, or import the customer’s own list. Kendra then marks each one done by itself when the tenant proves it.</p>${current.canEdit ? '<div class="row" style="justify-content:center;gap:8px"><button class="btn primary" data-act="add-caps">Add success criteria</button><button class="btn" data-act="import-crit">Import the customer’s criteria…</button></div>' : ''}</div>`;
   return `<div class="crit-top">
       <div class="crit-sum">${ring(p, { size: 52 })}<div><b>${p.met} of ${p.total} done</b>${p.must ? `<div class="small muted">Must-haves ${p.mustMet} of ${p.must}</div>` : ''}${proofMix(all)}${(() => { const n = all.filter((c) => !isDone(c) && c.status !== 'missed' && d.evidence[c.id]?.hold).length; return n ? `<div class="small warn-t">${n} with evidence waiting for you to check and confirm</div>` : ''; })()}</div></div>
       <span class="spacer"></span>
       ${current.canEdit && dupCount(all) ? `<button class="btn" data-act="merge-dups" title="The same engine twice (picked on its own and through a business goal), or the same words twice">Merge ${dupCount(all)} duplicate${dupCount(all) === 1 ? '' : 's'}</button>` : ''}
-      ${current.canEdit ? '<button class="btn" data-act="wording" title="Say what is tested in the words of what Checkmarx One will show">Match to evidence…</button><button class="btn primary" data-act="add-caps">Add</button><button class="btn" data-act="add-custom">Your own</button>' : ''}
+      ${current.canEdit ? '<button class="btn" data-act="wording" title="Say what is tested in the words of what Checkmarx One will show">Match to evidence…</button><button class="btn primary" data-act="add-caps">Add</button><button class="btn" data-act="add-custom">Your own</button><button class="btn" data-act="import-crit" title="The customer’s success criteria, from a sheet, a CSV or pasted lines">Import…</button>' : ''}
     </div>
+    ${trackBanner(d, all, isDone)}
     <div class="seg crit-filter" role="group" aria-label="Show">${[['todo', `To do · ${todo.length}`], ['done', `Done · ${all.length - todo.length}`], ['all', 'All']].map(([k, l]) => `<button data-cf="${k}" aria-pressed="${critFilter === k}">${l}</button>`).join('')}</div>
     ${shown.length ? `<div class="crit-cols">${[...groups].map(([label, list]) => `<div class="crit-group"><div class="group-title"><h2>${esc(label)}</h2></div><div class="crit-list">${list.map((c) => {
       const ev = d.evidence[c.id];
@@ -748,7 +883,7 @@ function criteria(d) {
         <span class="crit-t"><b>${esc(c.title)}</b><small class="${nt}">${esc(note)}</small></span>
         <span class="decided ${dt}" title="How it was decided">${esc(dl)}</span>
         ${quick}<span class="crit-go" aria-hidden="true">›</span>
-      </div>`;
+      </div>${trackOffer(c, d.tracking?.[c.id], isDone(c))}`;
     }).join('')}</div></div>`).join('')}</div>` : `<p class="empty-line">${critFilter === 'todo' ? '✓ Every criterion is done.' : 'Nothing here yet.'}</p>`}`;
 }
 
@@ -1064,6 +1199,7 @@ function openCriterion(c) {
       <div class="row center"><h2 style="flex:1">${esc(c.title)}</h2><button class="btn" data-close>Done</button></div>
       <div class="small muted">${c.priority === 'must' ? 'Must have' : 'Nice to have'}${cap ? ` · in Checkmarx One: ${esc(cap.cxName)}` : ''}</div>
       <div class="status-pick" role="group" aria-label="Status">${statuses.map(([k, l]) => `<button type="button" data-set="${k}" aria-pressed="${c.status === k}" ${ro()}>${esc(l)}</button>`).join('')}</div>
+      ${trackLine(c, d.tracking?.[c.id], cap)}
       ${evidencePanel(c, ev, cap)}
       ${cap?.proof ? `<details class="small"><summary>How to show it</summary><p>${esc(cap.proof)}</p>${cap.tech ? `<p class="muted">How Kendra checks: ${esc(cap.tech)}</p>` : ''}</details>` : ''}
       <div>${demoLine(c) || (current.canEdit ? `<button class="btn sm" data-demo="${esc(c.id)}">Record a demo</button> <span class="small muted">If you showed it yourself instead of in their tenant</span>` : '')}</div>
@@ -1102,6 +1238,7 @@ function openCriterion(c) {
             delete tl.dataset.read;
           }
         });
+        dl.querySelector('[data-sheet-track]')?.addEventListener('click', (e) => (closeDialog(), setTracking(c, e.currentTarget.dataset.sheetTrack)));
         dl.querySelector('[data-demo]')?.addEventListener('click', () => (closeDialog(), setTimeout(() => recordDemo(c), 60)));
         // Confirmed by the SE, with how it was shown (a Jira ticket, a sign-in through SSO…): reports say so, never as tenant proof.
         dl.querySelector('[data-confirm]')?.addEventListener('click', () => (closeDialog(), setTimeout(() => confirmShown(c), 60)));
@@ -1509,6 +1646,22 @@ const WIRES = {
       }
     });
     on(main, '[data-act="wording"]', () => matchWording());
+    on(main, '[data-act="import-crit"]', () => importCriteria());
+    const critOf = (cid) => d.opportunity.criteria.find((x) => x.id === cid);
+    on(main, '[data-track-auto]', (b, e) => {
+      e.stopPropagation();
+      const cid = b.dataset.trackAuto;
+      const cap = main.querySelector(`[data-track-cap="${CSS.escape(cid)}"]`)?.value || d.tracking[cid].capabilityId;
+      setTracking(critOf(cid), cap);
+    });
+    on(main, '[data-track-manual]', (b, e) => (e.stopPropagation(), setTracking(critOf(b.dataset.trackManual), '')));
+    on(main, '[data-track-all]', async () => {
+      const list = (d.opportunity.criteria ?? []).filter((c) => d.tracking?.[c.id] && !d.tracking[c.id].manual && !['met', 'na'].includes(c.status));
+      if (!(await ask(`Track ${list.length} criteria automatically?`, { ok: 'Track them', detail: list.map((c) => `${c.title} → ${d.tracking[c.id].name}`).join('\n') }))) return;
+      for (const c of list) await attempt(() => api(`/opportunities/${oid()}/criteria/${c.id}`, { method: 'POST', body: { ...c, capRef: d.tracking[c.id].capabilityId, tracking: 'auto' } }));
+      toast(`${list.length} criteria are tracked from the tenant`);
+      rerender();
+    });
     on(main, '[data-cf]', (b) => ((critFilter = b.dataset.cf), rerender()));
     on(main, '[data-confirm-held]', async (b, e) => {
       e.stopPropagation();

@@ -513,6 +513,63 @@ test('match to evidence: offered, and only the ticked criteria change', async ()
   assert.ok(tl.body.timeline.some((e) => /matched to the evidence/.test(e.what)));
 });
 
+test('customer success criteria: imported with business goals; Kendra offers tracking, the SE decides', async () => {
+  const o = (await call('se1', '/api/opportunities', { method: 'POST', body: { sfTaskUrl: TASK, customer: 'Import Ltd' } })).body.opportunity;
+  const read = async (body, headers) => fetch(`${base}/api/opportunities/${o.id}/import-criteria/read`, { method: 'POST', headers: { 'X-Requested-With': 'Kendra', Cookie: jar.get('se1'), ...headers }, body }).then(async (r) => ({ status: r.status, body: await r.json() }));
+  // A sheet with their columns: the goal matched to the bank's, or new in their words.
+  const csv = 'Success criteria,Business goal,Priority,Details\nScan our Java code with static analysis,Secure the supply chain,Must,Show critical findings\nDevelopers love the UI,Developer happiness,Nice,\nFind vulnerable open source libraries,,High,\n';
+  const sheet = await read(csv, { 'X-File-Name': 'criteria.csv', 'Content-Type': 'text/csv' });
+  assert.equal(sheet.status, 200);
+  assert.equal(sheet.body.rows.length, 3);
+  const [a, b2, c] = sheet.body.rows;
+  assert.equal(a.tracking.capabilityId, 'sast');
+  assert.equal(a.goal, 'supply', 'close words find the bank goal');
+  assert.equal(a.statement, 'Show critical findings');
+  assert.equal(b2.priority, 'nice');
+  assert.equal(b2.goal, '', 'no such goal: a new one in their words');
+  assert.equal(b2.goalText, 'Developer happiness');
+  assert.equal(b2.tracking, null, 'nothing to prove it: manual');
+  assert.equal(c.tracking.capabilityId, 'sca');
+  // Pasted lines, with list marks and priorities.
+  const pasted = await read(JSON.stringify({ text: '1. Create Jira tickets from findings\n- Nice: Single sign-on with Okta\n\n' }), { 'Content-Type': 'application/json' });
+  assert.deepEqual(pasted.body.rows.map((r) => [r.title, r.priority]), [['Create Jira tickets from findings', 'must'], ['Single sign-on with Okta', 'nice']]);
+  assert.equal((await read(JSON.stringify({ text: '' }), { 'Content-Type': 'application/json' })).status, 400);
+  // Added: a bank goal joins the POV, a new goal is made once for both rows naming it.
+  const add = await call('se1', `/api/opportunities/${o.id}/import-criteria`, { method: 'POST', body: { items: [
+    { title: a.title, statement: a.statement, priority: 'must', goal: 'supply' },
+    { title: b2.title, priority: 'nice', newGoal: 'Developer happiness' },
+    { title: c.title, priority: 'must', newGoal: 'Developer happiness' },
+  ] } });
+  assert.equal(add.status, 200);
+  assert.equal(add.body.added, 3);
+  const again = await call('se1', `/api/opportunities/${o.id}/import-criteria`, { method: 'POST', body: { items: [{ title: a.title }] } });
+  assert.equal(again.body.skipped, 1, 'the same words twice: once');
+  let d = (await call('se1', `/api/opportunities/${o.id}`)).body;
+  assert.deepEqual(d.opportunity.goals.map((g) => g.key).sort(), ['own-developer-happiness', 'supply']);
+  const crit = (t) => d.opportunity.criteria.find((x) => x.title === t);
+  assert.equal(crit(b2.title).goal, 'own-developer-happiness');
+  assert.equal(crit(a.title).fromCustomer, true);
+  assert.equal(crit(a.title).capRef, '', 'not tracked until the SE accepts');
+  // Offered on the criteria page for those whose words point to a capability.
+  assert.equal(d.tracking[crit(a.title).id].capabilityId, 'sast');
+  assert.ok(!d.tracking[crit(b2.title).id]);
+  // Accepted: tracked from the tenant. Kept manual: no capability, not offered on the page again.
+  await call('se1', `/api/opportunities/${o.id}/criteria/${crit(a.title).id}`, { method: 'POST', body: { ...crit(a.title), capRef: 'sast', tracking: 'auto' } });
+  await call('se1', `/api/opportunities/${o.id}/criteria/${crit(c.title).id}`, { method: 'POST', body: { ...crit(c.title), tracking: 'manual' } });
+  d = (await call('se1', `/api/opportunities/${o.id}`)).body;
+  assert.equal(crit(a.title).capRef, 'sast');
+  assert.equal(crit(a.title).tracking, 'auto');
+  assert.ok(!d.tracking[crit(a.title).id]);
+  assert.equal(d.tracking[crit(c.title).id].manual, true);
+  const tl = await call('se1', `/api/opportunities/${o.id}/criteria/${crit(a.title).id}/timeline`);
+  assert.ok(tl.body.timeline.some((e) => /Tracked automatically/.test(e.what)));
+  assert.ok(tl.body.timeline.some((e) => /Imported from the customer/.test(e.what)));
+  // Marked completed by hand.
+  const met = await call('se1', `/api/opportunities/${o.id}/criteria/${crit(c.title).id}`, { method: 'POST', body: { ...crit(c.title), status: 'met', confirmNote: 'Shown on the call' } });
+  assert.equal(met.status, 200);
+  await call('se1', `/api/opportunities/${o.id}`, { method: 'DELETE' });
+});
+
 test('the results page: the platform slide with only the selected engines, and each engine’s record', async () => {
   const r = await call('tl', `/api/opportunities/${ids.alpha}/results`, { raw: true });
   assert.equal(r.status, 200);

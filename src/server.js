@@ -37,6 +37,7 @@ import { successReport } from './report.js';
 import { evidencePack } from './evidence-pack.js';
 import { Notices, dueNotices } from './notices.js';
 import { wordingSuggestions } from './wording.js';
+import { readCriteria, trackingFor, trackingOffer, goalFor, ownGoalKey } from './criteria-import.js';
 import { eventsOf, scanLog, exportSbom, peopleActivity, SCAN_WINDOW_DAYS, slimScan } from './collector.js';
 import { finalDeck } from './deck.js';
 import { wipDeck, checkTemplate, analyzeTemplate } from './wip.js';
@@ -971,6 +972,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       // The opportunity's SE: first in the POV team on the Customer tab.
       owner: users.get(opp.ownerId) ? { id: opp.ownerId, name: users.get(opp.ownerId).name, email: users.get(opp.ownerId).email ?? '', title: users.get(opp.ownerId).title ?? '' } : null,
       evidence: evidenceOf(opp),
+      // What Kendra could track by itself, for criteria the SE has not decided on (typed in, or from the customer).
+      tracking: Object.fromEntries((opp.criteria ?? []).map((c) => [c.id, trackingOffer(c, catalog)]).filter(([, t]) => t)),
       tenant: snap
         ? {
             identity: snap.identity,
@@ -2694,6 +2697,57 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         return done();
       }
       // A demo session recorded against a criterion (completed by the SE's demonstration, not in the tenant)
+      // Success criteria from the customer: read (a sheet, a CSV or pasted lines), each with the business goal it
+      // serves and the capability its words point to; then added, with any new business goal in the customer's words.
+      if (sub === 'import-criteria' && parts[3] === 'read' && m === 'POST') {
+        const opp = viewOpp(user, id);
+        const buf = await readRaw(req, 5 * 1048576);
+        const name = text(decodeURIComponent(req.headers['x-file-name'] ?? ''), 200);
+        const type = String(req.headers['content-type'] ?? '');
+        const isText = !name && /^text\/plain|^application\/json/.test(type);
+        let list;
+        if (isText) {
+          const raw = buf.toString('utf8');
+          const pasted = /^application\/json/.test(type) ? String(JSON.parse(raw || '{}').text ?? '') : raw;
+          // Pasted from a spreadsheet: tab-separated cells are a table.
+          list = pasted.includes('\t') ? readCriteria({ table: await readTable(Buffer.from(pasted), { name: 'pasted.tsv' }) }) : readCriteria({ pasted });
+        } else if (/\.txt$/i.test(name) || (/\.(md|text)$/i.test(name))) list = readCriteria({ pasted: buf.toString('utf8') });
+        else {
+          const table = await readTable(buf, { name, type });
+          list = readCriteria({ table });
+        }
+        if (!list.length) throw fail(400, 'No success criteria found: one per line, or a sheet with a column named Criterion, Requirement or Success criteria.');
+        const povGoals = (opp.goals ?? []).map((g) => ({ key: g.key, title: g.title }));
+        const bankGoals = bank.goals().map((g) => ({ key: g.key, title: g.title }));
+        const have = new Set((opp.criteria ?? []).map((c) => String(c.title).toLowerCase()));
+        const rows = list.map((c) => ({ ...c, goal: goalFor(c.goalText, { povGoals, bankGoals }), there: have.has(c.title.toLowerCase()), tracking: trackingFor([c.title, c.statement].filter(Boolean).join(' · '), catalog) }));
+        return send(res, 200, { rows, goals: { pov: povGoals, bank: bankGoals.filter((g) => !povGoals.some((p) => p.key === g.key)) } });
+      }
+      if (sub === 'import-criteria' && !parts[3] && m === 'POST') {
+        const b = await readBody(req);
+        const items = (Array.isArray(b.items) ? b.items : []).slice(0, 200).map((x) => ({ title: text(x.title, 300), statement: text(x.statement, 200), priority: x.priority === 'nice' ? 'nice' : 'must', goal: text(x.goal, 60), newGoal: text(x.newGoal, 120) })).filter((x) => x.title);
+        if (!items.length) throw fail(400, 'Tick at least one success criterion to add.');
+        const opp = viewOpp(user, id);
+        if (!opps.canEdit(user, opp, s)) throw fail(403, 'You can view this POV but not change its criteria.');
+        // A new business goal, in the customer's words: one per title, whatever the rows call it.
+        const newGoals = new Map();
+        for (const x of items) {
+          if (!x.newGoal) continue;
+          const key = ownGoalKey(x.newGoal);
+          if (!newGoals.has(key)) newGoals.set(key, { key, title: x.newGoal });
+          x.goal = key;
+        }
+        // A bank goal the POV does not have yet is added from the bank.
+        for (const x of items) if (x.goal && !newGoals.has(x.goal) && !(opp.goals ?? []).some((g) => g.key === x.goal)) {
+          const g = bank.goal(x.goal);
+          if (g) newGoals.set(g.key, { key: g.key, title: g.title, statement: g.statement ?? '' });
+          else x.goal = '';
+        }
+        const r = opps.importCriteria(user, id, items, [...newGoals.values()], s);
+        audit.record(user, 'opportunity', `Imported ${r.added} success criteri${r.added === 1 ? 'on' : 'a'} from the customer (${opp.customer})${newGoals.size ? `, with ${newGoals.size} business goal${newGoals.size === 1 ? '' : 's'}` : ''}`, { oppId: id });
+        notify({ id });
+        return send(res, 200, r);
+      }
       // Criteria in the words of their evidence: offered, and applied only to those the person ticks.
       if (sub === 'wording' && m === 'GET') return send(res, 200, { suggestions: wordingSuggestions(viewOpp(user, id), catalog) });
       if (sub === 'wording' && m === 'POST') {

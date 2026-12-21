@@ -495,6 +495,38 @@ export class Opportunities {
     });
   }
 
+  /**
+   * Success criteria from the customer, each with its business goal: one the POV has, one from the bank, or a new one
+   * in the customer's words (`newGoals`: [{ key, title }]). Added like criteria typed in: not tied to a capability, so
+   * the SE decides on the criteria page whether Kendra tracks each one automatically.
+   */
+  importCriteria(actor, id, items, newGoals, settings) {
+    return this.mutate(actor, id, settings, (opp) => {
+      opp.goals ??= [];
+      for (const g of newGoals ?? []) {
+        const title = text(g.title, 120);
+        if (!title || opp.goals.some((x) => x.key === g.key || String(x.title).toLowerCase() === title.toLowerCase())) continue;
+        opp.goals.push({ key: text(g.key, 60), title, statement: text(g.statement, 400), persona: '', driver: '', measures: [], own: true });
+        log(opp, actor, `Added the business goal "${title}" (from the customer)`, this.onHistory);
+      }
+      const keyOf = (k) => (opp.goals.some((g) => g.key === k) ? k : '');
+      const added = [];
+      let skipped = 0;
+      for (const it of (items ?? []).slice(0, 200)) {
+        const before = opp.criteria.length;
+        const c = this.#addCriterion(opp, { title: it.title, statement: it.statement, priority: it.priority, goal: keyOf(it.goal), category: 'custom', fromCustomer: true }, null);
+        if (opp.criteria.length === before) {
+          skipped += 1;
+          continue;
+        }
+        track(c, 'added', `Imported from the customer's success criteria${c.goal ? ` (business goal ${c.goal})` : ''}`, actor.id);
+        added.push(c);
+      }
+      if (added.length) log(opp, actor, `Imported ${added.length} success criteri${added.length === 1 ? 'on' : 'a'} from the customer`, this.onHistory);
+      return { added: added.length, skipped, ids: added.map((c) => c.id) };
+    });
+  }
+
   removeItem(actor, id, kind, itemId, settings, { reason = '' } = {}) {
     if (!CLEANERS[kind]) throw fail(404, 'Unknown item.');
     return this.mutate(actor, id, settings, (opp) => {
@@ -638,6 +670,10 @@ function trackChange(before, next, actor) {
   if (next.status === 'met' && String(before.shownTo ?? []) !== String(next.shownTo ?? []) && next.shownTo?.length) track(before, 'shown', shownToText(next), by);
   if (next.evidenceLink && next.evidenceLink !== before.evidenceLink) track(before, 'changed', `Evidence link: ${next.evidenceLink}`, by);
   if (next.title !== before.title && before.title) track(before, 'changed', `Renamed from “${before.title}”`, by);
+  if ((next.capRef || '') !== (before.capRef || '') || (next.tracking || '') !== (before.tracking || '')) {
+    if (next.capRef && next.tracking === 'auto') track(before, 'changed', `Tracked automatically: proven by ${next.capRef} in the tenant`, by);
+    else if (next.tracking === 'manual') track(before, 'changed', 'Kept manual: completed by hand once shown', by);
+  }
 }
 
 const KIND_LABEL = { stakeholders: 'stakeholder', sessions: 'session', notes: 'note', tasks: 'task', criteria: 'success criterion' };
@@ -721,6 +757,11 @@ export const CLEANERS = {
       milestone: text(c.milestone, 30),
       refs: text(c.refs, 120),
       capRef: text(c.capRef, 60),
+      // Whether Kendra tracks it from the tenant: 'auto' (the SE accepted the capability Kendra read in its words),
+      // 'manual' (the SE marks it completed by hand), '' (not decided, or picked from the catalogue).
+      tracking: ['auto', 'manual'].includes(c.tracking) ? c.tracking : '',
+      // Sent by the customer (imported), not picked from the catalogue.
+      fromCustomer: Boolean(c.fromCustomer ?? existing?.fromCustomer),
       confirmedBy: confirmed ? actor?.id ?? '' : status === 'met' ? existing?.confirmedBy ?? '' : '',
       confirmedAt: confirmed ? new Date().toISOString() : status === 'met' ? existing?.confirmedAt ?? null : null,
       // How it was completed: in the customer's tenant, or demonstrated by the SE (their own environment).

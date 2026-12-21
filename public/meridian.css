@@ -927,3 +927,20 @@ abbr.ini { display: inline-flex; align-items: center; justify-content: center; m
 /* Cells that hold a short value with its pencil (AM, ACV, closing quarter, dates) are never squeezed into "…": the
    table scrolls inside its panel instead. */
 .ptable td:not(.pt-pov):not(.pt-status):has(.ie-pen, .ie-add, abbr.ini, .pdates1) { overflow: visible; text-overflow: clip; max-width: none; }
+
+/* Customer criteria: the import review, and Kendra's offer to track a criterion from the tenant */
+.track-banner { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 14px; margin: 0 0 10px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; background: var(--panel-2); }
+.track-banner > span { flex: 1 1 320px; }
+.track-offer { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 14px 10px 50px; border-top: 1px dashed var(--line); }
+.track-offer > span:first-child { flex: 1 1 300px; }
+.track-btns { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.track-btns select { max-width: 220px; }
+.track-line { margin: 0; line-height: 2; }
+.track-line .btn { margin-left: 6px; }
+.imp-table { width: 100%; border-collapse: collapse; }
+.imp-table th, .imp-table td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.imp-table td input[name="title"] { width: 100%; min-width: 220px; }
+.imp-table td select, .imp-table td input[name="newGoal"] { width: 100%; min-width: 160px; margin-top: 2px; }
+.imp-table tr.muted td { opacity: 0.7; }
+.imp-review .table-wrap { max-height: 56vh; overflow: auto; }
+@media (max-width: 720px) { .track-offer { padding-left: 14px; } }
