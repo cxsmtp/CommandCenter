@@ -228,7 +228,7 @@ async function renderNow() {
   if (r.view === 'opp') await renderOpportunity($('#main'), r.id, r.tab, { crumbs });
   else if (r.view === 'settings') await renderSettings($('#main'), r.id, { crumbs, applyLook });
   else if (r.view === 'insights') await renderInsights($('#main'), { crumbs });
-  else if (r.view === 'todo') await renderTodo($('#main'), { crumbs });
+  else if (r.view === 'todo') await renderTodo($('#main'), { crumbs, team: r.id === 'team' });
   else if (r.view === 'audit' && can('audit.view')) await renderAudit($('#main'), { crumbs });
   else await renderDashboard($('#main'), { crumbs, open: r.open });
   keep?.put();

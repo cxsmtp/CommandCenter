@@ -12,11 +12,19 @@ const todoOf = (g) => (g?.steps ?? []).reduce((t, s) => t + s.count, 0);
 const CHECK = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg>';
 const BOOK = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H11v16H5.5A1.5 1.5 0 0 1 4 18.5z"/><path d="M20 5.5A1.5 1.5 0 0 0 18.5 4H13v16h5.5a1.5 1.5 0 0 0 1.5-1.5z"/></svg>';
 
-/** The side menu's one item: the user guide, and what is left to do today. */
+/**
+ * The side menu's to-dos: My to do (what is left on your own POVs) for everyone, and Team to do (what the people under
+ * you have to put right) for managers.
+ */
 function navItem(g) {
-  const n = todoOf(g);
-  const on = location.hash.startsWith('#/todo');
-  return `<a href="#/todo" ${on ? 'aria-current="page"' : ''} title="${n ? `${n} things to put right on your POVs, each with a link to where it is done` : 'Nothing waiting on you'}"><span class="ico">${CHECK}</span>To do${n ? `<span class="badge-n">${n}</span>` : ''}</a>`;
+  const mine = todoOf(g);
+  const team = g?.team ?? 0;
+  const here = location.hash.split('?')[0];
+  const link = (href, label, n, tip, on) => `<a href="${href}" ${on ? 'aria-current="page"' : ''} title="${esc(tip)}"><span class="ico">${CHECK}</span>${label}${n ? `<span class="badge-n">${n}</span>` : ''}</a>`;
+  return (
+    link('#/todo', 'My to do', mine, mine ? `${mine} to put right on your own POVs, each with a link to where it is done` : 'Nothing waiting on you', here === '#/todo') +
+    (g?.hasTeam ? link('#/todo/team', 'Team to do', team, team ? `${team} to put right on your team’s POVs, a bucket per SE` : 'Your team is up to date', here === '#/todo/team') : '')
+  );
 }
 
 /** Puts the menu item in place at once, then today's counts (at most every 20 s; 3 s after a change). */
@@ -46,7 +54,7 @@ export function refreshGuide({ minAge = 20_000 } = {}) {
 // ——— The page ———
 const SECTIONS = () => [
   ['start', 'Your day in Kendra', `<ol>
-    <li><b>Start on <a href="#/todo">To do</a></b> — where Kendra opens for you. It lists what to put right on each of your POVs, the most urgent first, each with a button to the place it is done; the daily email lists the same things.</li>
+    <li><b>Start on <a href="#/todo">My to do</a></b> — where Kendra opens for you (a manager also has <a href="#/todo/team">Team to do</a>: what each SE under them has to put right). It lists what to put right on each of your POVs, the most urgent first, each with a button to the place it is done; the daily email lists the same things.</li>
     <li><b>Change what is wrong where you see it.</b> The pencil <svg viewBox="0 0 24 24" width="14" height="14" style="vertical-align:-2px" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.5 3.5l4 4L8 20H4v-4z"/><path d="M14 6l4 4"/></svg> beside a POV’s name, dates, ACV, closing quarter, account manager or SFDC task link changes it right there.</li>
     <li><b>After each meeting,</b> open the POV → Notes &amp; tasks: write what was done and the next steps, then <b>Email the notes</b> — the email is drafted and the notes PDF attached.</li>
     <li><b>Before the end date,</b> mark each success criterion met or not, then Complete the POV and record its result.</li>

@@ -46,7 +46,7 @@ function teamHtml(team) {
   const waiting = team.filter((s) => s.items);
   const total = team.reduce((n, s) => n + s.items, 0);
   return `<section class="td-team">
-    <div class="td-team-head"><h2>Your team</h2><span class="muted small">${total ? `${total} thing${total === 1 ? '' : 's'} to put right across ${waiting.length} of ${team.length} SE${team.length === 1 ? '' : 's'}` : `All ${team.length} SE${team.length === 1 ? ' is' : 's are'} up to date`}</span></div>
+    <div class="td-team-head"><h2>By SE</h2><span class="muted small">${total ? `${total} thing${total === 1 ? '' : 's'} to put right across ${waiting.length} of ${team.length} SE${team.length === 1 ? '' : 's'}` : `All ${team.length} SE${team.length === 1 ? ' is' : 's are'} up to date`}</span></div>
     ${team
       .map(
         (s) => `<details class="panel td-se" ${s.bad ? 'open' : ''}>
@@ -56,6 +56,26 @@ function teamHtml(team) {
       )
       .join('')}
   </section>`;
+}
+
+/** On My to do, for a manager: one line to the team's. */
+function teamLink(team) {
+  if (!team?.length) return '';
+  const n = team.reduce((t, x) => t + x.items, 0);
+  return `<p class="small muted td-foot"><a href="#/todo/team">Team to do</a>: ${n ? `${n} thing${n === 1 ? '' : 's'} to put right across your team` : 'your team is up to date'}.</p>`;
+}
+
+/** Team to do: a manager's page, a bucket per SE under them. */
+function teamPageHtml(d) {
+  if (!d) return '<p class="muted">Reading your team’s POVs…</p>';
+  const name = (d.name || state.session?.user?.name || '').split(' ')[0];
+  const n = (d.team ?? []).reduce((t, x) => t + x.items, 0);
+  const head = `<div class="td-head">
+    <div><h1>Team to do</h1>
+    <p class="muted">${d.team?.length ? (n ? `What the SEs under you${name ? `, ${esc(name)},` : ''} have to put right, a bucket per SE: urgent ones first. Each Open goes to the place it is done; it leaves this list as soon as the SE saves it.` : 'Everyone on your team is up to date.') : 'Nobody under you carries an open POV.'}</p></div>
+    <div class="td-links"><a class="btn" href="#/todo">My to do</a><a class="btn ghost" href="#/dashboard">Go to the Portfolio</a></div>
+  </div>`;
+  return `${head}${teamHtml(d.team)}`;
 }
 
 function pageHtml(d) {
@@ -68,9 +88,7 @@ function pageHtml(d) {
     <p class="muted">${n ? `${n} thing${n === 1 ? '' : 's'} to put right on ${d.povs.length} of your ${d.open} POV${d.open === 1 ? '' : 's'}${bad ? ` — <b class="td-badtext">${bad} first</b>, in red` : ''}. Each button opens the place it is done; it leaves this list as soon as it is saved.` : d.open ? `All ${d.open} of your POVs are up to date. Thank you.` : 'You have no open POVs of your own.'}</p></div>
     <div class="td-links"><a class="btn ${n ? '' : 'primary'}" href="#/dashboard">Go to the Portfolio</a><a class="btn ghost" href="#/settings/guide">User guide</a></div>
   </div>`;
-  // A manager with no POV of their own: only the team.
-  if (!n && !d.open && d.team?.length) return `${head}${teamHtml(d.team)}`;
-  if (!n) return `${head}<section class="panel td-empty"><div class="td-check" aria-hidden="true">✓</div><p>Nothing is waiting on you.${d.upToDate ? ` ${d.upToDate} POV${d.upToDate === 1 ? '' : 's'} checked.` : ''}</p></section>${teamHtml(d.team)}`;
+  if (!n) return `${head}<section class="panel td-empty"><div class="td-check" aria-hidden="true">✓</div><p>Nothing is waiting on you.${d.upToDate ? ` ${d.upToDate} POV${d.upToDate === 1 ? '' : 's'} checked.` : ''}</p></section>${teamLink(d.team)}`;
   let first = true;
   const cards = d.povs
     .map((p) => {
@@ -85,18 +103,19 @@ function pageHtml(d) {
       </section>`;
     })
     .join('');
-  return `${head}${cards}${d.upToDate ? `<p class="small muted td-foot">${d.upToDate} other POV${d.upToDate === 1 ? ' is' : 's are'} up to date.</p>` : ''}${teamHtml(d.team)}`;
+  return `${head}${cards}${d.upToDate ? `<p class="small muted td-foot">${d.upToDate} other POV${d.upToDate === 1 ? ' is' : 's are'} up to date.</p>` : ''}${teamLink(d.team)}`;
 }
 
-export async function renderTodo(main, { crumbs }) {
-  crumbs('<h2 style="font-size:16px">To do</h2>');
+export async function renderTodo(main, { crumbs, team = false }) {
+  crumbs(`<h2 style="font-size:16px">${team ? 'Team to do' : 'My to do'}</h2>`);
   const draw = () => {
-    const html = `<div class="td">${pageHtml(last)}</div>`;
+    const html = `<div class="td">${team ? teamPageHtml(last) : pageHtml(last)}</div>`;
     if (main.tdHtml !== html || !main.querySelector('.td')) {
       main.innerHTML = html;
       main.tdHtml = html;
     }
   };
+  main.tdDraw = draw;
   draw();
   last = await api('/todo');
   draw();
@@ -119,7 +138,7 @@ export async function renderTodo(main, { crumbs }) {
     if (!ok) return;
     toast(b.dataset.eml ? 'Draft downloaded: open it, check it and press Send' : 'Marked as sent');
     last = await api('/todo');
-    draw();
+    main.tdDraw();
     document.dispatchEvent(new CustomEvent('cc:rerender'));
   });
 }

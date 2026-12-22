@@ -779,7 +779,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     const base = {
       id: opp.id,
       name: opp.name,
-      region: regionOf(opp.ownerId),
+      // The sales region the SE's team counts in (as on Insights), else the SE's own region.
+      region: salesRegionOf(opp.ownerId),
       customer: opp.customer,
       stage: opp.stage,
       povResult: opp.povResult ?? '',
@@ -861,6 +862,11 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     const n = (x) => String(x ?? '').trim().toLowerCase();
     if (!n(want)) return true;
     return n(have) === n(want) || n(have).split(/[^a-z0-9]+/).includes(n(want));
+  }
+  /** The sales region a person counts in (their team's, from the FTR command center or as an Admin gave it), else their own region. */
+  function salesRegionOf(userId) {
+    const r = regionOf(userId);
+    return (settings().salesRegions ?? []).find((x) => r && inRegion(r, x)) ?? r;
   }
   /** The regions the open POVs' SEs have, and how many POVs each: to see what does not fall in a sales region. */
   function regionsSeen(rows) {
@@ -2348,7 +2354,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         g.list.push({ id: r.id, customer: r.customer, owner: r.owner.name, status: st, label: r.status?.label ?? '', tone: r.status?.tone ?? '', stage: r.stage, acv: r.acv ?? null });
       }
       const byQuarter = [...quarters.values()].map((g) => ({ ...g, amount: Math.round(g.amount) })).sort((a, b) => (a.quarter || '9999').localeCompare(b.quarter || '9999'));
-      return send(res, 200, { at: o.at, ...rollups(rows, { teamOf, regionOf }), more, effectiveness, effectivenessParts: EFFECTIVENESS_PARTS, badges: BADGES, byQuarter, statuses: STATUSES.map(([key, label, tone]) => ({ key, label, tone })), leftOut: o.rows.filter((r) => r.insightsOff).length, regionsSeen: regionsSeen(counted), regions: settings().salesRegions?.length ? settings().salesRegions : [...new Set(o.rows.map((r) => r.region).filter(Boolean))].sort() });
+      return send(res, 200, { at: o.at, ...rollups(rows, { teamOf, regionOf: salesRegionOf }), more, effectiveness, effectivenessParts: EFFECTIVENESS_PARTS, badges: BADGES, byQuarter, statuses: STATUSES.map(([key, label, tone]) => ({ key, label, tone })), leftOut: o.rows.filter((r) => r.insightsOff).length, regionsSeen: regionsSeen(counted), regions: settings().salesRegions?.length ? settings().salesRegions : [...new Set(o.rows.map((r) => r.region).filter(Boolean))].sort() });
     }
     // Notes from the SE's manager on a POV: an action for the SE; the SE marks it done and replies.
     if (route === 'POST /opportunities/:id/manager-notes') {
@@ -2447,7 +2453,10 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         const hits = mine.flatMap((p) => p.items.filter((i) => guideStepOf(i.key) === st.key).map((i) => ({ id: p.id, customer: p.customer, text: i.text, action: i.action, href: `#/opp/${encodeURIComponent(p.id)}/${i.tab}`, level: i.level })));
         return { ...st, count: hits.length, items: hits.slice(0, 5) };
       });
-      return send(res, 200, { povs: mine.length, steps: steps.filter((st) => st.key !== 'other' || st.count) });
+      // A manager's badge also counts what their team has to put right (the To do page lists it, a bucket per SE).
+      const below = teamBelow(user);
+      const team = below.reduce((n, u) => n + seToday(u).items, 0);
+      return send(res, 200, { povs: mine.length, steps: steps.filter((st) => st.key !== 'other' || st.count), team, hasTeam: below.length > 0 });
     }
     // The SE's to-do list (the page they land on): every POV of theirs with something to put right, each with a link
     // straight to where it is done. The same checks as the daily email.
@@ -2461,9 +2470,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
           .sort((a, b) => b.items.filter((i) => i.level === 'bad').length - a.items.filter((i) => i.level === 'bad').length || b.items.length - a.items.length || String(a.customer).localeCompare(String(b.customer)));
       const povs = shape(t.povs);
       // A manager also sees what each SE under them has to put right: one bucket per SE, most to do first.
-      const team = [...users.descendants(user.id)]
-        .map((uid) => users.get(uid))
-        .filter((u) => u && u.active !== false)
+      const team = teamBelow(user)
         .map((u) => {
           const st = seToday(u);
           const list = shape(st.povs);
@@ -3467,6 +3474,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   /** Whether an SE's daily emails are on: on for Kendra, and not turned off by their supervisor for the team. */
   const teamMailOn = (se) => dailyCfg().enabled !== false && users.get(se.managerId)?.prefs?.teamMail !== false;
   /** One SE today: their POVs with what to put right, their effectiveness, and whether all is up to date. */
+  /** Everyone active under a person (their whole tree), for the team's to-dos. */
+  const teamBelow = (who) => [...users.descendants(who.id)].map((uid) => users.get(uid)).filter((u) => u && u.active !== false);
   const seToday = (se, now = Date.now()) => {
     const owned = opps.raw().filter((o) => o.ownerId === se.id && !o.insightsOff);
     const list = owned.map((o) => ({ opp: o, row: row(o, now) }));

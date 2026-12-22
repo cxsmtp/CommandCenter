@@ -2,12 +2,45 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
-## 1.0.177 · 2026-12-22
+## 1.0.181 · 2026-12-22
 
 **The email reader uses the fixed nodemailer too; nothing changes in how Kendra works**
 
 - mailparser (which reads incoming emails) brought its own nodemailer 10.6.0, open to CVE-2026-156110 (Checkmarx One:
   High); it now shares Kendra's nodemailer 10.6.9, where that is fixed
+## 1.0.180 · 2026-12-22
+
+**My to do and Team to do**
+
+- The menu has My to do for everyone: what is left on your own POVs, with its own count
+- Managers (anyone with people under them) also have Team to do: its own page, a bucket per SE under them, with the
+  team's count on its badge. The two counts are no longer added together
+- My to do links to Team to do in one line at the bottom for a manager
+
+## 1.0.179 · 2026-12-22
+
+**Portfolio: the sales region on every POV**
+
+- Each POV shows the sales region its SE's team counts in, the same as Insights: next to the SE in the list, and as
+  the Sales region column in the table (shown by default; it can be hidden under Columns)
+- The Portfolio's filter and grouping are by Sales region too
+
+## 1.0.178 · 2026-12-22
+
+**Insights: by sales region, the one each team counts in**
+
+- The Insights filter is Every sales region, and Roll-up groups by Sales region, Team (who people report to) or SE
+- A person counts in the sales region of their FTR command center team (as matched, or as an Admin gave it in
+  Settings → Linked apps → Teams and their sales regions), so Insights and the teams agree. The note on POVs in no
+  sales region says where to give their team one. Nobody's data changes
+
+## 1.0.177 · 2026-12-22
+
+**The To do badge counts a manager's team too**
+
+- For a team lead, leader, VP or Admin, the number on To do in the menu is what is left on their own POVs plus what
+  everyone under them has to put right (the Your team buckets on the To do page). Hovering it says how many are whose.
+  An SE's badge counts only their own, as before
 
 ## 1.0.176 · 2026-12-22
 
