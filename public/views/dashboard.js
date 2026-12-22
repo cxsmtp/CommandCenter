@@ -116,7 +116,8 @@ function paint(main, owner) {
     (!q || [r.customer, r.name, r.owner.name, r.accountManager?.name, r.tenant?.tenant, ...r.managers.map((m) => m.name)].join(' ').toLowerCase().includes(q));
   const everyRow = o.rows.filter(matches).sort(byUrgency);
   const tabCounts = Object.fromEntries(PTABS.map(([k, , t]) => [k, everyRow.filter(t).length]));
-  const ptab = PTABS.some(([k]) => k === ui.ptab) ? ui.ptab : 'progress';
+  // Until a tab is picked: managers (anyone with people under them) start on All, SEs on In progress.
+  const ptab = PTABS.some(([k]) => k === ui.ptab) ? ui.ptab : isManager() ? 'all' : 'progress';
   const all = sortRows(everyRow.filter(PTABS.find(([k]) => k === ptab)[2]));
   const counts = Object.fromEntries(Object.entries(FOCUS).map(([k, f]) => [k, o.rows.filter((r) => !isClosed(r) && f.test(r)).length]));
   const filters = activeFilters(owner, regions);
@@ -152,6 +153,7 @@ const FOCUS = {
   ending: { label: 'end within 7 days', tone: 'warn', test: (r) => r.stage === 'pov' && r.daysLeft !== null && r.daysLeft <= 7 },
   proven: { label: 'proven', tone: 'ok', test: (r) => r.status?.key === 'proven' },
 };
+const isManager = () => ['team_lead', 'leader', 'vp', 'admin'].includes(state.session?.user?.role);
 // The Portfolio's tabs: what is running (the default), what is planned or on hold, what is over, and all of them.
 const PTABS = [
   ['progress', 'In progress', (r) => r.stage === 'pov'],

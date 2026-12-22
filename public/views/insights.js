@@ -82,7 +82,8 @@ export async function renderInsights(main, { crumbs }) {
         .join('')}</tbody></table></div><p class="small muted pad">Each figure is how many of the SE’s POVs, of how many: never a score, so nobody is ranked on a number they cannot check. Open an SE for the POVs behind each.</p>`
     : '<p class="muted pad">Nobody you see carries a POV yet.</p>';
   const loadHtml = `<table class="itable"><thead><tr><th>SE</th><th class="n" title="POVs running">Running</th><th class="n" title="Ending within 14 days">≤14 d</th><th class="n" title="Must-haves not met yet, in their running POVs">Musts open</th><th class="n">Behind</th><th class="n">Blocked</th><th class="n" title="Completed, no result recorded">Awaiting</th></tr></thead><tbody>${m.workload.map((w) => `<tr><td><b>${esc(w.name)}</b></td><td class="n">${w.running}</td><td class="n">${w.endingSoon}</td><td class="n">${w.openMust}</td><td class="n ${w.behind ? 'warn-t' : ''}">${w.behind}</td><td class="n ${w.blocked ? 'bad-t' : ''}">${w.blocked}</td><td class="n">${w.awaiting}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">Nobody carries a POV.</td></tr>'}</tbody></table>`;
-  const BY = [['region', 'Region'], ['team', 'Team'], ['se', 'SE']];
+  // Team: the team the FTR command center gives each person (kept as their region). Team lead: who they report to.
+  const BY = [['region', 'Team'], ['team', 'Team lead'], ['se', 'SE']];
   const by = BY.some(([k]) => k === ui.by) ? ui.by : 'region';
   const rows = { region: d.byRegion, team: d.byTeam, se: d.bySe }[by];
   const rollHtml = `<div class="seg mini" role="group" aria-label="Group by">${BY.map(([k, l]) => `<button data-by="${k}" aria-pressed="${by === k}">${l}</button>`).join('')}</div>
@@ -93,7 +94,7 @@ export async function renderInsights(main, { crumbs }) {
 
   main.innerHTML = `<div class="ins2">
     <div class="ins2-bar"><span class="muted small">Each POV’s status comes from its records: criteria met and their planned dates, its end date, its tenant and its result. Nothing here is a guess or a score.${d.leftOut ? ` ${d.leftOut} POV${d.leftOut === 1 ? ' is' : 's are'} left out of Insights (marked on the POV).` : ''}${rv.linked ? ` Amounts are from the Salesforce report imported ${rv.reportAt ? esc(day(rv.reportAt)) : ''}.` : ''}</span><button class="btn sm" id="iHow" type="button">How it is counted</button><span class="spacer"></span>
-      <select id="iRegion" aria-label="Region"><option value="">Every region</option>${regions.map((r) => `<option ${ui.region === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></div>
+      <select id="iRegion" aria-label="Team"><option value="">Every team</option>${regions.map((r) => `<option ${ui.region === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></div>
     ${regionNote(d)}
     <div class="kpis">${kpis.map((k) => `<div class="kpi ${k.tone}" title="${esc(k.hint)}"><span class="kl">${k.label}</span><b class="kv">${k.value}</b>${k.d}${k.sp}</div>`).join('')}</div>
     <div class="ins2-grid">
@@ -137,7 +138,7 @@ function regionNote(d) {
   const out = (d.regionsSeen ?? []).filter((g) => !g.inSales);
   if (!out.length) return '';
   const n = out.reduce((t, g) => t + g.povs, 0);
-  return `<div class="notice-box small" style="margin:0 0 12px"><b>${n} open POV${n === 1 ? '' : 's'} ${n === 1 ? 'is' : 'are'} in no sales region</b>, so ${n === 1 ? 'it shows' : 'they show'} only under Every region. A POV is in the region of its SE: ${out.map((g) => `${g.region ? `“${esc(g.region)}”` : 'no region'} (${g.povs}: ${esc(g.people.join(', '))})`).join(' · ')}. Set each person’s region to ${esc((d.regions ?? []).join(', '))} on People (or the FTR command center’s team region), or add the region in Settings → General.</div>`;
+  return `<div class="notice-box small" style="margin:0 0 12px"><b>${n} open POV${n === 1 ? '' : 's'} ${n === 1 ? 'is' : 'are'} in no team</b>, so ${n === 1 ? 'it shows' : 'they show'} only under Every team. A POV is in the team of its SE: ${out.map((g) => `${g.region ? `“${esc(g.region)}”` : 'no team'} (${g.povs}: ${esc(g.people.join(', '))})`).join(' · ')}. Set each person’s team to ${esc((d.regions ?? []).join(', '))} on People (or in the FTR command center), or add the team in Settings → General (Sales regions).</div>`;
 }
 
 /** How each status and figure is counted. */

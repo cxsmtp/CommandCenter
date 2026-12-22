@@ -2,6 +2,15 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.174 · 2026-12-22
+
+**Managers start on All; Insights says Team, as the FTR command center does**
+
+- Portfolio: team leads, leaders, VPs and Admins open on the All tab until they pick a tab (SEs still open on In
+  progress). A tab someone already picked stays theirs
+- Insights: the team each person has in the FTR command center (kept as their region) is called Team: the filter is
+  Every team, and Roll-up groups by Team, Team lead (who they report to) or SE. Nothing in people's data changes
+
 ## 1.0.173 · 2026-12-22
 
 **Portfolio: an All tab**
