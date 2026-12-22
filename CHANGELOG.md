@@ -2,6 +2,14 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.173 · 2026-12-22
+
+**Portfolio: an All tab**
+
+- A fourth tab, All, after Completed & cancelled: every opportunity you can see at your level (your own as an SE,
+  your team's as a manager, everyone's as a leader or Admin), whatever its stage, with the same search, filters,
+  grouping and columns as the other tabs. The tab you last used is kept
+
 ## 1.0.172 · 2026-12-21
 
 **The customer's success criteria, imported, each with its business goal; Kendra offers to track them**

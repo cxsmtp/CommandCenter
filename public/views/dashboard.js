@@ -140,7 +140,7 @@ function paint(main, owner) {
       <button class="btn ghost" data-act="tools" aria-label="More actions">•••</button>
     </div>
     ${filters.length ? `<div class="chips">${filters.map(([k, label]) => `<button class="chip-x" data-clear="${k}" aria-label="Remove filter ${esc(label)}">${esc(label)}</button>`).join('')}</div>` : ''}
-    ${table ? tableHtml(all, everyRow.length) : `<div class="list-scroll">${all.length ? groupedRows(all) : `<div class="panel empty-line" style="padding:16px">${ui.focus || filters.length || q ? 'Nothing matches. <button class="btn sm" data-act="reset">Show everything</button>' : `Nothing ${ptab === 'progress' ? 'in progress' : ptab === 'planned' ? 'planned or on hold' : 'completed or cancelled'}.`}</div>`}</div>`}`;
+    ${table ? tableHtml(all, everyRow.length) : `<div class="list-scroll">${all.length ? groupedRows(all) : `<div class="panel empty-line" style="padding:16px">${ui.focus || filters.length || q ? 'Nothing matches. <button class="btn sm" data-act="reset">Show everything</button>' : `Nothing ${ptab === 'progress' ? 'in progress' : ptab === 'planned' ? 'planned or on hold' : ptab === 'all' ? 'yet' : 'completed or cancelled'}.`}</div>`}</div>`}`;
   wire(main, { owner, regions });
   wireReportCard(main, o.reportCard, { rows: o.rows, onSe: (id, open) => { if (id) ui.owner = id; else ui.rcOpen = open; save(); if (id) redraw(); } });
   if (table) wireTable(main, all);
@@ -152,11 +152,13 @@ const FOCUS = {
   ending: { label: 'end within 7 days', tone: 'warn', test: (r) => r.stage === 'pov' && r.daysLeft !== null && r.daysLeft <= 7 },
   proven: { label: 'proven', tone: 'ok', test: (r) => r.status?.key === 'proven' },
 };
-// The Portfolio's three tabs: what is running (the default), what is planned or on hold, and what is over (last).
+// The Portfolio's tabs: what is running (the default), what is planned or on hold, what is over, and all of them.
 const PTABS = [
   ['progress', 'In progress', (r) => r.stage === 'pov'],
   ['planned', 'Planned & on hold', (r) => ['first_call', 'discovery', 'technical', 'on_hold'].includes(r.stage)],
   ['done', 'Completed & cancelled', (r) => ['completed', 'won', 'lost', 'cancelled'].includes(r.stage)],
+  // Every opportunity the person can see at their level (their own, their team's, everyone's), whatever its stage.
+  ['all', 'All', () => true],
 ];
 const today = () => new Date().toISOString().slice(0, 10);
 /** A POV not finished whose end date has passed: planned ones were not started in time, running ones overran. */
