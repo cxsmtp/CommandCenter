@@ -2,6 +2,15 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.178 · 2026-12-22
+
+**Insights: by sales region, the one each team counts in**
+
+- The Insights filter is Every sales region, and Roll-up groups by Sales region, Team (who people report to) or SE
+- A person counts in the sales region of their FTR command center team (as matched, or as an Admin gave it in
+  Settings → Linked apps → Teams and their sales regions), so Insights and the teams agree. The note on POVs in no
+  sales region says where to give their team one. Nobody's data changes
+
 ## 1.0.177 · 2026-12-22
 
 **The To do badge counts a manager's team too**

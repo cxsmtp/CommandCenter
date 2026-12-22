@@ -862,6 +862,11 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     if (!n(want)) return true;
     return n(have) === n(want) || n(have).split(/[^a-z0-9]+/).includes(n(want));
   }
+  /** The sales region a person counts in (their team's, from the FTR command center or as an Admin gave it), else their own region. */
+  function salesRegionOf(userId) {
+    const r = regionOf(userId);
+    return (settings().salesRegions ?? []).find((x) => r && inRegion(r, x)) ?? r;
+  }
   /** The regions the open POVs' SEs have, and how many POVs each: to see what does not fall in a sales region. */
   function regionsSeen(rows) {
     const sales = settings().salesRegions ?? [];
@@ -2348,7 +2353,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         g.list.push({ id: r.id, customer: r.customer, owner: r.owner.name, status: st, label: r.status?.label ?? '', tone: r.status?.tone ?? '', stage: r.stage, acv: r.acv ?? null });
       }
       const byQuarter = [...quarters.values()].map((g) => ({ ...g, amount: Math.round(g.amount) })).sort((a, b) => (a.quarter || '9999').localeCompare(b.quarter || '9999'));
-      return send(res, 200, { at: o.at, ...rollups(rows, { teamOf, regionOf }), more, effectiveness, effectivenessParts: EFFECTIVENESS_PARTS, badges: BADGES, byQuarter, statuses: STATUSES.map(([key, label, tone]) => ({ key, label, tone })), leftOut: o.rows.filter((r) => r.insightsOff).length, regionsSeen: regionsSeen(counted), regions: settings().salesRegions?.length ? settings().salesRegions : [...new Set(o.rows.map((r) => r.region).filter(Boolean))].sort() });
+      return send(res, 200, { at: o.at, ...rollups(rows, { teamOf, regionOf: salesRegionOf }), more, effectiveness, effectivenessParts: EFFECTIVENESS_PARTS, badges: BADGES, byQuarter, statuses: STATUSES.map(([key, label, tone]) => ({ key, label, tone })), leftOut: o.rows.filter((r) => r.insightsOff).length, regionsSeen: regionsSeen(counted), regions: settings().salesRegions?.length ? settings().salesRegions : [...new Set(o.rows.map((r) => r.region).filter(Boolean))].sort() });
     }
     // Notes from the SE's manager on a POV: an action for the SE; the SE marks it done and replies.
     if (route === 'POST /opportunities/:id/manager-notes') {
