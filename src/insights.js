@@ -178,7 +178,7 @@ export function rollups(rows, { teamOf, regionOf, now = Date.now() } = {}) {
       lost: rows.filter((r) => r.stage === 'lost').length,
     },
     revenue,
-    byRegion: group((r) => regionOf(r.owner.id) || 'No region set'),
+    byRegion: group((r) => regionOf(r.owner.id) || 'No team set'),
     byTeam: group((r) => teamOf(r.owner.id)),
     bySe: group((r) => r.owner.name),
     commonGaps: [...gapCounts.values()].sort((a, b) => b.count - a.count).slice(0, 8),

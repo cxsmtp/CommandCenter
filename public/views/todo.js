@@ -15,8 +15,10 @@ const split = (action) => {
   return m ? [m[1], m[2]] : [action, ''];
 };
 
-function itemHtml(i, first, oppId) {
+function itemHtml(i, first, oppId, other = false) {
   const [what, where] = split(i.action);
+  // Someone else's: what is to be done and a way to the place; the SE does it (no notes sent for them).
+  if (other) return `<li class="td-item ${i.level}"><span class="td-dot" aria-hidden="true"></span><div class="td-text"><b>${esc(i.text)}</b><span class="small muted">${esc(i.step)} · ${esc(what)}${where ? ` (${esc(where)})` : ''}</span></div><a class="btn ghost td-go" href="${esc(i.href)}">Open ${ARROW}</a></li>`;
   // Meeting notes not sent yet: the email is downloaded as a draft (the PDF attached) and sent from the SE's own mail —
   // Kendra never emails a customer itself — or marked as sent another way.
   const notes = i.key.startsWith('send-notes-') ? i.key.slice('send-notes-'.length) : '';
@@ -30,6 +32,32 @@ function itemHtml(i, first, oppId) {
   </li>`;
 }
 
+/** One POV's card: its name, stage, whether it is late, and what is to be put right. */
+function povCard(p, mkItem) {
+  return `<section class="panel td-pov">
+        <header><a href="#/opp/${encodeURIComponent(p.id)}" class="td-name">${esc(p.customer)}</a>${stageBadge(p.stage)}${p.late ? '<span class="badge bad">Past its end date</span>' : ''}<span class="td-n">${p.items.length}</span></header>
+        <ul class="td-list">${p.items.map(mkItem).join('')}</ul>
+      </section>`;
+}
+
+/** The manager's team: a bucket per SE with what they have to put right, those with the most urgent first. */
+function teamHtml(team) {
+  if (!team?.length) return '';
+  const waiting = team.filter((s) => s.items);
+  const total = team.reduce((n, s) => n + s.items, 0);
+  return `<section class="td-team">
+    <div class="td-team-head"><h2>Your team</h2><span class="muted small">${total ? `${total} thing${total === 1 ? '' : 's'} to put right across ${waiting.length} of ${team.length} SE${team.length === 1 ? '' : 's'}` : `All ${team.length} SE${team.length === 1 ? ' is' : 's are'} up to date`}</span></div>
+    ${team
+      .map(
+        (s) => `<details class="panel td-se" ${s.bad ? 'open' : ''}>
+      <summary><b>${esc(s.name)}</b>${s.team && s.team !== s.name ? `<span class="small muted">${esc(s.team)}’s team</span>` : ''}<span class="spacer"></span>${s.bad ? `<span class="badge bad">${s.bad} urgent</span>` : ''}${s.items ? `<span class="td-n">${s.items}</span>` : '<span class="small ok-t">✓ Up to date</span>'}<span class="muted small">${s.open} open POV${s.open === 1 ? '' : 's'}</span></summary>
+      <div class="td-se-body">${s.povs.length ? s.povs.map((p) => povCard(p, (i) => itemHtml(i, false, p.id, true))).join('') : '<p class="small muted" style="margin:0">Nothing waiting on them.</p>'}</div>
+    </details>`,
+      )
+      .join('')}
+  </section>`;
+}
+
 function pageHtml(d) {
   const name = (d?.name || state.session?.user?.name || '').split(' ')[0];
   if (!d) return '<p class="muted">Reading your POVs…</p>';
@@ -40,7 +68,9 @@ function pageHtml(d) {
     <p class="muted">${n ? `${n} thing${n === 1 ? '' : 's'} to put right on ${d.povs.length} of your ${d.open} POV${d.open === 1 ? '' : 's'}${bad ? ` — <b class="td-badtext">${bad} first</b>, in red` : ''}. Each button opens the place it is done; it leaves this list as soon as it is saved.` : d.open ? `All ${d.open} of your POVs are up to date. Thank you.` : 'You have no open POVs of your own.'}</p></div>
     <div class="td-links"><a class="btn ${n ? '' : 'primary'}" href="#/dashboard">Go to the Portfolio</a><a class="btn ghost" href="#/settings/guide">User guide</a></div>
   </div>`;
-  if (!n) return `${head}<section class="panel td-empty"><div class="td-check" aria-hidden="true">✓</div><p>Nothing is waiting on you.${d.upToDate ? ` ${d.upToDate} POV${d.upToDate === 1 ? '' : 's'} checked.` : ''}</p></section>`;
+  // A manager with no POV of their own: only the team.
+  if (!n && !d.open && d.team?.length) return `${head}${teamHtml(d.team)}`;
+  if (!n) return `${head}<section class="panel td-empty"><div class="td-check" aria-hidden="true">✓</div><p>Nothing is waiting on you.${d.upToDate ? ` ${d.upToDate} POV${d.upToDate === 1 ? '' : 's'} checked.` : ''}</p></section>${teamHtml(d.team)}`;
   let first = true;
   const cards = d.povs
     .map((p) => {
@@ -55,7 +85,7 @@ function pageHtml(d) {
       </section>`;
     })
     .join('');
-  return `${head}${cards}${d.upToDate ? `<p class="small muted td-foot">${d.upToDate} other POV${d.upToDate === 1 ? ' is' : 's are'} up to date.</p>` : ''}`;
+  return `${head}${cards}${d.upToDate ? `<p class="small muted td-foot">${d.upToDate} other POV${d.upToDate === 1 ? ' is' : 's are'} up to date.</p>` : ''}${teamHtml(d.team)}`;
 }
 
 export async function renderTodo(main, { crumbs }) {

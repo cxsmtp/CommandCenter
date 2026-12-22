@@ -2,17 +2,43 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
-## 1.0.173 · 2026-12-21
+## 1.0.176 · 2026-12-22
 
 **Each team from the FTR command center counted in a sales region you pick**
 
 - Settings → Linked apps → Teams and their sales regions: every team read from the FTR command center, with its
   leaders and people, the region it has there, and the sales region it counts in here (AMA, AMS, Europe…)
-- Pick a sales region for a team: its people and every team below it count in it in Insights, People and the daily
-  emails, at once and at every hourly read; changes save as you pick them and are recorded in the audit log
+- Pick a sales region for a team: its people and every team below it count in it in Insights (Team), People and
+  the daily emails, at once and at every hourly read; changes save as you pick them and are recorded in the audit log
 - Teams left "as set there" work as before; nothing changes until an Admin picks one, and the FTR command center
   itself is not changed
 - Insights' note on POVs in no sales region points to this table
+
+## 1.0.175 · 2026-12-22
+
+**To do: a manager sees their team's to-dos, a bucket per SE**
+
+- Under your own list, Your team: one bucket for every SE under you (the whole tree for leaders, VPs and Admins), with
+  how many things each has to put right and how many are urgent; SEs with urgent ones first and open
+- Inside, each SE's POVs with the same items as on their own To do page, each with Open to the place it is done.
+  Sending meeting notes stays with the SE
+
+## 1.0.174 · 2026-12-22
+
+**Managers start on All; Insights says Team, as the FTR command center does**
+
+- Portfolio: team leads, leaders, VPs and Admins open on the All tab until they pick a tab (SEs still open on In
+  progress). A tab someone already picked stays theirs
+- Insights: the team each person has in the FTR command center (kept as their region) is called Team: the filter is
+  Every team, and Roll-up groups by Team, Team lead (who they report to) or SE. Nothing in people's data changes
+
+## 1.0.173 · 2026-12-22
+
+**Portfolio: an All tab**
+
+- A fourth tab, All, after Completed & cancelled: every opportunity you can see at your level (your own as an SE,
+  your team's as a manager, everyone's as a leader or Admin), whatever its stage, with the same search, filters,
+  grouping and columns as the other tabs. The tab you last used is kept
 
 ## 1.0.172 · 2026-12-21
 
