@@ -1959,6 +1959,9 @@ test('To do: each of the SE’s POVs with something to put right, every item wit
   assert.equal(sam.items, t.items);
   assert.deepEqual(sam.povs.map((p) => p.id), t.povs.map((p) => p.id));
   assert.ok(!(await call('se1', '/api/todo')).body.team.some((x) => x.id === ids.lead), 'never upwards');
+  // The lead's To do badge counts the team's items too; an SE's counts only their own.
+  assert.equal((await call('tl', '/api/guide')).body.team, lead.team.reduce((n, x) => n + x.items, 0));
+  assert.equal((await call('se1', '/api/guide')).body.team, 0);
   assert.equal((await call('anon', '/api/todo')).status, 401);
 });
 

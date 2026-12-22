@@ -14,9 +14,12 @@ const BOOK = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke
 
 /** The side menu's one item: the user guide, and what is left to do today. */
 function navItem(g) {
-  const n = todoOf(g);
+  const mine = todoOf(g);
+  const team = g?.team ?? 0;
+  const n = mine + team;
   const on = location.hash.startsWith('#/todo');
-  return `<a href="#/todo" ${on ? 'aria-current="page"' : ''} title="${n ? `${n} things to put right on your POVs, each with a link to where it is done` : 'Nothing waiting on you'}"><span class="ico">${CHECK}</span>To do${n ? `<span class="badge-n">${n}</span>` : ''}</a>`;
+  const tip = n ? [mine ? `${mine} to put right on your POVs` : '', team ? `${team} on your team’s` : ''].filter(Boolean).join(', ') + ': each with a link to where it is done' : 'Nothing waiting on you or your team';
+  return `<a href="#/todo" ${on ? 'aria-current="page"' : ''} title="${esc(tip)}"><span class="ico">${CHECK}</span>To do${n ? `<span class="badge-n">${n}</span>` : ''}</a>`;
 }
 
 /** Puts the menu item in place at once, then today's counts (at most every 20 s; 3 s after a change). */

@@ -2,6 +2,14 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.177 · 2026-12-22
+
+**The To do badge counts a manager's team too**
+
+- For a team lead, leader, VP or Admin, the number on To do in the menu is what is left on their own POVs plus what
+  everyone under them has to put right (the Your team buckets on the To do page). Hovering it says how many are whose.
+  An SE's badge counts only their own, as before
+
 ## 1.0.176 · 2026-12-22
 
 **Each team from the FTR command center counted in a sales region you pick**

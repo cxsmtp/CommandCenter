@@ -2447,7 +2447,9 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         const hits = mine.flatMap((p) => p.items.filter((i) => guideStepOf(i.key) === st.key).map((i) => ({ id: p.id, customer: p.customer, text: i.text, action: i.action, href: `#/opp/${encodeURIComponent(p.id)}/${i.tab}`, level: i.level })));
         return { ...st, count: hits.length, items: hits.slice(0, 5) };
       });
-      return send(res, 200, { povs: mine.length, steps: steps.filter((st) => st.key !== 'other' || st.count) });
+      // A manager's badge also counts what their team has to put right (the To do page lists it, a bucket per SE).
+      const team = teamBelow(user).reduce((n, u) => n + seToday(u).items, 0);
+      return send(res, 200, { povs: mine.length, steps: steps.filter((st) => st.key !== 'other' || st.count), team });
     }
     // The SE's to-do list (the page they land on): every POV of theirs with something to put right, each with a link
     // straight to where it is done. The same checks as the daily email.
@@ -2461,9 +2463,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
           .sort((a, b) => b.items.filter((i) => i.level === 'bad').length - a.items.filter((i) => i.level === 'bad').length || b.items.length - a.items.length || String(a.customer).localeCompare(String(b.customer)));
       const povs = shape(t.povs);
       // A manager also sees what each SE under them has to put right: one bucket per SE, most to do first.
-      const team = [...users.descendants(user.id)]
-        .map((uid) => users.get(uid))
-        .filter((u) => u && u.active !== false)
+      const team = teamBelow(user)
         .map((u) => {
           const st = seToday(u);
           const list = shape(st.povs);
@@ -3467,6 +3467,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   /** Whether an SE's daily emails are on: on for Kendra, and not turned off by their supervisor for the team. */
   const teamMailOn = (se) => dailyCfg().enabled !== false && users.get(se.managerId)?.prefs?.teamMail !== false;
   /** One SE today: their POVs with what to put right, their effectiveness, and whether all is up to date. */
+  /** Everyone active under a person (their whole tree), for the team's to-dos. */
+  const teamBelow = (who) => [...users.descendants(who.id)].map((uid) => users.get(uid)).filter((u) => u && u.active !== false);
   const seToday = (se, now = Date.now()) => {
     const owned = opps.raw().filter((o) => o.ownerId === se.id && !o.insightsOff);
     const list = owned.map((o) => ({ opp: o, row: row(o, now) }));
