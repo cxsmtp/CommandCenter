@@ -2454,8 +2454,9 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         return { ...st, count: hits.length, items: hits.slice(0, 5) };
       });
       // A manager's badge also counts what their team has to put right (the To do page lists it, a bucket per SE).
-      const team = teamBelow(user).reduce((n, u) => n + seToday(u).items, 0);
-      return send(res, 200, { povs: mine.length, steps: steps.filter((st) => st.key !== 'other' || st.count), team });
+      const below = teamBelow(user);
+      const team = below.reduce((n, u) => n + seToday(u).items, 0);
+      return send(res, 200, { povs: mine.length, steps: steps.filter((st) => st.key !== 'other' || st.count), team, hasTeam: below.length > 0 });
     }
     // The SE's to-do list (the page they land on): every POV of theirs with something to put right, each with a link
     // straight to where it is done. The same checks as the daily email.

@@ -2,6 +2,15 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.180 · 2026-12-22
+
+**My to do and Team to do**
+
+- The menu has My to do for everyone: what is left on your own POVs, with its own count
+- Managers (anyone with people under them) also have Team to do: its own page, a bucket per SE under them, with the
+  team's count on its badge. The two counts are no longer added together
+- My to do links to Team to do in one line at the bottom for a manager
+
 ## 1.0.179 · 2026-12-22
 
 **Portfolio: the sales region on every POV**
