@@ -779,7 +779,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     const base = {
       id: opp.id,
       name: opp.name,
-      region: regionOf(opp.ownerId),
+      // The sales region the SE's team counts in (as on Insights), else the SE's own region.
+      region: salesRegionOf(opp.ownerId),
       customer: opp.customer,
       stage: opp.stage,
       povResult: opp.povResult ?? '',

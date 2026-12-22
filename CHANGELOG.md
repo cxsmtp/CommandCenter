@@ -2,6 +2,14 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.179 · 2026-12-22
+
+**Portfolio: the sales region on every POV**
+
+- Each POV shows the sales region its SE's team counts in, the same as Insights: next to the SE in the list, and as
+  the Sales region column in the table (shown by default; it can be hidden under Columns)
+- The Portfolio's filter and grouping are by Sales region too
+
 ## 1.0.178 · 2026-12-22
 
 **Insights: by sales region, the one each team counts in**

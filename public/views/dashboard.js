@@ -105,13 +105,13 @@ function paint(main, owner) {
     return;
   }
 
-  const regions = [...new Set(o.rows.map((r) => r.region || 'No region'))].sort();
+  const regions = [...new Set(o.rows.map((r) => r.region || 'No sales region'))].sort();
   if (ui.region && !regions.includes(ui.region)) ui.region = '';
   const q = (ui.q ?? '').toLowerCase();
   const isClosed = (r) => ['won', 'lost', 'cancelled'].includes(r.stage);
   const matches = (r) =>
     (!ui.stage || r.stage === ui.stage) &&
-    (!ui.region || (r.region || 'No region') === ui.region) &&
+    (!ui.region || (r.region || 'No sales region') === ui.region) &&
     (!ui.focus || FOCUS[ui.focus].test(r)) &&
     (!q || [r.customer, r.name, r.owner.name, r.accountManager?.name, r.tenant?.tenant, ...r.managers.map((m) => m.name)].join(' ').toLowerCase().includes(q));
   const everyRow = o.rows.filter(matches).sort(byUrgency);
@@ -233,7 +233,7 @@ function rowsHtml(rows) {
       const pct = p.total ? Math.round((100 * p.met) / p.total) : 0;
       return `<a class="pov${ui.open === r.id ? ' selected' : ''}${late(r) ? ' late' : ''}" href="${wide() ? `#/dashboard?open=${esc(r.id)}` : `#/opp/${esc(r.id)}`}">
         <span class="dot ${tone}" aria-hidden="true"></span>
-        <span class="who">${oppName(r)}<span>${nameChip(r.owner.name, { note: 'SE' })}${r.accountManager ? ` ${nameChip(r.accountManager.name, { note: 'account manager' })}` : ''}${esc(r.tenant ? ` · ${r.tenant.tenant}` : r.stage === 'pov' ? ' · no tenant yet' : '')}</span>${taskLink(r)}${lateBadge(r)}</span>
+        <span class="who">${oppName(r)}<span>${nameChip(r.owner.name, { note: 'SE' })}${r.accountManager ? ` ${nameChip(r.accountManager.name, { note: 'account manager' })}` : ''}${r.region ? ` <span class="tag" title="Sales region">${esc(r.region)}</span>` : ''}${esc(r.tenant ? ` · ${r.tenant.tenant}` : r.stage === 'pov' ? ' · no tenant yet' : '')}</span>${taskLink(r)}${lateBadge(r)}</span>
         <span class="stg"><span>${stageText(r)}${days(r) ? ` · ${days(r)}` : ''}</span></span>
         <span class="crit">${p.total ? `<span class="meter" title="${p.met} of ${p.total} criteria met"><i style="width:${pct}%"></i></span><span class="n">${p.met}/${p.total}</span>` : '<span class="muted">—</span>'}</span>
         <span class="dts">${datesLine(r) || '<span class="muted">—</span>'}</span>
@@ -377,7 +377,7 @@ const COLS = [
   { key: 'am', label: 'Account manager', short: 'AM', tip: 'Account manager: as on the POV team (Customer tab), else as picked in the FTR command center, else the opportunity owner in the Salesforce report', on: true, filter: 'select', v: (r) => r.accountManager?.name ?? '', html: (r) => `${r.accountManager ? nameChip(r.accountManager.name, { email: r.accountManager.email, note: { report: 'from Salesforce', ftr: 'from the FTR command center' }[r.accountManager.from] ?? 'account manager' }) : '<span class="muted">—</span>'}${pen(r, 'am', 'the account manager')}` },
   { key: 'amFrom', label: 'Account manager from', short: 'AM from', tip: 'Where the account manager comes from: the POV team, the FTR command center or the Salesforce report', on: false, filter: 'select', v: (r) => (r.accountManager ? ({ report: 'Salesforce', ftr: 'FTR command center', team: 'POV team' })[r.accountManager.from] ?? 'POV team' : '') },
   { key: 'manager', label: 'Manager', on: false, filter: 'select', v: (r) => r.managers?.[0]?.name ?? '', html: (r) => nameChip(r.managers?.[0]?.name ?? '') || '—' },
-  { key: 'region', label: 'Region', on: false, filter: 'select', v: (r) => r.region || '' },
+  { key: 'region', label: 'Sales region', short: 'Region', tip: 'The sales region the SE’s team counts in (as on Insights)', on: true, filter: 'select', v: (r) => r.region || '' },
   { key: 'stage', label: 'Stage', on: false, filter: 'select', v: (r) => state.meta.stages[r.stage] ?? r.stage, html: (r) => stageBadge(r.stage) },
   { key: 'start', label: 'POV start', on: false, filter: 'text', v: (r) => r.startDate || '', html: (r) => (r.startDate ? day(r.startDate) : '—') },
   { key: 'end', label: 'POV end', on: false, filter: 'text', v: (r) => r.endDate || '', html: (r) => (r.endDate ? day(r.endDate) : '—') },
@@ -659,7 +659,7 @@ function openFilters(owner, regions) {
   openDialog(
     `<form class="dbody" id="filtersForm"><h2>Filters</h2>
       <label class="field">Whose POVs<select name="owner">${peopleOptions(owner, { any: true, anyLabel: state.session.user.role === 'associate' ? 'Mine' : 'Everyone I can see' })}</select></label>
-      ${regions.length > 1 ? `<label class="field">Region${sel('region', [['', 'Every region'], ...regions.map((x) => [x, x])], ui.region ?? '')}</label>` : ''}
+      ${regions.length > 1 ? `<label class="field">Sales region${sel('region', [['', 'Every sales region'], ...regions.map((x) => [x, x])], ui.region ?? '')}</label>` : ''}
       <label class="field">Stage${sel('stage', [['', 'Every stage'], ...Object.entries(state.meta.stages)], ui.stage ?? '')}</label>
       <label class="field">Group by${sel('groupBy', Object.entries(GROUPS), groupOf())}</label>
       <div class="dialog-actions"><button type="button" class="btn ghost" data-reset>Clear all</button><span class="spacer"></span><button class="btn primary">Show</button></div>
@@ -731,7 +731,7 @@ async function openResults() {
   );
 }
 
-const GROUPS = { stage: 'Stage', quarter: 'Closing quarter', owner: 'SE', team: 'Team (manager)', region: 'Region', health: 'Health', outlook: 'Status', endMonth: 'End month', apma: 'APMA report', task: 'SFDC task link', none: 'No grouping' };
+const GROUPS = { stage: 'Stage', quarter: 'Closing quarter', owner: 'SE', team: 'Team (manager)', region: 'Sales region', health: 'Health', outlook: 'Status', endMonth: 'End month', apma: 'APMA report', task: 'SFDC task link', none: 'No grouping' };
 const groupOf = () => Object.keys(GROUPS).find((k) => k === ui.groupBy) ?? 'stage';
 const STAGE_ORDER = ['pov', 'first_call', 'discovery', 'technical', 'on_hold', 'completed', 'won', 'lost', 'cancelled'];
 // A POV's status from facts (no score): its word, and on hover the reasons and the facts it rests on.
@@ -740,7 +740,7 @@ const statusPill = (r) => (r.status ? `<span class="spill ${esc(r.status.tone)}"
 const groupKey = (by, r) =>
   by === 'owner' ? r.owner.name
   : by === 'team' ? r.managers[0]?.name ?? r.owner.name
-  : by === 'region' ? r.region || r.tenant?.regionLabel || 'No region'
+  : by === 'region' ? r.region || 'No sales region'
   : by === 'stage' ? state.meta.stages[r.stage] ?? r.stage
   : by === 'outlook' ? r.status?.label ?? 'No status'
   : by === 'health' ? healthOf(r)
