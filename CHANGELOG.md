@@ -2,6 +2,13 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.177 · 2026-12-22
+
+**The email reader uses the fixed nodemailer too; nothing changes in how Kendra works**
+
+- mailparser (which reads incoming emails) brought its own nodemailer 10.6.0, open to CVE-2026-156110 (Checkmarx One:
+  High); it now shares Kendra's nodemailer 10.6.9, where that is fixed
+
 ## 1.0.176 · 2026-12-22
 
 **Each team from the FTR command center counted in a sales region you pick**
