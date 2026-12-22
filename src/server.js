@@ -182,7 +182,9 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         const r = await linkGet(`${l.ftrUrl}/link/kendra/directory`, { headers: { 'X-Link-Pass': pass, Accept: 'application/json' }, pin: l.certPin?.fingerprint });
         const body = r.body;
         if (!r.ok) throw new Error(body.error || `The FTR command center answered ${r.status}.`);
-        const counts = users.syncDirectory(body);
+        const counts = users.syncDirectory(body, { teamRegions: settings().teamRegions ?? {} });
+        // Kept so an Admin can give each team its sales region, and so that applies at once without another read.
+        db.write('ftrDirectory', { at: new Date().toISOString(), teams: body.teams ?? [], people: body.people ?? [] });
         audit.record(by, 'people', `Teams from the FTR command center: ${counts.added} added, ${counts.updated} changed, ${counts.off} turned off`);
         return save({ at: new Date().toISOString(), ok: true, teams: (body.teams ?? []).length, people: (body.people ?? []).length, ...counts });
       } catch (error) {
@@ -877,6 +879,34 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     const u = users.get(userId);
     if (u?.region) return u.region;
     return users.chain(userId).find((m) => m.region)?.region ?? '';
+  }
+  /**
+   * The teams last read from the FTR command center, top first: their leaders, how many people, the region they have
+   * there, and the sales region they count in here (given by an Admin, else matched from theirs, else from above).
+   */
+  function ftrTeams() {
+    const dir = db.read('ftrDirectory', null);
+    if (!dir?.teams?.length) return null;
+    const given = settings().teamRegions ?? {};
+    const sales = settings().salesRegions ?? [];
+    const byId = new Map(dir.teams.map((t) => [t.id, t]));
+    const names = new Map((dir.people ?? []).map((p) => [p.id, p.name || p.email]));
+    const depth = (t, seen = new Set()) => (t?.parentId && byId.has(t.parentId) && !seen.has(t.id) ? (seen.add(t.id), 1 + depth(byId.get(t.parentId), seen)) : 0);
+    // What a person in the team gets, worked out as the import does (users.syncDirectory), then matched to a sales region.
+    const up = (t) => { const c = []; const seen = new Set(); while (t && !seen.has(t.id)) { seen.add(t.id); c.push(t); t = byId.get(t.parentId); } return c; };
+    const out = [];
+    const walk = (parentId) => {
+      for (const t of dir.teams.filter((x) => (x.parentId && byId.has(x.parentId) ? x.parentId : null) === parentId).sort((a, b) => String(a.name).localeCompare(String(b.name)))) {
+        const chain = up(t);
+        const below = chain.filter((x) => depth(x) >= 1);
+        const givenAt = chain.find((x) => given[x.id]);
+        const raw = givenAt ? given[givenAt.id] : below.find((x) => x.region)?.region || below.find((x) => depth(x) === 1)?.name || chain.find((x) => x.region)?.region || '';
+        out.push({ id: t.id, name: t.name, depth: depth(t), region: t.region ?? '', given: given[t.id] ?? '', reads: raw, countsIn: sales.find((x) => raw && inRegion(raw, x)) ?? '', fromAbove: Boolean(givenAt && givenAt.id !== t.id), leaders: (t.leaderIds ?? []).map((id) => names.get(id)).filter(Boolean), people: (dir.people ?? []).filter((p) => p.teamId === t.id).length });
+        walk(t.id);
+      }
+    };
+    walk(null);
+    return { at: dir.at, teams: out };
   }
   /** A person's team: named after their team lead (or their manager, whoever that is). */
   function teamOf(userId) {
@@ -1632,7 +1662,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     if (route === 'GET /settings/link') {
       need(user, 'settings.manage');
       const l = linkSettings();
-      return send(res, 200, { ftrUrl: l.ftrUrl, hasKey: Boolean(l.key), at: l.at, by: l.by, ready: linkReady(), here: process.env.CC_PUBLIC_URL || '', teams: l.teams, domains: l.domains, lastSync: l.lastSync, certPin: l.certPin ?? null, notLinked: notInDirectory(l.lastSync) });
+      return send(res, 200, { ftrTeams: ftrTeams(), salesRegions: settings().salesRegions ?? [], ftrUrl: l.ftrUrl, hasKey: Boolean(l.key), at: l.at, by: l.by, ready: linkReady(), here: process.env.CC_PUBLIC_URL || '', teams: l.teams, domains: l.domains, lastSync: l.lastSync, certPin: l.certPin ?? null, notLinked: notInDirectory(l.lastSync) });
     }
     // The FTR command center's own certificate (self-signed inside the network): seen, then trusted by its fingerprint.
     if (route === 'GET /settings/link/cert') {
@@ -1666,6 +1696,25 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       audit.record(user, 'settings', `Trusted the FTR command center’s certificate (${now.subject}, SHA-256 ${now.fingerprint.slice(0, 23)}…)`);
       syncTeams(user).catch(() => {});
       return send(res, 200, { certPin: all.link.certPin });
+    }
+    // Each team read from the FTR command center, with its leaders and the sales region it counts in.
+    if (route === 'PUT /settings/link/team-region') {
+      need(user, 'settings.manage');
+      const b = await readBody(req);
+      const dir = db.read('ftrDirectory', null);
+      const team = dir?.teams?.find((t) => t.id === String(b.teamId ?? ''));
+      if (!team) throw fail(404, 'That team is not among those read from the FTR command center: sync the teams first.');
+      const region = text(b.region ?? '', 40);
+      const all = fullSettings();
+      if (region && !(all.salesRegions ?? DEFAULT_SETTINGS.salesRegions).includes(region)) throw fail(400, `“${region}” is not one of the sales regions (Settings → General).`);
+      const before = all.teamRegions?.[team.id] ?? '';
+      all.teamRegions = { ...(all.teamRegions ?? {}) };
+      if (region) all.teamRegions[team.id] = region;
+      else delete all.teamRegions[team.id];
+      db.write('settings', all);
+      const counts = users.syncDirectory(dir, { teamRegions: all.teamRegions });
+      audit.record(user, 'settings', `Team “${team.name}” counts in the sales region: ${before || 'as in the FTR command center'} → ${region || 'as in the FTR command center'} (${counts.updated} people changed)`);
+      return send(res, 200, { teams: ftrTeams(), updated: counts.updated });
     }
     if (route === 'POST /settings/link/sync') {
       need(user, 'settings.manage');
