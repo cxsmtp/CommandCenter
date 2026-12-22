@@ -1951,6 +1951,14 @@ test('To do: each of the SE’s POVs with something to put right, every item wit
       if (/\(Edit details\)$/.test(i.action)) assert.match(i.href, /\?edit=1$/, 'opens the details form');
     }
   }
+  assert.deepEqual(t.team, [], 'an SE with nobody under them has no team');
+  // Their team lead sees a bucket per SE, with the same items as the SE's own list.
+  const lead = (await call('tl', '/api/todo')).body;
+  const sam = lead.team.find((x) => x.id === ids.se1);
+  assert.ok(sam, 'the SE is in the lead’s team');
+  assert.equal(sam.items, t.items);
+  assert.deepEqual(sam.povs.map((p) => p.id), t.povs.map((p) => p.id));
+  assert.ok(!(await call('se1', '/api/todo')).body.team.some((x) => x.id === ids.lead), 'never upwards');
   assert.equal((await call('anon', '/api/todo')).status, 401);
 });
 

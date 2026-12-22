@@ -2,6 +2,15 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.175 · 2026-12-22
+
+**To do: a manager sees their team's to-dos, a bucket per SE**
+
+- Under your own list, Your team: one bucket for every SE under you (the whole tree for leaders, VPs and Admins), with
+  how many things each has to put right and how many are urgent; SEs with urgent ones first and open
+- Inside, each SE's POVs with the same items as on their own To do page, each with Open to the place it is done.
+  Sending meeting notes stays with the SE
+
 ## 1.0.174 · 2026-12-22
 
 **Managers start on All; Insights says Team, as the FTR command center does**

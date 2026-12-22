@@ -2405,11 +2405,24 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     if (route === 'GET /todo') {
       const t = seToday(user);
       const title = Object.fromEntries(GUIDE.map((g) => [g.key, g.title]));
-      const povs = t.povs
-        .filter((p) => p.items.length)
-        .map((p) => ({ id: p.id, customer: p.customer, stage: p.stage, late: p.late, items: p.items.map(({ level, key, text, action, tab }) => ({ level, key, text, action, step: title[guideStepOf(key)] ?? 'Other', href: `#/opp/${encodeURIComponent(p.id)}/${tab}${/\(Edit details\)\s*$/.test(action) ? '?edit=1' : ''}` })) }))
-        .sort((a, b) => b.items.filter((i) => i.level === 'bad').length - a.items.filter((i) => i.level === 'bad').length || b.items.length - a.items.length || String(a.customer).localeCompare(String(b.customer)));
-      return send(res, 200, { povs, open: t.povs.length, upToDate: t.povs.length - povs.length, items: t.items, name: user.name });
+      const shape = (list) =>
+        list
+          .filter((p) => p.items.length)
+          .map((p) => ({ id: p.id, customer: p.customer, stage: p.stage, late: p.late, items: p.items.map(({ level, key, text, action, tab }) => ({ level, key, text, action, step: title[guideStepOf(key)] ?? 'Other', href: `#/opp/${encodeURIComponent(p.id)}/${tab}${/\(Edit details\)\s*$/.test(action) ? '?edit=1' : ''}` })) }))
+          .sort((a, b) => b.items.filter((i) => i.level === 'bad').length - a.items.filter((i) => i.level === 'bad').length || b.items.length - a.items.length || String(a.customer).localeCompare(String(b.customer)));
+      const povs = shape(t.povs);
+      // A manager also sees what each SE under them has to put right: one bucket per SE, most to do first.
+      const team = [...users.descendants(user.id)]
+        .map((uid) => users.get(uid))
+        .filter((u) => u && u.active !== false)
+        .map((u) => {
+          const st = seToday(u);
+          const list = shape(st.povs);
+          return { id: u.id, name: u.name, team: teamOf(u.id), open: st.povs.length, items: st.items, bad: list.reduce((n, p) => n + p.items.filter((i) => i.level === 'bad').length, 0), povs: list };
+        })
+        .filter((x) => x.open)
+        .sort((a, b) => b.bad - a.bad || b.items - a.items || a.name.localeCompare(b.name));
+      return send(res, 200, { povs, open: t.povs.length, upToDate: t.povs.length - povs.length, items: t.items, name: user.name, team });
     }
     if (route === 'GET /daily-mail') {
       const cfg = dailyCfg();

@@ -616,3 +616,15 @@ iframe.mailprev { width: 100%; height: 60vh; border: 1px solid var(--line, #e5e7
 }
 .td-acts { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 @media (max-width: 640px) { .td-acts { grid-column: 2; justify-content: flex-start; } }
+/* To do: the manager's team, a bucket per SE */
+.td-team { margin-top: 22px; display: grid; gap: 10px; }
+.td-team-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.td-team-head h2 { margin: 0; font-size: 17px; }
+.td-se { padding: 0; overflow: hidden; }
+.td-se > summary { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 14px; cursor: pointer; list-style: none; }
+.td-se > summary::-webkit-details-marker { display: none; }
+.td-se > summary::before { content: '›'; display: inline-block; transition: transform .15s; color: var(--muted, #888); }
+.td-se[open] > summary::before { transform: rotate(90deg); }
+.td-se > summary .td-n { margin-left: 0; }
+.td-se-body { display: grid; gap: 10px; padding: 0 14px 14px; }
+.td-se-body .td-pov { box-shadow: none; }
