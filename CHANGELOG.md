@@ -2,6 +2,29 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.182 · 2026-12-23
+
+**Light Mission Zero, Light Credit Guard and the customer view**
+
+- A POV has a **Light Mission Zero** tab after Tenant: the workbench of Mission Zero, light. Choose projects and their
+  branches (the primary branch unless you pick another), load the findings first detected in the last 7, 10 or 30
+  days (never more) from every engine, then **AI Triage all** or **AI Remediate all confirmed** in one click. Each run
+  is planned first and costs what it says; the POV's credit pool and the tenant's credits are checked, and a finding
+  is never sent twice. The verdicts, fixes and pull requests are followed as they come (every 20 seconds while AI
+  works), with the credits used and the hours saved. **Download the report** gives the customer one page
+- A **Light Credit Guard** tab: where the tenant's credits went in the last 7, 10 or 30 days (by action, user,
+  project and application) and budgets on them, for a user, a group, a project, an application or the whole tenant,
+  on all credits, AI Triage & Remediation, or Fusion. A budget used up can be restricted (the users' AI roles removed,
+  or Fusion and Auto Triage turned off on the projects) and lifted, which gives back exactly what was changed; a
+  budget can restrict by itself. Watched only by default. A light version to show during the POV, not a production
+  control
+- **Open for the customer** opens the POV on its own page to share on screen: no menu, no search, no notifications,
+  nothing about any other customer; just Light Mission Zero, Light Credit Guard and the success criteria. Close the
+  tab when the meeting ends
+- The **Salesforce opportunity ID** shows under the Salesforce link, with Copy. It is the POV's key: a new POV, or a
+  link changed to one, may not take an ID another POV has (POVs that already share one stay as they are)
+- Every load, run, budget, restriction, lift and report is in the audit log
+
 ## 1.0.181 · 2026-12-22
 
 **The email reader uses the fixed nodemailer too; nothing changes in how Kendra works**

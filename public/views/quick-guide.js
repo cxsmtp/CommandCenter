@@ -65,6 +65,8 @@ const SECTIONS = () => [
     <li><b>Overview</b> — where it stands, what your manager asked, and the one next step (the blue button).</li>
     <li><b>Criteria</b> — each success criterion, its evidence from the tenant, and met / not met.</li>
     <li><b>Tenant</b> — what Checkmarx One shows: scans, findings, people, credits. Refresh reads it now.</li>
+    <li><b>Light Mission Zero</b> — choose projects and branches, load the findings first detected in the last 7, 10 or 30 days, then <b>AI Triage all</b> or <b>AI Remediate all confirmed</b> in one click (planned first: nothing is spent until you confirm). It follows the verdicts and fixes as they come, with the credits and the hours saved, and <b>Download the report</b> gives the customer one page. <b>Open for the customer</b> opens the POV on its own page to share your screen: no menu and nothing about any other customer; close the tab when the meeting ends.</li>
+    <li><b>Light Credit Guard</b> — where the credits went (by action, user, project, application) and budgets on them: for a user, a group, a project, an application or the whole tenant; all credits, AI Triage &amp; Remediation, or Fusion. When one is used up, <b>Restrict</b> removes the user’s AI roles or turns Fusion and Auto Triage off on the projects; <b>Lift</b> gives back exactly what was changed. A light version to show during the POV.</li>
     <li><b>AI &amp; value</b> — what the AI features did and the time they saved.</li>
     <li><b>Notes &amp; tasks</b> — notes, tasks and the meetings with the customer (calendar invites, notes, the notes PDF and its email).</li>
     <li><b>Customer</b> — the stakeholders and POV team, the customer logo, and emails written from the POV.</li>

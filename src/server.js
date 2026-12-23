@@ -64,6 +64,9 @@ import { Audit } from './audit.js';
 import { zip } from './zip.js';
 import { gzipSync } from 'node:zlib';
 import { AiActions } from './ai-actions.js';
+import { LightMissionZero } from './light-mz.js';
+import { CreditGuard } from './credit-guard.js';
+import { lightReport } from './light-report.js';
 import { valueOf, ratesFor, cleanRates, totalValue, VALUE_DEFAULTS } from './value.js';
 import { spawn } from 'node:child_process';
 import { criteriaForecast, creditsForecast, activityForecast, portfolioForecast } from './forecast.js';
@@ -89,7 +92,8 @@ const KINDS = new Set(['stakeholders', 'sessions', 'notes', 'tasks', 'criteria']
 const POLLED_STAGES = new Set(['pov']);
 const DEFAULT_SETTINGS = { orgName: 'Kendra', refreshMinutes: 15, defaultTheme: 'orbit', defaultMode: 'light', lookForAll: false, weeklyDrafts: true, reportStyle: 'classic', salesRegions: ['AMA', 'AMS', 'Europe'] };
 
-export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT, 'data'), collectFn, verifyKey = defaultVerify, secureCookies = process.env.CC_SECURE_COOKIES === 'true', updaterOptions = null, backupOptions = null, startBackground = true, tls = false } = {}) {
+export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT, 'data'), collectFn, verifyKey = defaultVerify, secureCookies = process.env.CC_SECURE_COOKIES === 'true', updaterOptions = null, backupOptions = null, startBackground = true, tls = false, clientFor = null } = {}) {
+  const SEV_RANK = (v) => { const i = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'INFO'].indexOf(v); return i < 0 ? 9 : i; };
   // HTTPS served here (src/tls.js): the given certificate, else a self-signed one; cookies are then always Secure.
   const cert = tls ? tlsOptions(dataDir) : null;
   if (cert) secureCookies = true;
@@ -348,7 +352,9 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     const rid = acting.getStore()?.rid;
     trail.change({ by: who?.id ?? '', byName: who?.name ?? 'Kendra', role: who?.role ?? '', type: 'opportunity', what, opp: opp.id, customer: opp.customer, ...(rid ? { rid } : {}) });
   };
-  const ai = new AiActions({ db });
+  const ai = new AiActions({ db, ...(clientFor ? { clientFor } : {}) });
+  const lmz = new LightMissionZero({ db, ...(clientFor ? { clientFor } : {}) });
+  const guard = new CreditGuard({ db, ...(clientFor ? { clientFor } : {}) });
   const orgRates = () => ratesFor(db.read('settings', {}).valueRates ?? {});
   const valueFor = (opp, live = opp.tenant ? monitor.live(opp.id) : null) => (live?.summary ? valueOf({ credits: monitor.snapshot(opp.id)?.credits, summary: live.summary, backlog: monitor.snapshot(opp.id)?.findings?.ai ?? null, ledger: ai.ledger(opp.id), rates: ratesFor(db.read('settings', {}).valueRates ?? {}, opp.valueRates ?? {}) }) : null);
   const updater = new Updater({ dataDir, currentVersion: VERSION, restart: () => gracefulExit(RESTART_CODE, 'update'), ...(updaterOptions ?? {}) });
@@ -835,6 +841,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       creditUse: live?.summary?.credits ? { used: live.summary.credits.used ?? null, available: live.summary.credits.available ?? null, total: live.summary.credits.total ?? null, used30d: live.summary.credits.used30d ?? null } : null,
       projection: projectionOf(opp),
       sfId: sfOppIdOf(opp),
+      sfIdFull: opportunityIdOf(opp.salesforceUrl),
     };
     const snap = opp.tenant ? monitor.snapshot(opp.id) : null;
     base.status = povStatus(opp, base, { now });
@@ -2657,6 +2664,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       if (!sub && m === 'DELETE') {
         opps.remove(user, id, s);
         ai.forget(id);
+        lmz.forget(id);
+        guard.forget(id);
         monitor.forget(id);
         return send(res, 200, { ok: true });
       }
@@ -3046,6 +3055,117 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
           monitor.refresh(id, { force: true }).catch(() => {});
           notify({ id });
           return send(res, 200, { result, ...state() });
+        }
+      }
+      // ——— Light Mission Zero: load findings, AI on all of them, follow it ———
+      if (sub === 'lmz') {
+        viewOpp(user, id);
+        const raw = opps.get(id);
+        const canRun = opps.canEdit(user, raw, s) && users.can(user, 'ai.run', s);
+        const conn = () => {
+          if (!raw.tenant) throw fail(400, 'Connect a Checkmarx One tenant first (the Tenant tab).');
+          return opps.connection(id);
+        };
+        const tenantLeft = async () => {
+          try {
+            const info = await (clientFor ?? ((c) => new CxClient(c)))(conn()).request('/api/credits/info', { retries: 1 });
+            return Number.isFinite(Number(info?.available)) ? Number(info.available) : null;
+          } catch {
+            return null;
+          }
+        };
+        const view = () => {
+          const kept = lmz.saved(id);
+          const load = lmz.loaded(id);
+          return { hasTenant: Boolean(raw.tenant), canRun, scope: kept.scope, summary: load ? lmz.summarise(load) : kept.summary, live: Boolean(load), findings: load ? load.findings.slice().sort((a, b) => SEV_RANK(a.severity) - SEV_RANK(b.severity) || (a.foundAt < b.foundAt ? 1 : -1)).slice(0, 300) : [], progress: lmz.progressOf(id), pool: ai.pool(raw), ledger: [...ai.ledger(id)].reverse().slice(0, 50).map(({ alternateIds, ...e }) => e), value: valueFor(raw), rates: ratesFor(db.read('settings', {}).valueRates ?? {}, raw.valueRates ?? {}) };
+        };
+        if (!parts[3] && m === 'GET') return send(res, 200, view());
+        if (parts[3] === 'projects' && m === 'GET') return send(res, 200, { projects: await lmz.projects(raw, conn(), { force: url.searchParams.get('force') === '1' }) });
+        if (parts[3] === 'branches' && m === 'GET') return send(res, 200, { branches: await lmz.branches(conn(), text(url.searchParams.get('project'), 100)) });
+        if (parts[3] === 'load' && m === 'POST') {
+          const b = await readBody(req);
+          const load = await lmz.load(raw, conn(), { projectIds: b.projectIds, branchFor: b.branchFor ?? {}, days: Number(b.days) });
+          audit.record(user, 'tenant', `${raw.customer}: Light Mission Zero loaded ${load.findings.length} finding${load.findings.length === 1 ? '' : 's'} from ${load.projects.length} project${load.projects.length === 1 ? '' : 's'} (last ${load.days} days)`, { oppId: id });
+          return send(res, 200, view());
+        }
+        if (parts[3] === 'progress' && m === 'POST') {
+          await lmz.progress(raw, conn());
+          return send(res, 200, view());
+        }
+        if ((parts[3] === 'plan' || parts[3] === 'run') && m === 'POST') {
+          if (!canRun) throw fail(403, 'Your role may not run AI actions on this POV.');
+          const b = await readBody(req);
+          const loaded = lmz.forAi(id);
+          const severities = Array.isArray(b.severities) && b.severities.length ? b.severities : ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'];
+          const plan = ai.plan(raw, loaded, { action: b.action, projectIds: [], severities, tenantAvailable: await tenantLeft() });
+          const { selected, ...shown } = plan;
+          if (parts[3] === 'plan') return send(res, 200, { plan: shown });
+          if (!b.confirm || Number(b.credits) !== plan.credits) throw fail(409, `Confirm the run: it costs ${plan.credits} credits.`);
+          const result = await ai.run(raw, conn(), plan, user);
+          const sentIds = new Set(ai.ledger(id).filter((e) => ['charged', 'not-charged'].includes(e.outcome)).flatMap((e) => e.alternateIds ?? []));
+          lmz.track(id, plan.action, selected.filter((r) => sentIds.has(r.alternateId)));
+          const what = plan.action === 'triage' ? 'AI Triage' : 'AI Remediation';
+          audit.record(user, 'credits', `${raw.customer}: Light Mission Zero ${what} on ${result.sent} finding${result.sent === 1 ? '' : 's'}, ${result.charged} credits`, { oppId: id, failed: result.failed, jobs: result.jobs });
+          opps.mutate({ ...user, role: 'admin' }, id, s, (o) => (o.history ??= []).push({ at: new Date().toISOString(), by: user.id, what: `Light Mission Zero: ${what} on ${result.sent} finding${result.sent === 1 ? '' : 's'}, ${result.charged} credits${result.failed ? `, ${result.failed} failed` : ''}` }));
+          monitor.refresh(id, { force: true }).catch(() => {});
+          notify({ id });
+          return send(res, 200, { result, ...view() });
+        }
+        if (parts[3] === 'report' && m === 'GET') {
+          let cg = null;
+          if (raw.tenant) {
+            try {
+              const data = await guard.read(raw, opps.connection(id));
+              cg = { budgets: guard.status(id, data), breakdown: guard.breakdown(data, lmz.saved(id).scope?.days ?? 30), pool: data.pool };
+            } catch {}
+          }
+          const v = view();
+          const html = lightReport({ opp: raw, orgName: settings().orgName || 'Kendra', ...v, creditGuard: cg, by: user.name });
+          audit.record(user, 'export', `${raw.customer}: downloaded the Light Mission Zero report`, { oppId: id });
+          return file(res, `${raw.customer} - Light Mission Zero ${stampOf(new Date(), url.searchParams.get('tz'))}.html`, 'text/html; charset=utf-8', html, { 'Cache-Control': 'no-store' });
+        }
+      }
+      // ——— Light Credit Guard: budgets on the tenant's credits ———
+      if (sub === 'guard') {
+        viewOpp(user, id);
+        const raw = opps.get(id);
+        const canEdit = opps.canEdit(user, raw, s);
+        if (!raw.tenant) {
+          if (!parts[3] && m === 'GET') return send(res, 200, { hasTenant: false, canEdit, budgets: [], restrictions: [] });
+          throw fail(400, 'Connect a Checkmarx One tenant first (the Tenant tab).');
+        }
+        const days = [7, 10, 30].includes(Number(url.searchParams.get('days'))) ? Number(url.searchParams.get('days')) : 30;
+        const view = async (force = false) => {
+          const data = await guard.read(raw, opps.connection(id), { force });
+          const auto = canEdit ? await guard.enforce(raw, opps.connection(id), data) : [];
+          for (const r of auto) audit.record({ id: '', name: 'Light Credit Guard', role: 'system' }, 'credits', `${raw.customer}: Light Credit Guard restricted ${r.budget}: ${r.targets.map((t) => `${t.label} (${t.what})`).join('; ')}`, { oppId: id });
+          const st = guard.state(id);
+          return { hasTenant: true, canEdit, readAt: data.readAt, activityOk: data.activityOk, errors: data.errors, pool: data.pool, days, breakdown: guard.breakdown(data, days), budgets: guard.status(id, data), targets: guard.targets(data), restrictions: st.restrictions.slice().reverse().slice(0, 50).map((r) => ({ ...r, targets: r.targets.map(({ before, clientUuid, ...t }) => t) })) };
+        };
+        if (!parts[3] && m === 'GET') return send(res, 200, await view(url.searchParams.get('force') === '1'));
+        if (!canEdit) throw fail(403, 'Only the POV’s SE, their managers or an Admin may change its budgets.');
+        if (parts[3] === 'budgets' && (m === 'POST' || m === 'PUT')) {
+          const b = await readBody(req);
+          const data = await guard.read(raw, opps.connection(id));
+          const saved = guard.saveBudget(id, { ...b, id: m === 'PUT' ? parts[4] : undefined }, user, guard.targets(data));
+          audit.record(user, 'credits', `${raw.customer}: Light Credit Guard budget ${m === 'PUT' ? 'changed' : 'set'}: ${saved.kind === 'ai' ? 'AI Triage & Remediation' : saved.kind === 'fusion' ? 'Fusion' : 'all credits'} for ${saved.scope === 'tenant' ? 'the whole tenant' : `${saved.scope} ${saved.target.label}`}, ${saved.credits} credits over ${saved.days} days${saved.enforce ? ', restricts by itself' : ''}`, { oppId: id });
+          return send(res, 200, await view());
+        }
+        if (parts[3] === 'budgets' && m === 'DELETE' && parts[4]) {
+          const gone = guard.removeBudget(id, parts[4]);
+          audit.record(user, 'credits', `${raw.customer}: Light Credit Guard budget removed (${gone.scope === 'tenant' ? 'whole tenant' : `${gone.scope} ${gone.target.label}`})`, { oppId: id });
+          return send(res, 200, await view());
+        }
+        if (parts[3] === 'restrict' && m === 'POST' && parts[4]) {
+          const data = await guard.read(raw, opps.connection(id), { force: true });
+          const r = await guard.restrict(raw, opps.connection(id), parts[4], user, data);
+          audit.record(user, 'credits', `${raw.customer}: Light Credit Guard restricted ${r.budget}: ${r.targets.map((t) => `${t.label} (${t.what})`).join('; ')}`, { oppId: id, problems: r.problems });
+          return send(res, 200, { restricted: { targets: r.targets.length, problems: r.problems }, ...(await view()) });
+        }
+        if (parts[3] === 'lift' && m === 'POST' && parts[4]) {
+          const r = await guard.lift(raw, opps.connection(id), parts[4], user, await guard.read(raw, opps.connection(id), { force: true }));
+          audit.record(user, 'credits', `${raw.customer}: Light Credit Guard lifted a restriction: ${r.lifted} given back${r.problems.length ? `; not given back: ${r.problems.join('; ')}` : ''}`, { oppId: id });
+          return send(res, 200, { lifted: r, ...(await view(true)) });
         }
       }
       if (sub === 'results' && m === 'GET' && url.searchParams.get('final')) {

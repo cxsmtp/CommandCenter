@@ -5,12 +5,16 @@ const AM_ROLES = ['Account manager', 'Checkmarx sponsor'];
 const SE_ROLES = ['Solution engineer', 'Checkmarx technical lead'];
 import { feed } from './dashboard.js';
 import { aiTab, wireAiTab } from './ai-tab.js';
+import { lmzTab, mountLmz } from './lmz-tab.js';
+import { guardTab, mountGuard } from './guard-tab.js';
 import { getCatalog, capabilityPicker } from './new-opportunity.js';
 
 const TABS = [
   ['overview', 'Overview'],
   ['criteria', 'Criteria'],
   ['tenant', 'Tenant'],
+  ['lmz', 'Light Mission Zero'],
+  ['guard', 'Light Credit Guard'],
   ['ai', 'AI & value'],
   ['notes', 'Notes & tasks'],
   ['email', 'Customer'],
@@ -47,6 +51,7 @@ export async function renderOpportunity(main, id, tab, { crumbs, drawer = null }
           <span class="muted">${esc(r.owner.name)}${o.name !== o.customer ? ` · ${esc(o.name)}` : ''}${o.closeQuarter ? ` · closes ${esc(quarterLabel(o.closeQuarter))}` : ''}${Number.isFinite(o.acv) ? ` · <b class="acv">ACV ${esc(acvText(o.acv))}</b>` : ''}</span>
         </div>
         ${links.length || o.salesforce ? `<div class="opp-links">${links.join('')}${sfChip(o.salesforce)}</div>` : ''}
+        ${r.sfId ? `<div class="opp-sfid small"><span class="muted">Opportunity ID</span> <code title="The Salesforce opportunity ID, from its link: this POV’s key">${esc(r.sfIdFull || r.sfId)}</code> <button type="button" class="btn ghost xs" data-copy="${esc(r.sfIdFull || r.sfId)}" aria-label="Copy the opportunity ID">Copy</button></div>` : ''}
       </div>
       <div class="actions">${next ? `<button class="btn primary" data-next="${next.key}">${esc(next.label)}</button>` : ''}${d.canEdit && o.stage !== 'cancelled' && !['won', 'lost'].includes(o.stage) && (o.tenant || ['pov', 'completed', 'on_hold'].includes(o.stage)) ? '<button class="btn" data-act="cancel-pov">Cancel POV</button>' : ''}${d.canEdit ? '<button class="btn" data-act="edit">Edit</button><button class="btn ghost" data-act="opp-menu" aria-label="More">•••</button>' : '<span class="badge">View only</span>'}</div>
     </div>
@@ -54,6 +59,14 @@ export async function renderOpportunity(main, id, tab, { crumbs, drawer = null }
     <div id="tabBody">${VIEWS[active](d)}</div>`;
 
   for (const b of $$('[data-tab]', main)) b.addEventListener('click', () => (location.hash = tabHref(b.dataset.tab)));
+  main.querySelector('[data-copy]')?.addEventListener('click', async (e) => {
+    try {
+      await navigator.clipboard.writeText(e.currentTarget.dataset.copy);
+      toast('Opportunity ID copied');
+    } catch {
+      toast('Copy did not work here: select the ID instead.', { bad: true });
+    }
+  });
   main.querySelector('#stagePick')?.addEventListener('change', async (e) => {
     const to = e.target.value;
     e.target.value = o.stage; // until it is saved
@@ -1482,6 +1495,8 @@ const VIEWS = {
   overview,
   tenant,
   ai: () => aiTab(),
+  lmz: () => lmzTab(),
+  guard: () => guardTab(),
   criteria,
   notes: (d) => `${unsentBanner(d)}${notes(d)}<h2 class="sec-title">Sessions with the customer</h2>${sessions(d)}`,
   email: (d) => `${(d.opportunity.goals ?? []).length ? '<section class="panel talk-panel" id="talkTrack" hidden></section>' : ''}${email(d)}<details class="panel fold-panel" ${wants('discovery') ? 'open' : ''}><summary><h3>Discovery</h3><span class="small muted">goals, tools, what they want to see</span></summary><div class="body">${discovery(d)}</div></details>`,
@@ -1492,6 +1507,12 @@ const VIEWS = {
 const on = (root, sel, fn) => $$(sel, root).forEach((el) => el.addEventListener('click', (e) => fn(el, e)));
 
 const WIRES = {
+  lmz(main) {
+    mountLmz($('#lmzTab', main), oid());
+  },
+  guard(main) {
+    mountGuard($('#guardTab', main), oid());
+  },
   ai(main) {
     wireAiTab(main, oid(), { canEdit: current.canEdit, rerender });
   },

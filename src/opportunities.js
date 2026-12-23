@@ -215,6 +215,7 @@ export class Opportunities {
     if (opp.stage === 'pov') lockAtStart(opp);
     if (body.__draft) return opp;
     const all = this.#all();
+    sameSalesforce(opp, all);
     all.push(opp);
     this.#save(all);
     return opp;
@@ -315,7 +316,9 @@ export class Opportunities {
         opp.ownerId = body.ownerId;
         log(opp, actor, `Handed over to ${this.#users.get(body.ownerId)?.name ?? 'someone else'}`, this.onHistory);
       }
+      const sfBefore = opp.salesforceUrl ?? '';
       const changed = applyFields(opp, body);
+      if ((opp.salesforceUrl ?? '') !== sfBefore) sameSalesforce(opp, this.#all());
       if (opp.stage !== before.stage) {
         log(opp, actor, `Stage: ${STAGES[before.stage]} → ${STAGES[opp.stage]}`, this.onHistory);
         if (opp.stage === 'pov' && !opp.startDate) opp.startDate = new Date().toISOString().slice(0, 10);
@@ -812,6 +815,17 @@ const DISCOVERY_TEXT = ['goals', 'callDate', 'attendees', 'aiAssistants', 'curre
 const DISCOVERY_LISTS = ['scm', 'ci', 'tracking', 'ide', 'requested'];
 
 /** Plain fields from a request body; returns what changed. */
+/**
+ * The Salesforce opportunity ID (in its link) is a POV's key: a new POV, or a link changed to one, may not take an
+ * ID another POV has. POVs that already share one are left as they are.
+ */
+function sameSalesforce(opp, all) {
+  const id = opportunityIdOf(opp.salesforceUrl).slice(0, 15);
+  if (!id) return;
+  const other = all.find((o) => o.id !== opp.id && opportunityIdOf(o.salesforceUrl).slice(0, 15) === id);
+  if (other) throw fail(409, `Another POV has this Salesforce opportunity (${id}): ${other.customer}. Each opportunity ID belongs to one POV: open that one instead.`);
+}
+
 function applyFields(opp, b) {
   const changed = [];
   const set = (k, v) => {
