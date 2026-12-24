@@ -2,6 +2,14 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.184 · 2026-12-24
+
+**The email reader uses the fixed HTML parser; nothing changes in how Kendra works**
+
+- mailparser turns HTML emails into text with htmlparser2 and domutils 3.2.2, open to six denial-of-service CVEs
+  (CVE-2026-145158, -145164 to -145168; Checkmarx One: 2 High, 4 Medium) that a crafted email could reach; it now
+  uses htmlparser2 12 with domutils 4.1.2, where they are fixed. The text read from an email is the same
+
 ## 1.0.183 · 2026-12-24
 
 **Light Mission Zero and Light Credit Guard never slow the server down**
