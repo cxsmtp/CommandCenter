@@ -34,7 +34,8 @@ export async function meddicPage(body) {
     <section class="panel"><div class="head"><h3>1 · Bring Salesforce in</h3></div><div class="body stack" style="gap:10px">
       ${d.isAdmin ? `      <p class="small" style="margin:0"><b>Read everything from Salesforce</b> brings in the POV and the MEDDIC report for <b>all the POVs at once</b>, straight from Salesforce, with your own Salesforce sign-in. If Salesforce wants you to sign in (Okta) or to enter the verification code it sends, a Salesforce tab opens for it: enter it there and Kendra carries on by itself.${d.batches?.missing ? ` <span class="warn-t">${d.batches.missing} POV${d.batches.missing === 1 ? ' has' : 's have'} no Salesforce opportunity link, so ${d.batches.missing === 1 ? 'it is' : 'they are'} skipped; ${d.batches.missing === 1 ? 'its SE has' : 'their SEs have'} an urgent to-do to add it.</span>` : ''}</p>
       <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
-        <button class="btn primary" data-read ${downloads().length ? '' : 'disabled'}>Read everything from Salesforce</button>
+        <button class="btn primary" data-read ${downloads().length && !d.sfPausedUntil ? '' : 'disabled'}>Read everything from Salesforce</button>
+        ${d.sfPausedUntil ? `<span class="small warn-t" id="sfPaused">Salesforce stopped sending verification codes (too many in an hour): reads are held until ${esc(new Date(d.sfPausedUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}, so no more codes are used up. <a href="#" data-unpause>Try anyway</a></span>` : ''}
         <span class="small muted" id="sfLast">${d.lastRead ? `Last read ${esc(new Date(d.lastRead).toLocaleString())}` : ''}</span>
       </div>
       <div id="sfHelper"></div>
@@ -134,7 +135,7 @@ export async function meddicPage(body) {
     }
   };
   const hv = body.querySelector('#sfLast');
-  if (hv) setTimeout(() => (hv.textContent = [hv.textContent, helper() ? `Helper ${helper()}${helper() < '1.5.0' ? ' (1.5.0 needed)' : ''}` : 'Helper not added'].filter(Boolean).join(' · ')), 300);
+  if (hv) setTimeout(() => (hv.textContent = [hv.textContent, helper() ? `Helper ${helper()}${helper() < '1.6.0' ? ' (1.6.0 needed)' : ''}` : 'Helper not added'].filter(Boolean).join(' · ')), 300);
   body.querySelector('#sfLogBox')?.addEventListener('toggle', (e) => e.target.open && showLog());
   body.querySelector('[data-log="copy"]')?.addEventListener('click', async () => {
     try {
@@ -175,15 +176,22 @@ export async function meddicPage(body) {
     window.addEventListener('message', on);
     window.postMessage({ kendraSf: 'fetch', id, urls }, window.location.origin);
   });
+  body.querySelector('[data-unpause]')?.addEventListener('click', async (e) => {
+    e.preventDefault();
+    await api('/salesforce/log', { method: 'POST', body: { unpause: true, lines: [{ level: 'warn', text: 'tried anyway while Salesforce held its codes' }] } });
+    body.querySelector('#sfPaused')?.remove();
+    const b = body.querySelector('[data-read]');
+    if (b) b.disabled = !downloads().length;
+  });
   body.querySelector('[data-read]')?.addEventListener('click', async (ev) => {
     const box = body.querySelector('#sfHelper');
     if (!helper()) {
       box.innerHTML = installHtml();
       return;
     }
-    if (helper() < '1.5.0') {
-      box.innerHTML = `<p class="small bad-t" style="margin:0"><b>Your Kendra Salesforce helper is ${esc(helper())}; 1.5.0 is needed</b> (it opens the export, where Salesforce asks for its verification code, and makes Salesforce send one code only, for the whole read): <a href="/api/salesforce/helper.zip" download>download it</a>, unzip it over the old folder, press the reload arrow on it in <code>chrome://extensions</code>, then reload this page.</p>`;
-      api('/salesforce/log', { method: 'POST', body: { lines: [{ level: 'error', text: `read not started: the helper is ${helper()}, 1.5.0 is needed` }] } }).catch(() => {});
+    if (helper() < '1.6.0') {
+      box.innerHTML = `<p class="small bad-t" style="margin:0"><b>Your Kendra Salesforce helper is ${esc(helper())}; 1.6.0 is needed</b> (it opens the export, where Salesforce asks for its verification code, makes Salesforce send one code only, and sees when Salesforce has stopped sending codes): <a href="/api/salesforce/helper.zip" download>download it</a>, unzip it over the old folder, press the reload arrow on it in <code>chrome://extensions</code>, then reload this page.</p>`;
+      api('/salesforce/log', { method: 'POST', body: { lines: [{ level: 'error', text: `read not started: the helper is ${helper()}, 1.6.0 is needed` }] } }).catch(() => {});
       return;
     }
     const btn = ev.currentTarget;
@@ -208,15 +216,25 @@ export async function meddicPage(body) {
     plan.forEach((p, i) => note(`asking ${i + 1}/${plan.length} ${p.name}: ${p.url}`));
     const got = await viaHelper(plan.map((p) => p.url), (m) => {
       if (m.log) note(m.log, /no file|gave up|could not|needed|stopped|redirects/.test(m.log) ? 'warn' : 'info');
-      if (m.login) box.innerHTML = '<span class="small warn-t"><b>Salesforce wants you to sign in or to enter its verification code</b>: do it in the Salesforce tab that opened (never type the code into Kendra); that tab may then download a file, which you can ignore. Kendra carries on by itself as soon as Salesforce lets you in, and waits up to 10 minutes.</span>';
+      if (m.tabState === 'limit') box.innerHTML = '<span class="small bad-t"><b>Salesforce cannot send a verification code now</b> (too many in the last hour): the read stops, and Kendra holds reads for an hour so no more are used up.</span>';
+      else if (m.tabState === 'code') box.innerHTML = '<span class="small warn-t"><b>Salesforce has sent its verification code</b>: enter it in the Salesforce tab (never into Kendra). Kendra carries on by itself as soon as Salesforce lets you in.</span>';
+      else if (m.tabState === 'signin') box.innerHTML = '<span class="small warn-t"><b>Salesforce wants you to sign in</b>: do it in the Salesforce tab. Kendra carries on by itself afterwards.</span>';
+      else if (m.tabState) {
+        /* another page: keep the message */
+      } else if (m.login && m.again) box.innerHTML = `<span class="small warn-t"><b>Salesforce asked for a code again</b> (file ${m.file}): enter it in the Salesforce tab; this is the last one this read asks for.</span>`;
+      else if (m.login) box.innerHTML = '<span class="small warn-t"><b>Salesforce wants you to sign in or to enter its verification code</b>: do it in the Salesforce tab that opened (never type the code into Kendra); that tab may then download a file, which you can ignore. Kendra carries on by itself as soon as Salesforce lets you in, and waits up to 10 minutes.</span>';
       else if (m.login === false || m.progress) box.innerHTML = `<span class="small muted">Reading Salesforce… ${m.progress ? `${m.progress.done} of ${m.progress.total}` : ''}</span>`;
     });
     const files = [];
     const failed = [];
     got.forEach((g, i) => (g.ok ? files.push(new File([g.text], plan[i].name, { type: 'text/csv' })) : failed.push(`${plan[i].name}: ${g.why}`)));
     for (const f of failed) note(`not brought in: ${f}`, 'error');
+    if (got.some((g) => g.limit)) {
+      await api('/salesforce/log', { method: 'POST', body: { pause: true, lines: [] } }).catch(() => {});
+      btn.insertAdjacentHTML('afterend', '<span class="small warn-t" id="sfPaused"> Reads held for an hour: Salesforce stopped sending codes.</span>');
+    }
     box.innerHTML = failed.length ? `<div class="small bad-t">${failed.map(esc).join('<br>')}</div><p class="small muted" style="margin:4px 0 0">The Salesforce log below has each step: copy it or download it to share.</p>` : '';
-    btn.disabled = false;
+    btn.disabled = got.some((g) => g.limit);
     let results = [];
     if (files.length) results = await send(files);
     const asked = d.povs.filter((p) => p.sfId);

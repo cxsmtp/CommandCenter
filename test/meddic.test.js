@@ -351,3 +351,11 @@ test('the Salesforce log: the read’s steps and the server’s imports, to read
   assert.match(t.headers.get('content-type'), /text\/plain/);
   assert.match(await t.text(), /WARN {2}.*answer 1: no file/);
 });
+
+test("Salesforce's code limit holds reads for an hour, and Try anyway lifts it", async () => {
+  await call('/salesforce/log', 'POST', { pause: true, lines: [] });
+  const held = (await call('/meddic-gate')).body.sfPausedUntil;
+  assert.ok(held && held > new Date(Date.now() + 55 * 60_000).toISOString());
+  await call('/salesforce/log', 'POST', { unpause: true, lines: [] });
+  assert.equal((await call('/meddic-gate')).body.sfPausedUntil, null);
+});

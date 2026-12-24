@@ -2,6 +2,18 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.203 · 2026-12-24
+
+**Helper 1.6.0: reads what the Salesforce tab shows**
+
+- The helper reads the page in the Salesforce tab (without loading anything) and Kendra says what it shows: the
+  verification code sent, a sign-in, or Salesforce's limit ("We can't send you a verification code right now")
+- At Salesforce's limit the read stops at once and Kendra holds reads for an hour, so no more codes are used up
+  (Try anyway lifts it)
+- If Salesforce asks for a code again on a later file (it usually trusts the session for some minutes after one),
+  the tab opens again for that file and the read carries on: at most 2 codes per read
+- The helper asks Chrome for one more permission, to read the Salesforce tab's page
+
 ## 1.0.202 · 2026-12-24
 
 **Helper 1.5.0: one SMS code for the whole read**

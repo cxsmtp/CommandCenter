@@ -1423,7 +1423,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         return { id: o.id, customer: o.customer, owner: users.get(o.ownerId)?.name ?? '', stage: STAGES[o.stage], state: d.state, why: d.why, disabled: (gate.pov(o.id).disabled ?? []).length, override: d.override, meddic: { known: d.meddic.known, filled: d.meddic.filled, total: d.meddic.total, at: d.meddic.at }, sfId, links: { pov: reportLink(sfReports().pov, sfId), meddic: reportLink(sfReports().meddic, sfId) } };
       });
       const ids = povs.map((p) => p.sfId);
-      return send(res, 200, { all: g.all, team: Boolean(g.managers[user.id]), isAdmin, hasTeam, reports: sfReports(), povs, lastRead: db.read('sfimports', []).map((x) => x.at).filter(Boolean).sort().pop() ?? null, batches: { pov: batchLinks(sfReports().pov, ids), meddic: batchLinks(sfReports().meddic, ids), povs: ids.filter(Boolean).length, missing: povs.filter((p) => !p.sfId).length, unlinked: povs.filter((p) => !p.sfId).map((p) => ({ id: p.id, customer: p.customer, owner: p.owner })) } });
+      return send(res, 200, { all: g.all, team: Boolean(g.managers[user.id]), isAdmin, hasTeam, reports: sfReports(), povs, sfPausedUntil: db.read('sfpause', null) > new Date().toISOString() ? db.read('sfpause', null) : null, lastRead: db.read('sfimports', []).map((x) => x.at).filter(Boolean).sort().pop() ?? null, batches: { pov: batchLinks(sfReports().pov, ids), meddic: batchLinks(sfReports().meddic, ids), povs: ids.filter(Boolean).length, missing: povs.filter((p) => !p.sfId).length, unlinked: povs.filter((p) => !p.sfId).map((p) => ({ id: p.id, customer: p.customer, owner: p.owner })) } });
     }
     // ——— The Kendra Salesforce helper (a browser extension): Kendra reads the Salesforce exports with the person's own
     // signed-in Salesforce, with no file to drop. Built for this server's address, so it runs on this Kendra only. ———
@@ -1435,11 +1435,11 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const manifest = {
         manifest_version: 3,
         name: 'Kendra Salesforce helper',
-        version: '1.5.0',
+        version: '1.6.0',
         description: `Lets Kendra (${host}) read Salesforce report exports with your own Salesforce sign-in. It reads nothing else.`,
         background: { service_worker: 'background.js' },
         host_permissions: ['https://*.my.salesforce.com/*', 'https://*.lightning.force.com/*'],
-        permissions: [],
+        permissions: ['scripting'],
         content_scripts: [{ matches: [`https://${host}/*`, `http://${host}/*`], js: ['content.js'], run_at: 'document_start' }],
       };
       const { default: JSZip } = await import('jszip');
@@ -1460,6 +1460,13 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     if (route === 'POST /salesforce/log') {
       if (user.role !== 'admin') throw fail(403, 'Only an Admin writes the Salesforce log.');
       const b = await readBody(req);
+      if (b.pause) {
+        const until = new Date(Date.now() + 60 * 60_000).toISOString();
+        db.write('sfpause', until);
+        sfTrail([{ level: 'warn', text: `server: Salesforce's verification-code limit reached: reads held until ${until}` }]);
+        audit.record(user, 'salesforce', "Salesforce's verification-code limit reached: reads held for an hour");
+      }
+      if (b.unpause) db.write('sfpause', null);
       sfTrail((Array.isArray(b.lines) ? b.lines : []).slice(0, 500).map((l) => ({ level: ['info', 'warn', 'error'].includes(l?.level) ? l.level : 'info', text: `${user.name}: ${text(l?.text, 2000)}`, at: /^\d{4}-\d{2}-\d{2}T/.test(l?.at ?? '') ? String(l.at).slice(0, 24) : undefined })));
       return send(res, 200, { ok: true });
     }

@@ -37,11 +37,29 @@ async function fetchOne(url, { follow = true } = {}) {
 }
 const line = (i, r) => `answer ${i + 1}: ${r.ok ? 'file' : 'no file'} · status ${r.status ?? '—'} · ${r.type || '—'} · ${r.bytes ?? 0} bytes · ${r.ms ?? '?'} ms${r.redirected ? ` · redirected to ${r.landed}` : ''}${r.title ? ` · page "${r.title}"` : ''}${r.rows !== undefined ? ` · ${r.rows} rows` : ''}${r.why ? ` · ${r.why}` : ''}`;
 
-/** Waits until the tab is off the sign-in and verification pages (or closed), up to 10 minutes; true if it is. */
+/** What the Salesforce tab shows, read from the page already there (nothing is loaded or asked of Salesforce). */
+async function peek(tabId) {
+  try {
+    const [res] = await chrome.scripting.executeScript({ target: { tabId }, func: () => ({ title: document.title, text: (document.body?.innerText || '').slice(0, 3000) }) });
+    const t = `${res?.result?.title ?? ''} ${res?.result?.text ?? ''}`;
+    if (/can.?t send you a verification code|too many verifications|try again later/i.test(t)) return 'limit';
+    if (/verification code|verify your identity|enter (the )?code/i.test(t)) return 'code';
+    if (/log ?in|sign ?in|password|okta/i.test(t)) return 'signin';
+    return 'other';
+  } catch {
+    return 'unknown';
+  }
+}
+
+/**
+ * Waits until the tab is off the sign-in and verification pages (or closed), up to 10 minutes: 'through', 'limit'
+ * (Salesforce will not send a code now: no use waiting) or 'timeout'.
+ */
 async function waitForTab(tabId, port) {
   const until = Date.now() + 10 * 60_000;
   let last = '';
   let saidAt = 0;
+  let lastShows = '';
   while (Date.now() < until) {
     await sleep(2000);
     let tab;
@@ -49,7 +67,7 @@ async function waitForTab(tabId, port) {
       tab = await chrome.tabs.get(tabId);
     } catch {
       say(port, 'the Salesforce tab was closed: trying the files');
-      return true;
+      return 'through';
     }
     const url = tab.url || tab.pendingUrl || '';
     const where = url ? new URL(url).pathname : '(a page outside Salesforce, e.g. Okta)';
@@ -58,14 +76,25 @@ async function waitForTab(tabId, port) {
       last = where;
       saidAt = Date.now();
     }
-    if (url && SF_HOST.test(new URL(url).hostname) && !VERIFY.test(url) && tab.status === 'complete') return true;
+    if (url && SF_HOST.test(new URL(url).hostname) && !VERIFY.test(url) && tab.status === 'complete') return 'through';
+    if (tab.status === 'complete') {
+      const shows = await peek(tabId);
+      if (shows !== lastShows) {
+        port.postMessage({ tabState: shows });
+        if (shows !== 'unknown') say(port, `the Salesforce tab shows: ${{ limit: "Salesforce's limit: it cannot send a code now (too many in the last hour)", code: 'the verification code is asked', signin: 'the sign-in', other: 'another page' }[shows]}`);
+        lastShows = shows;
+      }
+      if (shows === 'limit') return 'limit';
+    }
   }
-  return false;
+  return 'timeout';
 }
 
 let loginTab = null;
+const MAX_CODES = 2;
 async function run(urls, port) {
   const out = [];
+  let codes = 0;
   const stopRest = (from, why) => {
     for (const rest of urls.slice(from)) out.push({ url: rest, ok: false, why });
   };
@@ -81,27 +110,29 @@ async function run(urls, port) {
     // that page is what sends a code; only the Salesforce tab ever loads it.
     let r = await fetchOne(url, { follow: false }).catch((e) => ({ ok: false, why: `The helper could not reach Salesforce: ${String(e.message || e)}` }));
     say(port, line(i, r));
-    if (r.login && i > 0) {
-      say(port, `Salesforce asked again for a sign-in or code on file ${i + 1}: stopped, so that it sends no more codes`);
+    // A sign-in or code: Salesforce usually trusts the session for some minutes after one code, so this is rare after
+    // the first file. Each one opens the Salesforce tab (where the one code is sent); at most 2 per read.
+    if (r.login && codes >= MAX_CODES) {
+      say(port, `Salesforce asked for a sign-in or code again on file ${i + 1}, after ${codes} already: stopped, so that it sends no more codes`);
       out.push({ url, ...r, why: 'Salesforce asked again for a sign-in or its code: stopped (see the Salesforce log)' });
       stopRest(i + 1, 'Not asked: the read stopped');
       break;
     }
     if (r.login) {
-      // The one code: the tab loads the export, Salesforce shows its sign-in or verification page there (and sends its
-      // code), and downloads the file once you are through. Nothing is asked of Salesforce while you are on it.
-      port.postMessage({ login: true });
-      say(port, 'sign-in or verification code needed: opened the first file in a Salesforce tab (the one code is sent there); the other files wait');
+      codes++;
+      port.postMessage({ login: true, file: i + 1, again: codes > 1 });
+      say(port, `sign-in or verification code needed on file ${i + 1}${codes > 1 ? ' (again: Salesforce no longer trusted the session)' : ''}: opened it in a Salesforce tab (the one code is sent there); the other files wait`);
       if (!loginTab) loginTab = await chrome.tabs.create({ url });
-      const through = await waitForTab(loginTab.id, port);
+      const how = await waitForTab(loginTab.id, port);
       if (loginTab) {
         chrome.tabs.remove(loginTab.id).catch(() => {});
         loginTab = null;
       }
       port.postMessage({ login: false });
-      if (!through) {
-        say(port, 'no sign-in or code within 10 minutes: the read stopped');
-        out.push({ url, ...r, why: 'No sign-in or code within 10 minutes' });
+      if (how !== 'through') {
+        const why = how === 'limit' ? "Salesforce's limit: it cannot send a verification code now (too many in the last hour)" : 'No sign-in or code within 10 minutes';
+        say(port, `${why}: the read stopped`);
+        out.push({ url, ...r, limit: how === 'limit', why });
         stopRest(i + 1, 'Not asked: the read stopped');
         break;
       }
