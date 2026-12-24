@@ -22,13 +22,17 @@ export async function meddicPage(body) {
     body.innerHTML = `<section class="panel"><div class="body"><p style="margin:0">${esc(e.message)}</p></div></section>`;
     return;
   }
-  const links = (kind) => d.povs.map((p) => p.links[kind]).filter(Boolean);
+  const links = (kind) => (d.batches?.[kind] ?? []).map((b) => b.url);
+  const many = (kind) => {
+    const b = d.batches?.[kind] ?? [];
+    return b.length ? `${b.length} link${b.length === 1 ? '' : 's'} for ${d.batches.povs} POVs` : 'not set';
+  };
   body.innerHTML = `
     <section class="panel"><div class="head"><h3>1 · Bring Salesforce in</h3></div><div class="body stack" style="gap:10px">
-      <p class="small" style="margin:0"><b>Sign in to Salesforce first</b> (Okta), in this browser. Then open each POV’s reports below, press <b>Export</b> → <b>Details only</b> → <b>.xlsx</b>, and drop all the files here at once. Kendra matches each row to its POV by the Opportunity ID (the MEDDIC report by the opportunity name).</p>
+      <p class="small" style="margin:0"><b>Sign in to Salesforce first</b> (Okta), in this browser. Each button opens its report for <b>all the POVs at once</b> (their Opportunity IDs together in the report’s filter; split into a few links only when there are many). In each tab press <b>Export</b> → <b>Details only</b> → <b>.xlsx</b>, then drop all the files here together. Kendra matches each row to its POV by the Opportunity ID (the MEDDIC report by the opportunity name).${d.batches?.missing ? ` <span class="warn-t">${d.batches.missing} POV${d.batches.missing === 1 ? ' has' : 's have'} no Salesforce link yet, so ${d.batches.missing === 1 ? 'it is' : 'they are'} left out.</span>` : ''}</p>
       <div class="row" style="gap:8px;flex-wrap:wrap">
-        <button class="btn primary" data-open="pov" ${links('pov').length ? '' : 'disabled'}>Open the POV reports (${links('pov').length})</button>
-        <button class="btn" data-open="meddic" ${links('meddic').length ? '' : 'disabled'}>Open the MEDDIC reports (${links('meddic').length})</button>
+        <button class="btn primary" data-open="pov" ${links('pov').length ? '' : 'disabled'}>Open the POV report (${many('pov')})</button>
+        <button class="btn" data-open="meddic" ${links('meddic').length ? '' : 'disabled'}>Open the MEDDIC report (${many('meddic')})</button>
       </div>
       <label class="drop sf-drop" style="display:block;border:2px dashed var(--line);border-radius:10px;padding:18px;text-align:center;cursor:pointer">
         <input type="file" id="sfFiles" multiple accept=".xlsx,.xls,.csv" hidden>
@@ -40,6 +44,7 @@ export async function meddicPage(body) {
           <p class="small muted" style="margin:0">The report’s link as Salesforce shows it (…/lightning/r/Report/…/view), and which filter holds the Opportunity ID: <code>fv0</code> is the first filter you added, <code>fv1</code> the second.</p>
           <div class="row" style="gap:8px"><label class="field" style="flex:1">POV report<input name="povUrl" value="${esc(d.reports.pov.url)}" placeholder="https://….lightning.force.com/lightning/r/Report/…/view"></label><label class="field" style="width:90px">Filter<input name="povParam" value="${esc(d.reports.pov.param)}"></label></div>
           <div class="row" style="gap:8px"><label class="field" style="flex:1">MEDDIC report<input name="meddicUrl" value="${esc(d.reports.meddic.url)}" placeholder="https://….lightning.force.com/lightning/r/Report/…/view"></label><label class="field" style="width:90px">Filter<input name="meddicParam" value="${esc(d.reports.meddic.param)}"></label></div>
+          <label class="field" style="max-width:360px">Longest filter value Salesforce takes (characters)<input name="batch" type="number" min="19" max="4000" value="${esc(d.reports.batch ?? 250)}"><span class="small muted">Each Opportunity ID takes 19 (18 and a comma): 250 puts 13 POVs in a link. If Salesforce takes more, raise it for fewer links.</span></label>
           <div><button class="btn primary">Save the report links</button></div>
         </form></details>` : ''}
     </div></section>
@@ -64,7 +69,7 @@ export async function meddicPage(body) {
 
   body.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', async () => {
     const list = links(b.dataset.open);
-    if (list.length > 1 && !(await ask(`Open ${list.length} Salesforce reports, each in a new tab? If your browser blocks pop-ups, allow them for Kendra once.`, { ok: 'Open them' }))) return;
+    if (list.length > 1 && !(await ask(`Open ${list.length} Salesforce report tabs, each for a group of POVs? If your browser blocks pop-ups, allow them for Kendra once.`, { ok: 'Open them' }))) return;
     for (const u of list) window.open(u, '_blank', 'noopener');
   }));
   const input = body.querySelector('#sfFiles');
@@ -95,7 +100,7 @@ export async function meddicPage(body) {
     e.preventDefault();
     const f = new FormData(e.target);
     attempt(async () => {
-      await api('/meddic-gate', { method: 'PUT', body: { reports: { pov: { url: f.get('povUrl'), param: f.get('povParam') }, meddic: { url: f.get('meddicUrl'), param: f.get('meddicParam') } } } });
+      await api('/meddic-gate', { method: 'PUT', body: { reports: { pov: { url: f.get('povUrl'), param: f.get('povParam') }, meddic: { url: f.get('meddicUrl'), param: f.get('meddicParam') }, batch: f.get('batch') } } });
       await meddicPage(body);
     }, 'Saved');
   });

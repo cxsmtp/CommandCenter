@@ -201,4 +201,10 @@ test('the gate settings and the report links: only Salesforce links, the Opp ID 
   assert.equal(p.links.pov, `https://northwind.lightning.force.com/lightning/r/Report/00OAB000000AAAAAAA/view?queryScope=UserFolders&fv1=${SF_ID}`);
   assert.equal(p.links.meddic, `https://northwind.lightning.force.com/lightning/r/Report/00OAB000000BBBBBBB/view?queryScope=UserFolders&fv0=${SF_ID}`);
   assert.equal(p.state, 'off');
+  // All POVs in one link per report: the IDs comma-separated, split when the filter value would get too long.
+  assert.equal(ok.body.batches.pov.length, 1);
+  assert.equal(ok.body.batches.pov[0].count, 1);
+  assert.match(ok.body.batches.meddic[0].url, new RegExp(`fv0=${SF_ID}$`));
+  const more = await call('/meddic-gate', 'PUT', { reports: { ...ok.body.reports, batch: 19 } });
+  assert.equal(more.body.reports.batch, 19);
 });

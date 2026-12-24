@@ -2,6 +2,16 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.186 · 2026-12-24
+
+**Salesforce: all POVs in one report link**
+
+- Settings → Salesforce & MEDDIC opens each report **once for all POVs**: their Opportunity IDs go together in the
+  report's filter (Salesforce takes them comma-separated), split into a few links only when there are many (13 POVs a
+  link by default; an Admin can raise the limit if Salesforce takes longer filter values). Export each tab and drop
+  all the files together
+- POVs without a Salesforce link are named, since they cannot be in the reports
+
 ## 1.0.185 · 2026-12-24
 
 **Salesforce reports, the SFDC data tab and the MEDDIC gate; tenants read where it matters**

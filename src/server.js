@@ -399,7 +399,22 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     setInterval(() => gateTick(), 5 * 60_000).unref();
   }
   // Where each POV's Salesforce reports are opened (an Admin sets the two report links and their Opp ID filter).
-  const sfReports = () => ({ pov: { url: '', param: 'fv1' }, meddic: { url: '', param: 'fv0' }, ...db.read('sfreports', {}) });
+  const sfReports = () => ({ pov: { url: '', param: 'fv1' }, meddic: { url: '', param: 'fv0' }, batch: 250, ...db.read('sfreports', {}) });
+  /** One link per report for many POVs: the Opp IDs comma-separated in the filter, split so the filter value stays
+   *  under Salesforce's length limit (250 characters by default: 13 IDs a link). */
+  const batchLinks = (r, ids, maxChars = sfReports().batch || 250) => {
+    const out = [];
+    let cur = [];
+    for (const id of [...new Set(ids.filter(Boolean))]) {
+      if (cur.length && [...cur, id].join(',').length > maxChars) {
+        out.push(cur);
+        cur = [];
+      }
+      cur.push(id);
+    }
+    if (cur.length) out.push(cur);
+    return r?.url ? out.map((group) => ({ count: group.length, url: reportLink(r, group.join(',')) })) : [];
+  };
   const reportLink = (r, sfId) => {
     if (!r?.url || !sfId) return '';
     const u = new URL(r.url);
@@ -1362,7 +1377,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
             const param = /^fv\d{1,2}$/.test(String(r?.param ?? '')) ? r.param : def;
             return { url: url.split('?')[0], param };
           };
-          db.write('sfreports', { pov: clean(b.reports.pov, 'fv1'), meddic: clean(b.reports.meddic, 'fv0') });
+          db.write('sfreports', { pov: clean(b.reports.pov, 'fv1'), meddic: clean(b.reports.meddic, 'fv0'), batch: Math.min(4000, Math.max(19, Math.trunc(Number(b.reports.batch)) || sfReports().batch || 250)) });
           audit.record(user, 'settings', 'Changed the Salesforce report links (POV report, MEDDIC report)');
         }
         setImmediate(() => gateTick()?.catch?.(() => {}));
@@ -1374,7 +1389,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         const sfId = opportunityIdOf(o.salesforceUrl) || o.salesforce?.id || '';
         return { id: o.id, customer: o.customer, owner: users.get(o.ownerId)?.name ?? '', stage: STAGES[o.stage], state: d.state, why: d.why, disabled: (gate.pov(o.id).disabled ?? []).length, override: d.override, meddic: { known: d.meddic.known, filled: d.meddic.filled, total: d.meddic.total, at: d.meddic.at }, sfId, links: { pov: reportLink(sfReports().pov, sfId), meddic: reportLink(sfReports().meddic, sfId) } };
       });
-      return send(res, 200, { all: g.all, team: Boolean(g.managers[user.id]), isAdmin, hasTeam, reports: sfReports(), povs });
+      const ids = povs.map((p) => p.sfId);
+      return send(res, 200, { all: g.all, team: Boolean(g.managers[user.id]), isAdmin, hasTeam, reports: sfReports(), povs, batches: { pov: batchLinks(sfReports().pov, ids), meddic: batchLinks(sfReports().meddic, ids), povs: ids.filter(Boolean).length, missing: povs.filter((p) => !p.sfId).length } });
     }
     if (route === 'GET /salesforce/imports') {
       const mine = new Set(opps.visible(user).map((o) => o.id));
