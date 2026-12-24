@@ -127,6 +127,7 @@ test('end to end: the POV report fills the POV, the gate disables the customer, 
   assert.equal(opp.acv, 125000);
   assert.deepEqual(opp.toolchain.scm.tools, ['GitHub']);
   assert.deepEqual(opp.toolchain.ide.tools, ['VS Code']);
+  assert.ok(opp.stakeholders.some((p) => p.side === 'internal' && p.povRole === 'Account manager' && p.name === 'Ada Account'), 'the account manager from the opportunity owner');
   let v = (await gate()).body;
   assert.equal(v.sf.primarySolution, 'Cx1-SAST');
   assert.equal(v.meddic.known, false);
@@ -266,4 +267,27 @@ test('a POV task In Progress in Salesforce moves a planned POV to POV', async ()
   const o = (await call(`/opportunities/${pid}`)).body.opportunity;
   assert.equal(o.stage, 'pov');
   assert.ok(o.history.some((h) => /Stage: Discovery → .* \(the POV task is In Progress\)/.test(h.what)));
+});
+
+test('what the SE should update in Salesforce: toolchain, success criteria, technical status from the meeting notes', async () => {
+  const { sfUpdatesOf, techStamp } = await import('../src/sf-updates.js');
+  assert.equal(techStamp('2026-12-08', 'Jordan Mills'), '8Dec26JM');
+  const now = Date.parse('2026-12-20T09:00:00Z');
+  const opp = {
+    stage: 'pov',
+    toolchain: { scm: { tools: ['GitHub', 'GitLab'] }, ide: { tools: ['VS Code'] }, languages: 'Java, Go' },
+    criteria: [{ priority: 'must', status: 'met' }, { priority: 'must', status: 'met' }, { priority: 'nice', status: 'not_met' }],
+    sessions: [{ date: '2026-12-15', title: 'Check-in call', did: 'Scanned 12 repositories, triaged the top findings with the team.', ourNext: 'Show the SCA results' }],
+    tasks: [{ title: 'Send the API guide', done: false }, { title: 'Old', done: true }],
+    salesforce: { scm: 'GitHub', ide: 'Visual Studio Code', bugTracking: '', build: '', languages: 'Java', successMet: '', techStatus: '8Dec26JM: POV started' },
+  };
+  const u = Object.fromEntries(sfUpdatesOf(opp, { ownerName: 'Jordan Mills', now }).map((x) => [x.key, x]));
+  assert.equal(u['tool-scm'].kendra, 'GitHub; GitLab');
+  assert.equal(u['tool-ide'], undefined, 'VS Code is Visual Studio Code: already there');
+  assert.equal(u['tool-languages'].kendra, 'Java; Go');
+  assert.equal(u.success.kendra, 'Yes');
+  assert.match(u.tech.kendra, /^15Dec26JM: Scanned 12 repositories, triaged the top findings with the team\. Next: Show the SCA results; Send the API guide\.\n8Dec26JM: POV started$/);
+  // Salesforce up to date: nothing to do.
+  const done = { ...opp, salesforce: { scm: 'GitHub; GitLab', ide: 'Visual Studio Code', languages: 'Java; Go', successMet: 'Yes', techStatus: '16Dec26JM: all good' } };
+  assert.deepEqual(sfUpdatesOf(done, { ownerName: 'Jordan Mills', now }), []);
 });

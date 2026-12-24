@@ -2,6 +2,19 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.191 · 2026-12-24
+
+**Kendra and Salesforce kept in step: what to update in Salesforce**
+
+- The POV's **account manager** comes from the opportunity owner in Salesforce, when the POV has none
+- **Update in Salesforce** on the SFDC data tab, with a Copy button for each value, where Kendra knows more:
+  - the toolchain fields (Source Repository, IDE, Bug tracking, Build management, Development languages), where the
+    POV's toolchain has tools Salesforce does not name
+  - **Success Criteria Met**: Yes once every must-have criterion is met; No when the POV is over with one not met
+  - **Technical status and next steps**, drafted from the latest meeting's notes, its next step and the open tasks,
+    in the team's own form ("15Dec26JM: …"), when Salesforce's latest note is older; the earlier notes are kept below
+- The SE gets a to-do (and a line in the daily email) while something is to be updated in Salesforce
+
 ## 1.0.190 · 2026-12-24
 
 **Salesforce leads: the POV task and the tenant checked against each other**

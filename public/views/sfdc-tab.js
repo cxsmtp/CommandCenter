@@ -101,6 +101,11 @@ export async function mountSfdc(box, oppId) {
     const flags = d.flags.filter((f) => f.key !== 'meddic');
     const rows = POV_FIELDS.map(([label, get]) => [label, get(s)]).filter(([, v]) => v !== undefined && v !== null && v !== '');
     box.innerHTML = `${gatePanel()}
+      ${(d.updates ?? []).length ? `<section class="panel"><div class="head"><h3>Update in Salesforce</h3></div><div class="body">
+        <p class="small muted" style="margin:0 0 8px">Kendra knows more than Salesforce here. Copy each value into the POV task or the opportunity in Salesforce; the next read checks it.</p>
+        <div class="table-wrap"><table class="table"><thead><tr><th>Salesforce field</th><th>Salesforce says</th><th>Put</th><th>Why</th><th></th></tr></thead><tbody>
+        ${d.updates.map((u, i) => `<tr><td><b>${esc(u.field)}</b></td><td class="small" style="white-space:pre-wrap">${esc(u.salesforce || '—')}</td><td class="small" style="white-space:pre-wrap">${esc(u.kendra)}</td><td class="small muted">${esc(u.why)}</td><td><button class="btn" data-copy="${i}">Copy</button></td></tr>`).join('')}
+        </tbody></table></div></div></section>` : ''}
       ${flags.length ? `<section class="panel"><div class="head"><h3>Needs attention</h3></div><div class="body"><ul class="sf-flags">${flags.map((f) => `<li class="${f.level === 'bad' ? 'bad-t' : 'warn-t'}">${esc(f.text)}</li>`).join('')}</ul></div></section>` : ''}
       ${meddicPanel()}
       ${s.techStatus !== undefined ? `<section class="panel"><div class="head"><h3>Technical status and next steps</h3><span class="small muted">mandatory in Salesforce</span></div><div class="body">${s.techStatus ? `<p style="margin:0">${para(s.techStatus)}</p>` : '<p class="bad-t" style="margin:0">Empty</p>'}</div></section>` : ''}
@@ -112,6 +117,15 @@ export async function mountSfdc(box, oppId) {
   }
 
   function wire() {
+    box.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', async () => {
+      const u = d.updates[Number(b.dataset.copy)];
+      try {
+        await navigator.clipboard.writeText(u.kendra);
+        toast(`Copied: paste it into ${u.field} in Salesforce`);
+      } catch {
+        toast('Copy did not work: select the text and copy it');
+      }
+    }));
     box.querySelector('[data-act="check"]')?.addEventListener('click', () => attempt(async () => {
       d = await api(`${base}/check`, { method: 'POST', body: {} });
       draw();

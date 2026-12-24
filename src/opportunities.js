@@ -378,6 +378,13 @@ export class Opportunities {
         const acv = Math.round((rec.acvNew || 0) + (rec.acvUpsell || 0));
         if (acv > 0) put('acv', acv, 'ACV (USD)');
       }
+      // The account manager: the opportunity's owner in Salesforce, while the POV has none.
+      const am = String(rec.owner ?? '').trim();
+      const ams = (opp.stakeholders ?? []).filter((p) => p.side === 'internal' && ['Account manager', 'Checkmarx sponsor'].includes(p.povRole));
+      if (am && !ams.length) {
+        (opp.stakeholders ??= []).push({ id: randomUUID(), ...CLEANERS.stakeholders({ name: am, side: 'internal', povRole: 'Account manager', title: 'Account Manager', notify: false, invite: false }) });
+        kendra.push(`Account manager: ${am}`);
+      }
       // The POV task In Progress in Salesforce: the POV is running (a planned or on-hold POV moves to POV).
       if (/^in\s*progress/i.test(String(rec.taskStatus ?? '')) && ['first_call', 'discovery', 'technical', 'on_hold'].includes(opp.stage)) {
         kendra.push(`Stage: ${STAGES[opp.stage]} → ${STAGES.pov} (the POV task is In Progress)`);

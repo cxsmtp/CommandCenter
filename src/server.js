@@ -16,6 +16,7 @@ import { Db, fail, text, email as cleanEmail } from './db.js';
 import { Backups } from './backups.js';
 import { Trail } from './trail.js';
 import { Watchdog, healthChecks } from './health.js';
+import { sfUpdatesOf } from './sf-updates.js';
 import { readTable, readCsv, recordsOf, matchRecords, logMessage, opportunityIdOf, meddicOf, sfFlagsOf, taskTenantFlags, SF_LABELS } from './salesforce.js';
 import { MeddicGate, OVERRIDE_DAYS } from './meddic-gate.js';
 import { SfMailbox } from './sf-mailbox.js';
@@ -3234,6 +3235,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
             labels: SF_LABELS,
             meddic: meddicOf(sf),
             flags: sfFlagsOf(sf, { running, ownerName: owner?.name ?? '', tenant: raw.tenant ? monitor.tenantLife(raw.id) : null }),
+            updates: sfUpdatesOf(raw, { ownerName: owner?.name ?? '' }),
             gate: { state: d.state, why: d.why, applies: gateApplies(raw), disabled: (p.disabled ?? []).length, disabledUsers: canEdit ? (p.disabled ?? []).map((x) => x.email || x.username) : [], since: p.since ?? null, lastCheck: p.lastCheck ?? null, error: p.error ?? '', override: d.override, history: [...(p.history ?? [])].reverse().slice(0, 20) },
             canOverride: canEdit,
             overrideDays: OVERRIDE_DAYS,
@@ -3820,7 +3822,10 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       stage: opp.stage,
       link: linkTo(`opp/${opp.id}`),
       late: Boolean(opp.stage === 'pov' && opp.endDate && r.daysLeft !== null && r.daysLeft < 0),
-      items: [...(closing.has(opp.id) ? [closing.get(opp.id)] : []), ...(opp.salesforce && opp.tenant && !['won', 'lost', 'cancelled'].includes(opp.stage) ? taskTenantFlags(opp.salesforce, monitor.tenantLife(opp.id), { now }).map((f) => ({ ...f, tab: 'sfdc' })) : []), ...complianceOf(opp, r, { now, sharedWith: sharedSfOf(opp) })].map((i) => ({ ...i, link: linkTo(`opp/${opp.id}/${i.tab}`) })),
+      items: [...(closing.has(opp.id) ? [closing.get(opp.id)] : []), ...(() => {
+        const u = opp.stage === 'cancelled' ? [] : sfUpdatesOf(opp, { ownerName: se.name, now });
+        return u.length ? [{ level: 'warn', key: 'sf-update', text: `Update Salesforce: ${u.map((x) => x.field).join(', ')}`, action: 'Kendra has the values ready to copy (SFDC data → Update in Salesforce)', tab: 'sfdc' }] : [];
+      })(), ...(opp.salesforce && opp.tenant && !['won', 'lost', 'cancelled'].includes(opp.stage) ? taskTenantFlags(opp.salesforce, monitor.tenantLife(opp.id), { now }).map((f) => ({ ...f, tab: 'sfdc' })) : []), ...complianceOf(opp, r, { now, sharedWith: sharedSfOf(opp) })].map((i) => ({ ...i, link: linkTo(`opp/${opp.id}/${i.tab}`) })),
     }));
     const eff = effectivenessOf(list, { now });
     return { se, povs, items: povs.reduce((t, p) => t + p.items.length, 0), ok: povs.every((p) => !p.items.length), eff, running: open.filter(({ opp }) => opp.stage === 'pov').length, late: povs.filter((p) => p.late).length };
