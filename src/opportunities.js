@@ -312,6 +312,7 @@ export class Opportunities {
   update(actor, id, body, settings) {
     return this.mutate(actor, id, settings, (opp) => {
       const before = { stage: opp.stage, ownerId: opp.ownerId, endDate: opp.endDate ?? '' };
+      if (body.ownerId && body.ownerId !== opp.ownerId && this.sfSeOf(opp)) throw fail(409, `The SE comes from Salesforce (the POV task is assigned to ${this.sfSeOf(opp).name}): assign the task to someone else in Salesforce, and the next Get Salesforce data brings it here.`);
       if (body.ownerId && body.ownerId !== opp.ownerId) {
         if (!(this.#users.can(actor, 'opps.reassign', settings) && this.#users.isBelow(actor, body.ownerId, { self: true }))) throw fail(403, 'You can only give an opportunity to someone in your team.');
         opp.ownerId = body.ownerId;
@@ -348,6 +349,14 @@ export class Opportunities {
    * @param {Array<{ id: string, rec: object }>} list
    * @returns {Map<string, string[]>} what changed on each
    */
+  /** The Kendra person Salesforce names as the POV's SE (the POV task's Assigned To), or null. */
+  sfSeOf(opp) {
+    const name = String(opp?.salesforce?.se ?? '').trim();
+    if (!name) return null;
+    const hits = this.#users.list().filter((u) => u.active !== false && looseName(u.name) === looseName(name));
+    return hits.length === 1 ? hits[0] : null;
+  }
+
   setSalesforce(list, meta, byName) {
     const all = this.#all();
     const out = new Map();
@@ -395,6 +404,13 @@ export class Opportunities {
           }
           ex.fromSf = true;
         }
+      }
+      // The SE always comes from Salesforce: the POV task's Assigned To, when exactly one active person in Kendra has
+      // that name. Nobody (or two people) by that name: the POV stays with its SE and the SFDC data tab says so.
+      const se = this.sfSeOf(opp);
+      if (se && se.id !== opp.ownerId) {
+        kendra.push(`SE: ${this.#users.get(opp.ownerId)?.name ?? '—'} → ${se.name}`);
+        opp.ownerId = se.id;
       }
       // The POV task In Progress in Salesforce: the POV is running (a planned or on-hold POV moves to POV).
       if (/^in\s*progress/i.test(String(rec.taskStatus ?? '')) && ['first_call', 'discovery', 'technical', 'on_hold'].includes(opp.stage)) {

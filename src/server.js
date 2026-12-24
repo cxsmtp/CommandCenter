@@ -400,6 +400,12 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     setInterval(() => gateTick(), 5 * 60_000).unref();
   }
   // Where each POV's Salesforce reports are opened (an Admin sets the two report links and their Opp ID filter).
+  /** The Salesforce log: the last 2,000 lines of what each read asked, got and did. */
+  const sfTrail = (lines) => {
+    const now = new Date().toISOString();
+    const all = [...db.read('sflog', []), ...lines.map((l) => ({ at: l.at ?? now, level: l.level ?? 'info', text: String(l.text ?? '').slice(0, 2000) }))];
+    db.write('sflog', all.slice(-2000));
+  };
   const sfReports = () => ({ pov: { url: '', param: 'fv1' }, meddic: { url: '', param: 'fv0' }, batch: 250, ...db.read('sfreports', {}) });
   /** One link per report for many POVs: the Opp IDs comma-separated in the filter, split so the filter value stays
    *  under Salesforce's length limit (250 characters by default: 13 IDs a link). */
@@ -1377,6 +1383,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const buf = await readRaw(req, 15 * 1048576);
       const r = await importReport(buf, { source: 'file', name: text(decodeURIComponent(req.headers['x-file-name'] ?? 'report'), 200), type: String(req.headers['content-type'] ?? '') }, user);
       audit.record(user, 'salesforce', `Brought in a Salesforce report: ${r.rows} rows, ${r.matched} matched`);
+      sfTrail([{ level: r.unmatched ? 'warn' : 'info', text: `server: ${decodeURIComponent(req.headers['x-file-name'] ?? 'report')}: ${buf.length} bytes, ${r.rows} rows, ${r.matched} matched${r.unmatched ? `, ${r.unmatched} not matched (${(r.detail?.unmatched ?? []).slice(0, 10).map((u) => u.id || u.name).join(', ')})` : ''}` }]);
       return send(res, 200, r);
     }
     // ——— The MEDDIC gate's scope and the Salesforce report links (Admins for all; a manager for their team) ———
@@ -1428,7 +1435,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const manifest = {
         manifest_version: 3,
         name: 'Kendra Salesforce helper',
-        version: '1.1.0',
+        version: '1.2.0',
         description: `Lets Kendra (${host}) read Salesforce report exports with your own Salesforce sign-in. It reads nothing else.`,
         background: { service_worker: 'background.js' },
         host_permissions: ['https://*.my.salesforce.com/*', 'https://*.lightning.force.com/*'],
@@ -1442,6 +1449,25 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       for (const f of ['background.js', 'content.js']) folder.file(f, fs.readFileSync(path.join(dir, f)));
       audit.record(user, 'salesforce', 'Downloaded the Kendra Salesforce helper');
       return file(res, 'kendra-salesforce-helper.zip', 'application/zip', await z.generateAsync({ type: 'nodebuffer' }), { 'Cache-Control': 'no-store' });
+    }
+    // ——— The Salesforce log (Admins): each Get Salesforce data, line by line, to read, copy or download ———
+    if (route === 'GET /salesforce/log') {
+      if (user.role !== 'admin') throw fail(403, 'Only an Admin reads the Salesforce log.');
+      const lines = db.read('sflog', []);
+      if (url.searchParams.get('as') === 'text') return file(res, `Kendra Salesforce log ${new Date().toISOString().slice(0, 10)}.txt`, 'text/plain; charset=utf-8', Buffer.from(lines.map((l) => `${l.at} ${l.level.toUpperCase().padEnd(5)} ${l.text}`).join('\n') + '\n'), { 'Cache-Control': 'no-store' });
+      return send(res, 200, { lines });
+    }
+    if (route === 'POST /salesforce/log') {
+      if (user.role !== 'admin') throw fail(403, 'Only an Admin writes the Salesforce log.');
+      const b = await readBody(req);
+      sfTrail((Array.isArray(b.lines) ? b.lines : []).slice(0, 500).map((l) => ({ level: ['info', 'warn', 'error'].includes(l?.level) ? l.level : 'info', text: `${user.name}: ${text(l?.text, 2000)}`, at: /^\d{4}-\d{2}-\d{2}T/.test(l?.at ?? '') ? String(l.at).slice(0, 24) : undefined })));
+      return send(res, 200, { ok: true });
+    }
+    if (route === 'DELETE /salesforce/log') {
+      if (user.role !== 'admin') throw fail(403, 'Only an Admin clears the Salesforce log.');
+      db.write('sflog', []);
+      audit.record(user, 'salesforce', 'Cleared the Salesforce log');
+      return send(res, 200, { ok: true });
     }
     if (route === 'GET /salesforce/imports') {
       const mine = new Set(opps.visible(user).map((o) => o.id));

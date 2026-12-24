@@ -319,3 +319,35 @@ test('the account manager always comes from Salesforce', async () => {
   assert.equal(now.name, 'Ben Broker');
   assert.equal(now.email, '');
 });
+
+test('the SE always comes from Salesforce: the POV task’s Assigned To', async () => {
+  const sam = (await call('/users', 'POST', { email: 'sam.engineer@northwind.example', name: 'Sam Engineer', role: 'associate', password: 'a-long-password-123' })).body.user;
+  assert.ok(sam?.id, 'user added');
+  let r = await upload('Kendra Report.csv', csv([POV_HEAD, povRow({ 'Assigned To: Full Name': 'Sam Engineer' })]));
+  assert.equal(r.body.matched, 1);
+  let opp = (await call(`/opportunities/${oppId}`)).body.opportunity;
+  assert.equal(opp.ownerId, sam.id, 'handed to the SE Salesforce names');
+  assert.ok(opp.history.some((h) => /SE: .* → Sam Engineer/.test(h.what)));
+  const other = (await call('/users', 'POST', { email: 'kim.other@northwind.example', name: 'Kim Other', role: 'associate', password: 'a-long-password-123' })).body.user;
+  const moved = await call(`/opportunities/${oppId}`, 'PATCH', { ownerId: other.id });
+  assert.equal(moved.status, 409);
+  assert.match(moved.body.error, /The SE comes from Salesforce/);
+  // Nobody by that name in Kendra: the POV stays with its SE, and the SFDC data tab says so.
+  r = await upload('Kendra Report.csv', csv([POV_HEAD, povRow({ 'Assigned To: Full Name': 'Nobody Known' })]));
+  opp = (await call(`/opportunities/${oppId}`)).body.opportunity;
+  assert.equal(opp.ownerId, sam.id);
+  const v = (await call(`/opportunities/${oppId}/sfdc`)).body;
+  assert.ok(v.flags.some((f) => f.key === 'se' && /nobody in Kendra has exactly that name/.test(f.text)));
+});
+
+test('the Salesforce log: the read’s steps and the server’s imports, to read or download as text', async () => {
+  await call('/salesforce/log', 'DELETE');
+  assert.equal((await call('/salesforce/log', 'POST', { lines: [{ level: 'warn', text: 'answer 1: no file · status 200 · text/html' }] })).status, 200);
+  await upload('POV report.csv', csv([POV_HEAD, povRow()]));
+  const { lines } = (await call('/salesforce/log')).body;
+  assert.ok(lines.some((l) => l.level === 'warn' && /answer 1: no file/.test(l.text)));
+  assert.ok(lines.some((l) => /^server: POV report\.csv: \d+ bytes, 1 rows, 1 matched/.test(l.text)));
+  const t = await fetch(`${base}/salesforce/log?as=text`, { headers: { ...H, Cookie: cookie } });
+  assert.match(t.headers.get('content-type'), /text\/plain/);
+  assert.match(await t.text(), /WARN {2}.*answer 1: no file/);
+});

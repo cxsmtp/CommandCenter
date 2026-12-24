@@ -40,6 +40,9 @@ export async function meddicPage(body) {
       <div id="sfHelper"></div>
 ` : `<p class="small muted" style="margin:0">An Admin reads Salesforce for all POVs (Read everything from Salesforce). You can still bring in an exported report under Other ways.</p>`}
       <div id="sfResult" class="small"></div>
+      ${d.isAdmin ? `<details id="sfLogBox"><summary class="small"><b>Salesforce log</b> <span class="muted">what each read asked Salesforce, what came back, and any problem: copy or download it to share</span></summary>
+        <div class="row" style="gap:8px;margin:8px 0"><button class="btn" data-log="copy">Copy</button><a class="btn" href="/api/salesforce/log?as=text" download>Download as text</a><button class="btn ghost" data-log="clear">Clear</button></div>
+        <pre id="sfLog" class="small" style="max-height:340px;overflow:auto;white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;margin:0">Open to load…</pre></details>` : ''}
       <details><summary class="small muted">Other ways (no helper)</summary><div class="stack" style="gap:8px;margin-top:8px">
         <div class="row" style="gap:8px;flex-wrap:wrap">
           <button class="btn" data-download ${downloads().length ? '' : 'disabled'}>Download the files (${downloads().length})</button>
@@ -118,6 +121,33 @@ export async function meddicPage(body) {
       ${unlinked.length ? `<p class="small" style="margin:6px 0 2px"><b class="bad-t">Not asked: no valid Salesforce opportunity link (${unlinked.length})</b>; their SEs have an urgent to-do to add it.</p><ul class="small" style="margin:0;padding-left:18px">${unlinked.map(li).join('')}</ul>` : ''}
     </div>`;
   };
+  const logText = (lines) => lines.map((l) => `${l.at} ${l.level.toUpperCase().padEnd(5)} ${l.text}`).join('\n');
+  const showLog = async () => {
+    const pre = body.querySelector('#sfLog');
+    if (!pre) return;
+    try {
+      const { lines } = await api('/salesforce/log');
+      pre.textContent = lines.length ? logText(lines.slice(-400)) : 'Nothing yet: the next Read everything from Salesforce writes here.';
+      pre.scrollTop = pre.scrollHeight;
+    } catch (e) {
+      pre.textContent = e.message;
+    }
+  };
+  body.querySelector('#sfLogBox')?.addEventListener('toggle', (e) => e.target.open && showLog());
+  body.querySelector('[data-log="copy"]')?.addEventListener('click', async () => {
+    try {
+      const { lines } = await api('/salesforce/log');
+      await navigator.clipboard.writeText(logText(lines));
+      toast('The Salesforce log is copied');
+    } catch {
+      toast('Copy did not work: use Download as text');
+    }
+  });
+  body.querySelector('[data-log="clear"]')?.addEventListener('click', async () => {
+    if (!(await ask('Clear the Salesforce log?', { ok: 'Clear it' }))) return;
+    await api('/salesforce/log', { method: 'DELETE' });
+    showLog();
+  });
   const helper = () => document.documentElement.dataset.kendraSfHelper;
   const installHtml = () => `<div class="panel" style="padding:12px;border:1px solid var(--line);border-radius:10px">
       <b>Add the Kendra Salesforce helper, once</b>
@@ -149,21 +179,38 @@ export async function meddicPage(body) {
       box.innerHTML = installHtml();
       return;
     }
-    if (helper() < '1.1.0') box.innerHTML = `<p class="small warn-t" style="margin:0">A newer helper is ready (it opens the page where Salesforce asks for its verification code): <a href="/api/salesforce/helper.zip" download>download it</a>, unzip it over the old folder and press the reload arrow on it in the extensions page.</p>`;
+    if (helper() < '1.2.0') box.innerHTML = `<p class="small warn-t" style="margin:0">A newer helper is ready (it opens the export, where Salesforce asks for its verification code): <a href="/api/salesforce/helper.zip" download>download it</a>, unzip it over the old folder and press the reload arrow on it in the extensions page.</p>`;
     const btn = ev.currentTarget;
     btn.disabled = true;
     const plan = ['pov', 'meddic'].flatMap((k) => (d.batches?.[k] ?? []).filter((b) => b.download).map((b, i, all) => ({ url: b.download, name: `${k === 'pov' ? 'POV' : 'MEDDIC'} report${all.length > 1 ? ` ${i + 1}` : ''}.csv` })));
     box.innerHTML = '<span class="small muted">Reading Salesforce…</span>';
+    const trail = [];
+    const note = (text, level = 'info') => trail.push({ at: new Date().toISOString(), level, text });
+    note(`read started · helper ${helper()} · ${navigator.userAgent.match(/(Edg|Chrome)\/[\d.]+/)?.[0] ?? 'browser'} · ${d.batches?.povs ?? 0} POVs with a link, ${d.batches?.missing ?? 0} without`);
+    plan.forEach((p, i) => note(`asking ${i + 1}/${plan.length} ${p.name}: ${p.url}`));
     const got = await viaHelper(plan.map((p) => p.url), (m) => {
-      if (m.login) box.innerHTML = '<span class="small warn-t"><b>Salesforce wants you to sign in or to enter its verification code</b>: do it in the Salesforce tab that opened (never type the code into Kendra). Kendra carries on by itself as soon as Salesforce lets you in, and waits up to 10 minutes.</span>';
+      if (m.log) note(m.log, /no file|gave up|could not|needed/.test(m.log) ? 'warn' : 'info');
+      if (m.login) box.innerHTML = '<span class="small warn-t"><b>Salesforce wants you to sign in or to enter its verification code</b>: do it in the Salesforce tab that opened (never type the code into Kendra); that tab may then download a file, which you can ignore. Kendra carries on by itself as soon as Salesforce lets you in, and waits up to 10 minutes.</span>';
       else if (m.login === false || m.progress) box.innerHTML = `<span class="small muted">Reading Salesforce… ${m.progress ? `${m.progress.done} of ${m.progress.total}` : ''}</span>`;
     });
     const files = [];
     const failed = [];
     got.forEach((g, i) => (g.ok ? files.push(new File([g.text], plan[i].name, { type: 'text/csv' })) : failed.push(`${plan[i].name}: ${g.why}`)));
-    box.innerHTML = failed.length ? `<div class="small bad-t">${failed.map(esc).join('<br>')}</div>` : '';
+    for (const f of failed) note(`not brought in: ${f}`, 'error');
+    box.innerHTML = failed.length ? `<div class="small bad-t">${failed.map(esc).join('<br>')}</div><p class="small muted" style="margin:4px 0 0">The Salesforce log below has each step: copy it or download it to share.</p>` : '';
     btn.disabled = false;
-    if (files.length) await send(files);
+    let results = [];
+    if (files.length) results = await send(files);
+    const asked = d.povs.filter((p) => p.sfId);
+    const found = new Set(results.filter((x) => /^POV report/i.test(x.name)).flatMap((x) => (x.r.detail?.matched ?? []).map((m) => m.id)));
+    if (results.some((x) => /^POV report/i.test(x.name))) {
+      const missed = asked.filter((p) => !found.has(p.id));
+      note(`POV report: ${found.size} of ${asked.length} POVs found${missed.length ? `; not in it: ${missed.map((p) => `${p.customer} (${p.sfId})`).join(', ')}` : ''}`, missed.length ? 'warn' : 'info');
+    }
+    for (const u of d.batches?.unlinked ?? []) note(`not asked (no valid opportunity link): ${u.customer} · ${u.owner}`, 'warn');
+    note(`read finished: ${files.length} of ${plan.length} files brought in`);
+    await api('/salesforce/log', { method: 'POST', body: { lines: trail } }).catch(() => {});
+    showLog();
   });
   input?.addEventListener('change', () => input.files.length && send([...input.files]));
   drop?.addEventListener('dragover', (e) => e.preventDefault());

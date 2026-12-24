@@ -11,14 +11,21 @@ const allowed = (u) => {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// What Salesforce answered, for Kendra's log: status, type, size, where it ended up and a page's title. Never the
+// session or the cookies.
 async function fetchOne(url) {
+  const t0 = Date.now();
   const res = await fetch(url, { credentials: 'include', redirect: 'follow', cache: 'no-store' });
   const text = await res.text();
-  const html = /text\/html/i.test(res.headers.get('content-type') || '') || /^\s*</.test(text);
-  if (!res.ok) return { ok: false, status: res.status, why: `Salesforce answered ${res.status}` };
-  if (html) return { ok: false, login: true, why: 'Not signed in to Salesforce' };
-  return { ok: true, text };
+  const type = res.headers.get('content-type') || '';
+  const html = /text\/html/i.test(type) || /^\s*</.test(text);
+  const info = { status: res.status, type: type.split(';')[0], bytes: text.length, ms: Date.now() - t0, landed: res.url.split('?')[0], redirected: res.redirected };
+  if (html) info.title = (text.match(/<title[^>]*>([^<]{0,160})/i)?.[1] || '').trim();
+  if (!res.ok) return { ok: false, ...info, why: `Salesforce answered ${res.status}` };
+  if (html) return { ok: false, login: true, ...info, why: 'Salesforce sent a page, not the file: a sign-in or its verification code is needed' };
+  return { ok: true, ...info, rows: Math.max(0, text.split('\n').filter((l) => l.trim()).length - 1), text };
 }
+const say = (port, text) => port.postMessage({ log: text });
 
 let loginTab = null;
 async function run(urls, port) {
@@ -30,18 +37,22 @@ async function run(urls, port) {
       continue;
     }
     port.postMessage({ progress: { done: i, total: urls.length } });
-    let r = await fetchOne(url).catch((e) => ({ ok: false, why: String(e.message || e) }));
+    say(port, `helper ${chrome.runtime.getManifest().version}: fetching ${i + 1}/${urls.length}`);
+    let r = await fetchOne(url).catch((e) => ({ ok: false, why: `The helper could not reach Salesforce: ${String(e.message || e)}` }));
+    say(port, `answer ${i + 1}: ${r.ok ? 'file' : 'no file'} · status ${r.status ?? '—'} · ${r.type || '—'} · ${r.bytes ?? 0} bytes · ${r.ms ?? '?'} ms${r.redirected ? ` · redirected to ${r.landed}` : ''}${r.title ? ` · page "${r.title}"` : ''}${r.why ? ` · ${r.why}` : ''}`);
     if (r.login) {
-      // Not signed in, or Salesforce wants its verification code (sent after a few minutes without a read): open
-      // the report itself in a tab, where Salesforce asks for the sign-in or the code; try again every 5 seconds for
-      // 10 minutes and carry on by itself once Salesforce lets it in. The code is typed into Salesforce, never here.
+      // Not signed in, or Salesforce wants its verification code: Salesforce asks for the code when a report is
+      // exported (not when it is opened), so the tab opens the export itself; there Salesforce asks for the sign-in or
+      // the code (typed into Salesforce, never here), and then downloads that file. Tried again every 5 seconds for
+      // 10 minutes; Kendra carries on by itself once Salesforce lets it in.
       port.postMessage({ login: true });
-      const u = new URL(url);
-      if (!loginTab) loginTab = await chrome.tabs.create({ url: `${u.origin}${u.pathname}` });
+      say(port, `sign-in or verification code needed: opened the export in a Salesforce tab, retrying every 5 s for 10 min`);
+      if (!loginTab) loginTab = await chrome.tabs.create({ url });
       for (let t = 0; t < 120 && r.login; t++) {
         await sleep(5000);
         r = await fetchOne(url).catch((e) => ({ ok: false, why: String(e.message || e) }));
       }
+      say(port, r.login ? 'still no file after 10 minutes: gave up on this one' : `let in after waiting: ${r.ok ? 'file' : r.why}`);
       if (!r.login && loginTab) {
         chrome.tabs.remove(loginTab.id).catch(() => {});
         loginTab = null;

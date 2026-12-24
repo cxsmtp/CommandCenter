@@ -2,6 +2,20 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.198 · 2026-12-24
+
+**The SE from Salesforce; the verification code fixed; the Salesforce log**
+
+- The POV's **SE** comes from Salesforce: the POV task's Assigned To, when exactly one active person in Kendra has
+  that name (the POV is handed over, in its history). It is not reassigned in Kendra. A name nobody in Kendra has is
+  flagged on the SFDC data tab, and the POV stays with its SE
+- **Verification code**: Salesforce asks for it when a report is exported, so the helper now opens the export itself
+  in the Salesforce tab (before, it opened the report without its filter: "No Results" and no code asked). Helper
+  1.2.0; Kendra says when yours is older
+- **Salesforce log** (Get Salesforce data, Admins): each read line by line, with what was asked of Salesforce, what it
+  answered for each file (status, type, size, time, redirects, a page's title), what the helper ran into, what the
+  server imported and the POVs not found. Copy it or download it as text to share
+
 ## 1.0.197 · 2026-12-24
 
 **The account manager always comes from Salesforce**

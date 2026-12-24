@@ -167,7 +167,7 @@ export function sfFlagsOf(sf, { running = false, ownerName = '', now = Date.now(
   const TOOLS = [['scm', 'Source Repository'], ['ide', 'IDE'], ['bugTracking', 'Bug tracking'], ['build', 'Build management'], ['languages', 'Development languages']];
   const noTools = TOOLS.filter(([k]) => has(k) && !String(sf[k] ?? '').trim()).map(([, l]) => l);
   if (noTools.length) out.push({ key: 'tools', level: 'warn', text: `Empty in Salesforce (POV task toolchain): ${noTools.join(', ')}` });
-  if (sf.se && ownerName && looseName(sf.se) !== looseName(ownerName)) out.push({ key: 'se', level: 'warn', text: `Salesforce has ${sf.se} as the SE; Kendra has ${ownerName}` });
+  if (sf.se && ownerName && looseName(sf.se) !== looseName(ownerName)) out.push({ key: 'se', level: 'bad', text: `The POV task is assigned to ${sf.se} in Salesforce, but nobody in Kendra has exactly that name, so the POV stays with ${ownerName}: add ${sf.se} in Settings → People, or correct the name` });
   if (running && /^(completed|closed|done)/i.test(String(sf.taskStatus ?? ''))) out.push({ key: 'status', level: 'warn', text: `The POV task is ${sf.taskStatus} in Salesforce while the POV is running here` });
   const md = meddicOf(sf, now);
   if (md.known && !md.complete) out.push({ key: 'meddic', level: 'bad', text: `MEDDIC not acceptable: ${md.missing.length} of ${md.total} fields (${md.missing.join(', ')})` });
