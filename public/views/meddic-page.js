@@ -30,17 +30,24 @@ export async function meddicPage(body) {
   };
   body.innerHTML = `
     <section class="panel"><div class="head"><h3>1 · Bring Salesforce in</h3></div><div class="body stack" style="gap:10px">
-      <p class="small" style="margin:0"><b>Sign in to Salesforce first</b> (Okta), in this browser. <b>Download all from Salesforce</b> fetches both reports for <b>all the POVs at once</b> as files, with no Export step (their Opportunity IDs together in each report’s filter; a few files only when there are many POVs). Then drop all the downloaded files here together. If a download shows a Salesforce page in place of a file, use the Open buttons and press <b>Export</b> → <b>Details only</b> there. Kendra matches each row to its POV by the Opportunity ID (the MEDDIC report by the opportunity name).${d.batches?.missing ? ` <span class="warn-t">${d.batches.missing} POV${d.batches.missing === 1 ? ' has' : 's have'} no Salesforce link yet, so ${d.batches.missing === 1 ? 'it is' : 'they are'} left out.</span>` : ''}</p>
-      <div class="row" style="gap:8px;flex-wrap:wrap">
-        <button class="btn primary" data-download ${downloads().length ? '' : 'disabled'}>Download all from Salesforce (${downloads().length} file${downloads().length === 1 ? '' : 's'})</button>
-        <button class="btn" data-open="pov" ${links('pov').length ? '' : 'disabled'}>Open the POV report (${many('pov')})</button>
-        <button class="btn" data-open="meddic" ${links('meddic').length ? '' : 'disabled'}>Open the MEDDIC report (${many('meddic')})</button>
+      <p class="small" style="margin:0"><b>Read everything from Salesforce</b> brings in the POV and the MEDDIC report for <b>all the POVs at once</b>, straight from Salesforce, with your own Salesforce sign-in. If you are not signed in, a Salesforce tab opens: sign in (Okta) and Kendra carries on by itself.${d.batches?.missing ? ` <span class="warn-t">${d.batches.missing} POV${d.batches.missing === 1 ? ' has' : 's have'} no Salesforce link yet, so ${d.batches.missing === 1 ? 'it is' : 'they are'} left out.</span>` : ''}</p>
+      <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+        <button class="btn primary" data-read ${downloads().length ? '' : 'disabled'}>Read everything from Salesforce</button>
+        <span class="small muted" id="sfLast">${d.lastRead ? `Last read ${esc(new Date(d.lastRead).toLocaleString())}` : ''}</span>
       </div>
-      <label class="drop sf-drop" style="display:block;border:2px dashed var(--line);border-radius:10px;padding:18px;text-align:center;cursor:pointer">
-        <input type="file" id="sfFiles" multiple accept=".xlsx,.xls,.csv" hidden>
-        <b>Drop the exported reports here</b> <span class="muted small">or click to choose (.xlsx, .xls, .csv; several at once)</span>
-      </label>
+      <div id="sfHelper"></div>
       <div id="sfResult" class="small"></div>
+      <details><summary class="small muted">Other ways (no helper)</summary><div class="stack" style="gap:8px;margin-top:8px">
+        <div class="row" style="gap:8px;flex-wrap:wrap">
+          <button class="btn" data-download ${downloads().length ? '' : 'disabled'}>Download the files (${downloads().length})</button>
+          <button class="btn" data-open="pov" ${links('pov').length ? '' : 'disabled'}>Open the POV report (${many('pov')})</button>
+          <button class="btn" data-open="meddic" ${links('meddic').length ? '' : 'disabled'}>Open the MEDDIC report (${many('meddic')})</button>
+        </div>
+        <label class="drop sf-drop" style="display:block;border:2px dashed var(--line);border-radius:10px;padding:14px;text-align:center;cursor:pointer">
+          <input type="file" id="sfFiles" multiple accept=".xlsx,.xls,.csv" hidden>
+          <b>Drop exported reports here</b> <span class="muted small">or click to choose (.xlsx, .xls, .csv)</span>
+        </label>
+      </div></details>
       ${d.isAdmin ? `<details ${d.reports.pov.url && d.reports.meddic.url ? '' : 'open'}><summary class="small"><b>The two Salesforce reports</b> (Admins)</summary>
         <form id="repForm" class="stack" style="gap:8px;margin-top:8px;max-width:820px">
           <p class="small muted" style="margin:0">The report’s link as Salesforce shows it (…/lightning/r/Report/…/view), and which filter holds the Opportunity ID: <code>fv0</code> is the first filter you added, <code>fv1</code> the second.</p>
@@ -97,6 +104,51 @@ export async function meddicPage(body) {
     toast('Salesforce brought in');
     setTimeout(() => meddicPage(body).then(() => body.querySelector('#sfResult') && (body.querySelector('#sfResult').innerHTML = `<ul style="margin:0;padding-left:18px">${out.join('')}</ul>`)), 1500);
   };
+  const helper = () => document.documentElement.dataset.kendraSfHelper;
+  const installHtml = () => `<div class="panel" style="padding:12px;border:1px solid var(--line);border-radius:10px">
+      <b>Add the Kendra Salesforce helper, once</b>
+      <p class="small" style="margin:6px 0">A web page cannot read another site with your sign-in; this small helper for Chrome or Edge does it for Kendra. It reads only Salesforce report exports, and only for this Kendra.</p>
+      <ol class="small" style="margin:0 0 8px;padding-left:18px">
+        <li><a class="btn" href="/api/salesforce/helper.zip" download>Download the helper</a> and unzip it.</li>
+        <li>Open <code>chrome://extensions</code> (Edge: <code>edge://extensions</code>) and turn on <b>Developer mode</b>.</li>
+        <li><b>Load unpacked</b> → choose the <code>kendra-salesforce-helper</code> folder.</li>
+        <li>Reload this page and press <b>Read everything from Salesforce</b>.</li>
+      </ol>
+      <span class="small muted">If your company blocks extensions, ask IT to allow this one, or use the other ways below.</span></div>`;
+  const viaHelper = (urls, onMsg) => new Promise((resolve) => {
+    const id = Math.random().toString(36).slice(2);
+    const on = (e) => {
+      if (e.source !== window || e.data?.kendraSf !== 'reply' || e.data.id !== id) return;
+      onMsg(e.data);
+      if (e.data.done) {
+        window.removeEventListener('message', on);
+        resolve(e.data.done);
+      }
+    };
+    window.addEventListener('message', on);
+    window.postMessage({ kendraSf: 'fetch', id, urls }, window.location.origin);
+  });
+  body.querySelector('[data-read]')?.addEventListener('click', async (ev) => {
+    const box = body.querySelector('#sfHelper');
+    if (!helper()) {
+      box.innerHTML = installHtml();
+      return;
+    }
+    const btn = ev.currentTarget;
+    btn.disabled = true;
+    const plan = ['pov', 'meddic'].flatMap((k) => (d.batches?.[k] ?? []).filter((b) => b.download).map((b, i, all) => ({ url: b.download, name: `${k === 'pov' ? 'POV' : 'MEDDIC'} report${all.length > 1 ? ` ${i + 1}` : ''}.csv` })));
+    box.innerHTML = '<span class="small muted">Reading Salesforce…</span>';
+    const got = await viaHelper(plan.map((p) => p.url), (m) => {
+      if (m.login) box.innerHTML = '<span class="small warn-t"><b>Sign in to Salesforce</b> in the tab that opened. Kendra carries on by itself once you are in (it waits up to 5 minutes).</span>';
+      else if (m.login === false || m.progress) box.innerHTML = `<span class="small muted">Reading Salesforce… ${m.progress ? `${m.progress.done} of ${m.progress.total}` : ''}</span>`;
+    });
+    const files = [];
+    const failed = [];
+    got.forEach((g, i) => (g.ok ? files.push(new File([g.text], plan[i].name, { type: 'text/csv' })) : failed.push(`${plan[i].name}: ${g.why}`)));
+    box.innerHTML = failed.length ? `<div class="small bad-t">${failed.map(esc).join('<br>')}</div>` : '';
+    btn.disabled = false;
+    if (files.length) await send(files);
+  });
   input.addEventListener('change', () => input.files.length && send([...input.files]));
   drop.addEventListener('dragover', (e) => e.preventDefault());
   drop.addEventListener('drop', (e) => {

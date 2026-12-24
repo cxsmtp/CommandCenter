@@ -1404,7 +1404,32 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         return { id: o.id, customer: o.customer, owner: users.get(o.ownerId)?.name ?? '', stage: STAGES[o.stage], state: d.state, why: d.why, disabled: (gate.pov(o.id).disabled ?? []).length, override: d.override, meddic: { known: d.meddic.known, filled: d.meddic.filled, total: d.meddic.total, at: d.meddic.at }, sfId, links: { pov: reportLink(sfReports().pov, sfId), meddic: reportLink(sfReports().meddic, sfId) } };
       });
       const ids = povs.map((p) => p.sfId);
-      return send(res, 200, { all: g.all, team: Boolean(g.managers[user.id]), isAdmin, hasTeam, reports: sfReports(), povs, batches: { pov: batchLinks(sfReports().pov, ids), meddic: batchLinks(sfReports().meddic, ids), povs: ids.filter(Boolean).length, missing: povs.filter((p) => !p.sfId).length } });
+      return send(res, 200, { all: g.all, team: Boolean(g.managers[user.id]), isAdmin, hasTeam, reports: sfReports(), povs, lastRead: db.read('sfimports', []).map((x) => x.at).filter(Boolean).sort().pop() ?? null, batches: { pov: batchLinks(sfReports().pov, ids), meddic: batchLinks(sfReports().meddic, ids), povs: ids.filter(Boolean).length, missing: povs.filter((p) => !p.sfId).length } });
+    }
+    // ——— The Kendra Salesforce helper (a browser extension): Kendra reads the Salesforce exports with the person's own
+    // signed-in Salesforce, with no file to drop. Built for this server's address, so it runs on this Kendra only. ———
+    if (route === 'GET /salesforce/helper.zip') {
+      if (!(can(user, 'settings.manage') || can(user, 'opps.edit.team'))) throw fail(403, 'Only an Admin or a manager brings Salesforce in.');
+      const host = String(req.headers.host ?? '').replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+      if (!/^[A-Za-z0-9.-]+$/.test(host)) throw fail(400, 'This address cannot be used for the helper.');
+      const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'sf-helper');
+      const manifest = {
+        manifest_version: 3,
+        name: 'Kendra Salesforce helper',
+        version: '1.0.0',
+        description: `Lets Kendra (${host}) read Salesforce report exports with your own Salesforce sign-in. It reads nothing else.`,
+        background: { service_worker: 'background.js' },
+        host_permissions: ['https://*.my.salesforce.com/*', 'https://*.lightning.force.com/*'],
+        permissions: [],
+        content_scripts: [{ matches: [`https://${host}/*`, `http://${host}/*`], js: ['content.js'], run_at: 'document_start' }],
+      };
+      const { default: JSZip } = await import('jszip');
+      const z = new JSZip();
+      const folder = z.folder('kendra-salesforce-helper');
+      folder.file('manifest.json', JSON.stringify(manifest, null, 2));
+      for (const f of ['background.js', 'content.js']) folder.file(f, fs.readFileSync(path.join(dir, f)));
+      audit.record(user, 'salesforce', 'Downloaded the Kendra Salesforce helper');
+      return file(res, 'kendra-salesforce-helper.zip', 'application/zip', await z.generateAsync({ type: 'nodebuffer' }), { 'Cache-Control': 'no-store' });
     }
     if (route === 'GET /salesforce/imports') {
       const mine = new Set(opps.visible(user).map((o) => o.id));

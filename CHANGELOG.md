@@ -2,6 +2,18 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.188 · 2026-12-24
+
+**Salesforce: one button, nothing to drop**
+
+- **Read everything from Salesforce** (Settings → Salesforce & MEDDIC) reads the POV and the MEDDIC report for every
+  POV straight from Salesforce and brings them in: no download, no file to drop. It uses your own Salesforce sign-in
+  through the **Kendra Salesforce helper**, a small Chrome / Edge extension added once from the same page. If you are
+  not signed in, a Salesforce tab opens; sign in (Okta) and Kendra carries on by itself
+- The helper is built for your Kendra's address, runs on that page only, and fetches nothing but Salesforce report
+  exports. Salesforce's session never reaches the Kendra server
+- Downloading the files and dropping them stays under "Other ways", for a browser without the helper
+
 ## 1.0.187 · 2026-12-24
 
 **Salesforce: download all reports in one click**

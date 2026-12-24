@@ -224,3 +224,17 @@ test('a Salesforce CSV export: two opportunities, a multi-line cell, and the foo
   assert.deepEqual(records.map((r) => r.id), ['006AB000001XyZ1YAK', '006AB000002XyZ2YAK']);
   assert.match(records[0].techStatus, /Demo✅ POV🕓\n8Dec26NW/);
 });
+
+test('the Kendra Salesforce helper: built for this server, fetching only Salesforce report exports', async () => {
+  const r = await fetch(`${base}/salesforce/helper.zip`, { headers: { ...H, Cookie: cookie } });
+  assert.equal(r.status, 200);
+  const { default: JSZip } = await import('jszip');
+  const z = await JSZip.loadAsync(Buffer.from(await r.arrayBuffer()));
+  const manifest = JSON.parse(await z.file('kendra-salesforce-helper/manifest.json').async('string'));
+  assert.equal(manifest.manifest_version, 3);
+  assert.deepEqual(manifest.content_scripts[0].matches, ['https://127.0.0.1/*', 'http://127.0.0.1/*']);
+  assert.deepEqual(manifest.host_permissions, ['https://*.my.salesforce.com/*', 'https://*.lightning.force.com/*']);
+  const bg = await z.file('kendra-salesforce-helper/background.js').async('string');
+  assert.match(bg, /searchParams\.get\('export'\) === '1'/, 'only report exports');
+  assert.ok(z.file('kendra-salesforce-helper/content.js'));
+});
