@@ -2,6 +2,17 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.202 · 2026-12-24
+
+**Helper 1.5.0: one SMS code for the whole read**
+
+- The helper never loads Salesforce's sign-in or verification page itself (loading it is what sends the code): it
+  asks for each file without following redirects, and a redirect means a sign-in or a code is needed. Only the
+  Salesforce tab it opens loads that page, so Salesforce sends one code; the helper watches the tab and asks
+  Salesforce nothing until the tab has left the verification page. If a later file wants a code again, the read stops
+- The Salesforce log shows where the Salesforce tab is while it waits
+- The Salesforce line on a POV shows when it was read, date and time
+
 ## 1.0.201 · 2026-12-24
 
 **Helper 1.4.0: one verification code for the whole read**
