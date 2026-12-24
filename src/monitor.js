@@ -170,7 +170,8 @@ export class Monitor extends EventEmitter {
     const entry = this.#entry(id);
     const err = entry.error;
     const dead = Boolean(err && (['tenant-disabled', 'tenant-gone'].includes(err.kind) || err.status === 400 || err.kind === 'key-invalid' || [401, 403].includes(err.status)));
-    return { end: summarize(entry.snapshot)?.license?.end ?? '', answering: Boolean(entry.snapshot) && !dead, readAt: entry.error?.at ?? entry.snapshot?.at ?? null };
+    const lic = summarize(entry.snapshot)?.license;
+    return { start: lic?.start ?? '', end: lic?.end ?? '', answering: Boolean(entry.snapshot) && !dead, readAt: entry.error?.at ?? entry.snapshot?.at ?? null };
   }
 
   #nextDelay(entry, id = null) {

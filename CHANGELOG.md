@@ -2,6 +2,19 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.190 · 2026-12-24
+
+**Salesforce leads: the POV task and the tenant checked against each other**
+
+- The POV dates (from the POV task), the closing quarter and the ACV (new business + upsell, from the opportunity)
+  come from Salesforce on every read; the edit form says so, as a change typed in Kendra comes back to Salesforce’s
+  value at the next read
+- A POV task **In Progress** in Salesforce moves a planned or on-hold POV to POV, in its history
+- Urgent for the SE (to-do list, daily email, SFDC data tab):
+  - the POV task **starts before the tenant’s licence** starts
+  - the tenant’s licence **ends before the POV task** ends: the tenant would stop during the POV
+  - the tenant is **enabled while the POV task is Not Started**
+
 ## 1.0.189 · 2026-12-24
 
 **The Salesforce opportunity link: always there, valid and one per POV**

@@ -238,3 +238,32 @@ test('the Kendra Salesforce helper: built for this server, fetching only Salesfo
   assert.match(bg, /searchParams\.get\('export'\) === '1'/, 'only report exports');
   assert.ok(z.file('kendra-salesforce-helper/content.js'));
 });
+
+test('the POV task against the tenant: dates inside the licence, Not Started with a working tenant is urgent', async () => {
+  const { taskTenantFlags } = await import('../src/salesforce.js');
+  const now = Date.parse('2026-12-20T09:00:00Z');
+  const keys = (sf, t) => taskTenantFlags(sf, t, { now }).map((f) => f.key);
+  const lic = { start: '2026-12-01', end: '2027-01-15', answering: true };
+  assert.deepEqual(keys({ startDate: '2026-12-02', endDate: '2027-01-10', taskStatus: 'In Progress' }, lic), []);
+  assert.deepEqual(keys({ startDate: '2026-11-25', endDate: '2027-01-10' }, lic), ['task-before-tenant']);
+  assert.deepEqual(keys({ startDate: '2026-12-02', endDate: '2027-02-01' }, lic), ['tenant-ends-early']);
+  assert.deepEqual(keys({ startDate: '2026-12-02', endDate: '2027-01-10', taskStatus: 'Not Started' }, lic), ['task-not-started']);
+  assert.deepEqual(keys({ taskStatus: 'Not Started' }, { ...lic, answering: false }), [], 'a disabled tenant: no alarm');
+  assert.deepEqual(keys({ taskStatus: 'Not Started' }, { ...lic, end: '2026-12-10' }), [], 'an expired licence: no alarm');
+  assert.deepEqual(keys({ startDate: '2026-11-25' }, null), [], 'no tenant: nothing to compare');
+});
+
+test('a POV task In Progress in Salesforce moves a planned POV to POV', async () => {
+  const { sfChecksum } = await import('../src/salesforce.js');
+  const id15 = '006AB000003PlaN';
+  const id = id15 + sfChecksum(id15);
+  const made = await call('/opportunities', 'POST', { customer: 'Northwind Labs', stage: 'discovery', salesforceUrl: `https://northwind.lightning.force.com/lightning/r/Opportunity/${id}/view` });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const pid = made.body.opportunity.id;
+  const row = povRow({ 'Opp ID': id, 'Account name': 'Northwind Labs', 'Opportunity Name': 'AMA-Northwind Labs', Status: 'In Progress' });
+  const r = await upload('labs.csv', csv([POV_HEAD, row]));
+  assert.equal(r.body.matched, 1, JSON.stringify(r.body));
+  const o = (await call(`/opportunities/${pid}`)).body.opportunity;
+  assert.equal(o.stage, 'pov');
+  assert.ok(o.history.some((h) => /Stage: Discovery → .* \(the POV task is In Progress\)/.test(h.what)));
+});

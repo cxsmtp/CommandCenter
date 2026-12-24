@@ -143,9 +143,9 @@ export function techNoteDate(text) {
 }
 
 /** What a POV's Salesforce data says needs attention (POV report and MEDDIC report). */
-export function sfFlagsOf(sf, { running = false, ownerName = '', now = Date.now() } = {}) {
+export function sfFlagsOf(sf, { running = false, ownerName = '', now = Date.now(), tenant = null } = {}) {
   if (!sf) return [];
-  const out = [];
+  const out = [...taskTenantFlags(sf, tenant, { running, now })];
   const has = (k) => k in sf;
   const num = (k) => (Number.isFinite(sf[k]) ? sf[k] : 0);
   if (has('primarySolution') || has('secondarySolution')) {
@@ -167,6 +167,29 @@ export function sfFlagsOf(sf, { running = false, ownerName = '', now = Date.now(
   if (running && /^(completed|closed|done)/i.test(String(sf.taskStatus ?? ''))) out.push({ key: 'status', level: 'warn', text: `The POV task is ${sf.taskStatus} in Salesforce while the POV is running here` });
   const md = meddicOf(sf, now);
   if (md.known && !md.complete) out.push({ key: 'meddic', level: 'bad', text: `MEDDIC not acceptable: ${md.missing.length} of ${md.total} fields (${md.missing.join(', ')})` });
+  return out;
+}
+/**
+ * The POV task in Salesforce against the POV's tenant (its licence, as the tenant's key shows it):
+ *   - the task may not start before the tenant's licence starts, nor end after it ends (the tenant would stop
+ *     during the POV): one of the two is wrong and must be put right;
+ *   - a task Not Started while the tenant is enabled is a serious problem: the customer has a working tenant and
+ *     the POV is not on record as started.
+ * @param {{ start?: string, end?: string, answering?: boolean }|null} tenant
+ */
+export function taskTenantFlags(sf, tenant, { now = Date.now() } = {}) {
+  if (!sf) return [];
+  const out = [];
+  const status = String(sf.taskStatus ?? '').trim();
+  const day = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d ?? '') ? d : '');
+  const ts = day(sf.startDate);
+  const te = day(sf.endDate);
+  const ls = day(tenant?.start);
+  const le = day(tenant?.end);
+  if (ts && ls && ts < ls) out.push({ key: 'task-before-tenant', level: 'bad', text: `The POV task starts on ${ts}, before the tenant’s licence (from ${ls})`, action: 'Correct the POV task’s start date in Salesforce, or have the tenant’s licence start earlier' });
+  if (te && le && le < te) out.push({ key: 'tenant-ends-early', level: 'bad', text: `The tenant’s licence ends on ${le}, before the POV task (${te}): the tenant stops during the POV`, action: 'Extend the tenant’s licence (support case), or correct the POV task’s end date in Salesforce' });
+  const live = tenant?.answering && (!le || le >= new Date(now).toISOString().slice(0, 10));
+  if (/^not\s*started/i.test(status) && live) out.push({ key: 'task-not-started', level: 'bad', text: 'Urgent: the tenant is enabled but the POV task is Not Started in Salesforce', action: 'Set the POV task to In Progress in Salesforce with its real start date, or have the tenant disabled until the POV starts' });
   return out;
 }
 const looseName = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[^a-z]/g, '');

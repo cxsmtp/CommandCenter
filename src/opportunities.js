@@ -378,6 +378,12 @@ export class Opportunities {
         const acv = Math.round((rec.acvNew || 0) + (rec.acvUpsell || 0));
         if (acv > 0) put('acv', acv, 'ACV (USD)');
       }
+      // The POV task In Progress in Salesforce: the POV is running (a planned or on-hold POV moves to POV).
+      if (/^in\s*progress/i.test(String(rec.taskStatus ?? '')) && ['first_call', 'discovery', 'technical', 'on_hold'].includes(opp.stage)) {
+        kendra.push(`Stage: ${STAGES[opp.stage]} → ${STAGES.pov} (the POV task is In Progress)`);
+        opp.stage = 'pov';
+        if (!opp.startDate) opp.startDate = now.slice(0, 10);
+      }
       // The toolchain, only while the POV has none: what the SE set stays as it is.
       const hasTools = opp.toolchain && (Object.values(opp.toolchain).some((v) => v?.tools?.length) || opp.toolchain.languages);
       const tc = hasTools ? null : toolchainFromSalesforce(rec);
