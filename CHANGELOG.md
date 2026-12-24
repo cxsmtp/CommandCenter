@@ -2,6 +2,14 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.200 · 2026-12-24
+
+**Helper 1.3.0: no new verification codes while you enter one**
+
+- While Salesforce waits for its verification code, the helper no longer asks again every 5 seconds (which could
+  make Salesforce send more codes and then make you wait): it tries again when the Salesforce tab moves on (the code
+  accepted) or closes, and otherwise once a minute, for 10 minutes. Each wait is in the Salesforce log
+
 ## 1.0.199 · 2026-12-24
 
 **The Salesforce log as the read goes**

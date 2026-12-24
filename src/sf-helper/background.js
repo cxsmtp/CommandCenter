@@ -10,6 +10,23 @@ const allowed = (u) => {
   }
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Resolves when the given tab finishes loading a new page or is closed, or after a minute. */
+const tabMovedOrMinute = (tabId) => new Promise((resolve) => {
+  let done = false;
+  const end = () => {
+    if (done) return;
+    done = true;
+    chrome.tabs.onUpdated.removeListener(onUpd);
+    chrome.tabs.onRemoved.removeListener(onRem);
+    clearTimeout(t);
+    setTimeout(resolve, 1500);
+  };
+  const onUpd = (id, info) => id === tabId && info.status === 'complete' && end();
+  const onRem = (id) => id === tabId && end();
+  chrome.tabs.onUpdated.addListener(onUpd);
+  chrome.tabs.onRemoved.addListener(onRem);
+  const t = setTimeout(end, 60_000);
+});
 
 // What Salesforce answered, for Kendra's log: status, type, size, where it ended up and a page's title. Never the
 // session or the cookies.
@@ -48,9 +65,14 @@ async function run(urls, port) {
       port.postMessage({ login: true });
       say(port, `sign-in or verification code needed: opened the export in a Salesforce tab, retrying every 5 s for 10 min`);
       if (!loginTab) loginTab = await chrome.tabs.create({ url });
-      for (let t = 0; t < 120 && r.login; t++) {
-        await sleep(5000);
+      // Asking again while the code is being entered can make Salesforce send another code (and, after a few, make
+      // you wait): try again only when the Salesforce tab has moved on (the code accepted) or closed, and otherwise
+      // once a minute, for 10 minutes.
+      const until = Date.now() + 10 * 60_000;
+      while (r.login && Date.now() < until) {
+        await tabMovedOrMinute(loginTab?.id);
         r = await fetchOne(url).catch((e) => ({ ok: false, why: String(e.message || e) }));
+        say(port, r.login ? 'still waiting for the sign-in or the code in the Salesforce tab' : 'Salesforce let us in');
       }
       say(port, r.login ? 'still no file after 10 minutes: gave up on this one' : `let in after waiting: ${r.ok ? 'file' : r.why}`);
       if (!r.login && loginTab) {
