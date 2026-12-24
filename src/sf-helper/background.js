@@ -57,13 +57,21 @@ async function run(urls, port) {
     say(port, `helper ${chrome.runtime.getManifest().version}: fetching ${i + 1}/${urls.length}`);
     let r = await fetchOne(url).catch((e) => ({ ok: false, why: `The helper could not reach Salesforce: ${String(e.message || e)}` }));
     say(port, `answer ${i + 1}: ${r.ok ? 'file' : 'no file'} · status ${r.status ?? '—'} · ${r.type || '—'} · ${r.bytes ?? 0} bytes · ${r.ms ?? '?'} ms${r.redirected ? ` · redirected to ${r.landed}` : ''}${r.title ? ` · page "${r.title}"` : ''}${r.why ? ` · ${r.why}` : ''}`);
+    // One sign-in or verification code for the whole read: only the first file may wait for it. The rest are fetched
+    // after Salesforce let the first one in, with the same session; if Salesforce asks again, the read stops there
+    // rather than set off another code.
+    if (r.login && i > 0) {
+      say(port, `Salesforce asked again for a sign-in or code on file ${i + 1}: stopped, so that it sends no more codes`);
+      out.push({ url, ...r, why: 'Salesforce asked again for a sign-in or its code: stopped (see the Salesforce log)' });
+      for (const rest of urls.slice(i + 1)) out.push({ url: rest, ok: false, why: 'Not asked: the read stopped' });
+      break;
+    }
     if (r.login) {
       // Not signed in, or Salesforce wants its verification code: Salesforce asks for the code when a report is
       // exported (not when it is opened), so the tab opens the export itself; there Salesforce asks for the sign-in or
-      // the code (typed into Salesforce, never here), and then downloads that file. Tried again every 5 seconds for
-      // 10 minutes; Kendra carries on by itself once Salesforce lets it in.
+      // the code (typed into Salesforce, never here), and then downloads that file.
       port.postMessage({ login: true });
-      say(port, `sign-in or verification code needed: opened the export in a Salesforce tab, retrying every 5 s for 10 min`);
+      say(port, 'sign-in or verification code needed for the first file: opened it in a Salesforce tab; the other files wait');
       if (!loginTab) loginTab = await chrome.tabs.create({ url });
       // Asking again while the code is being entered can make Salesforce send another code (and, after a few, make
       // you wait): try again only when the Salesforce tab has moved on (the code accepted) or closed, and otherwise
@@ -74,11 +82,16 @@ async function run(urls, port) {
         r = await fetchOne(url).catch((e) => ({ ok: false, why: String(e.message || e) }));
         say(port, r.login ? 'still waiting for the sign-in or the code in the Salesforce tab' : 'Salesforce let us in');
       }
-      say(port, r.login ? 'still no file after 10 minutes: gave up on this one' : `let in after waiting: ${r.ok ? 'file' : r.why}`);
-      if (!r.login && loginTab) {
+      if (loginTab) {
         chrome.tabs.remove(loginTab.id).catch(() => {});
         loginTab = null;
-        port.postMessage({ login: false });
+      }
+      port.postMessage({ login: false });
+      if (r.login) {
+        say(port, 'no sign-in or code within 10 minutes: the read stopped');
+        out.push({ url, ...r, why: 'No sign-in or code within 10 minutes' });
+        for (const rest of urls.slice(i + 1)) out.push({ url: rest, ok: false, why: 'Not asked: the read stopped' });
+        break;
       }
     }
     out.push({ url, ...r });

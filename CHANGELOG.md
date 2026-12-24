@@ -2,6 +2,14 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.201 · 2026-12-24
+
+**Helper 1.4.0: one verification code for the whole read**
+
+- Only the first file may wait for a sign-in or Salesforce's verification code; the other files are fetched after it,
+  with the same session. If Salesforce asks again on a later file, the read stops there (no more codes sent), and the
+  Salesforce log says on which file. No sign-in or code within 10 minutes stops the read too
+
 ## 1.0.200 · 2026-12-24
 
 **Helper 1.3.0: no new verification codes while you enter one**
