@@ -23,15 +23,17 @@ export async function meddicPage(body) {
     return;
   }
   const links = (kind) => (d.batches?.[kind] ?? []).map((b) => b.url);
+  const downloads = () => ['pov', 'meddic'].flatMap((k) => (d.batches?.[k] ?? []).map((b) => b.download).filter(Boolean));
   const many = (kind) => {
     const b = d.batches?.[kind] ?? [];
     return b.length ? `${b.length} link${b.length === 1 ? '' : 's'} for ${d.batches.povs} POVs` : 'not set';
   };
   body.innerHTML = `
     <section class="panel"><div class="head"><h3>1 · Bring Salesforce in</h3></div><div class="body stack" style="gap:10px">
-      <p class="small" style="margin:0"><b>Sign in to Salesforce first</b> (Okta), in this browser. Each button opens its report for <b>all the POVs at once</b> (their Opportunity IDs together in the report’s filter; split into a few links only when there are many). In each tab press <b>Export</b> → <b>Details only</b> → <b>.xlsx</b>, then drop all the files here together. Kendra matches each row to its POV by the Opportunity ID (the MEDDIC report by the opportunity name).${d.batches?.missing ? ` <span class="warn-t">${d.batches.missing} POV${d.batches.missing === 1 ? ' has' : 's have'} no Salesforce link yet, so ${d.batches.missing === 1 ? 'it is' : 'they are'} left out.</span>` : ''}</p>
+      <p class="small" style="margin:0"><b>Sign in to Salesforce first</b> (Okta), in this browser. <b>Download all from Salesforce</b> fetches both reports for <b>all the POVs at once</b> as files, with no Export step (their Opportunity IDs together in each report’s filter; a few files only when there are many POVs). Then drop all the downloaded files here together. If a download shows a Salesforce page in place of a file, use the Open buttons and press <b>Export</b> → <b>Details only</b> there. Kendra matches each row to its POV by the Opportunity ID (the MEDDIC report by the opportunity name).${d.batches?.missing ? ` <span class="warn-t">${d.batches.missing} POV${d.batches.missing === 1 ? ' has' : 's have'} no Salesforce link yet, so ${d.batches.missing === 1 ? 'it is' : 'they are'} left out.</span>` : ''}</p>
       <div class="row" style="gap:8px;flex-wrap:wrap">
-        <button class="btn primary" data-open="pov" ${links('pov').length ? '' : 'disabled'}>Open the POV report (${many('pov')})</button>
+        <button class="btn primary" data-download ${downloads().length ? '' : 'disabled'}>Download all from Salesforce (${downloads().length} file${downloads().length === 1 ? '' : 's'})</button>
+        <button class="btn" data-open="pov" ${links('pov').length ? '' : 'disabled'}>Open the POV report (${many('pov')})</button>
         <button class="btn" data-open="meddic" ${links('meddic').length ? '' : 'disabled'}>Open the MEDDIC report (${many('meddic')})</button>
       </div>
       <label class="drop sf-drop" style="display:block;border:2px dashed var(--line);border-radius:10px;padding:18px;text-align:center;cursor:pointer">
@@ -67,6 +69,11 @@ export async function meddicPage(body) {
       }).join('') || '<tr><td colspan="7" class="muted">No open POVs.</td></tr>'}
       </tbody></table></div></section>`;
 
+  body.querySelector('[data-download]')?.addEventListener('click', async () => {
+    const list = downloads();
+    if (list.length > 1 && !(await ask(`Download ${list.length} report files from Salesforce (the POV and the MEDDIC report for all POVs)? Each opens a tab that downloads its file; if your browser blocks pop-ups, allow them for Kendra once. Then drop the files below.`, { ok: 'Download them' }))) return;
+    for (const u of list) window.open(u, '_blank', 'noopener');
+  });
   body.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', async () => {
     const list = links(b.dataset.open);
     if (list.length > 1 && !(await ask(`Open ${list.length} Salesforce report tabs, each for a group of POVs? If your browser blocks pop-ups, allow them for Kendra once.`, { ok: 'Open them' }))) return;

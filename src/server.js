@@ -413,7 +413,21 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       cur.push(id);
     }
     if (cur.length) out.push(cur);
-    return r?.url ? out.map((group) => ({ count: group.length, url: reportLink(r, group.join(',')) })) : [];
+    return r?.url ? out.map((group) => ({ count: group.length, url: reportLink(r, group.join(',')), download: exportLink(r, group.join(',')) })) : [];
+  };
+  /** The same report as a file, straight away: Salesforce's direct export (CSV, UTF-8), on the org's my.salesforce.com
+   *  host. The Lightning filter fvN is pvN there. Empty when the link is not a Lightning report link. */
+  const exportLink = (r, ids) => {
+    try {
+      const u = new URL(r.url);
+      const id = u.pathname.match(/\/Report\/([A-Za-z0-9]{15})/)?.[1];
+      if (!id) return '';
+      const host = u.hostname.replace(/\.lightning\.force\.com$/, '.my.salesforce.com');
+      const n = String(r.param || 'fv0').replace(/^fv/, '');
+      return `https://${host}/${id}?isdtp=p1&export=1&enc=UTF-8&xf=csv&pv${n}=${encodeURIComponent(ids).replace(/%2C/g, ',')}`;
+    } catch {
+      return '';
+    }
   };
   const reportLink = (r, sfId) => {
     if (!r?.url || !sfId) return '';
