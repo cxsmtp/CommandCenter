@@ -115,10 +115,11 @@ function paint(main, owner) {
     (!ui.focus || FOCUS[ui.focus].test(r)) &&
     (!q || [r.customer, r.name, r.owner.name, r.accountManager?.name, r.tenant?.tenant, ...r.managers.map((m) => m.name)].join(' ').toLowerCase().includes(q));
   const everyRow = o.rows.filter(matches).sort(byUrgency);
-  const tabCounts = Object.fromEntries(PTABS.map(([k, , t]) => [k, everyRow.filter(t).length]));
+  const tabs = PTABS.filter(([k]) => k !== 'gated' || everyRow.some((r) => r.gate));
+  const tabCounts = Object.fromEntries(tabs.map(([k, , t]) => [k, everyRow.filter(t).length]));
   // Until a tab is picked: managers (anyone with people under them) start on All, SEs on In progress.
-  const ptab = PTABS.some(([k]) => k === ui.ptab) ? ui.ptab : isManager() ? 'all' : 'progress';
-  const all = sortRows(everyRow.filter(PTABS.find(([k]) => k === ptab)[2]));
+  const ptab = tabs.some(([k]) => k === ui.ptab) ? ui.ptab : isManager() ? 'all' : 'progress';
+  const all = sortRows(everyRow.filter(tabs.find(([k]) => k === ptab)[2]));
   const counts = Object.fromEntries(Object.entries(FOCUS).map(([k, f]) => [k, o.rows.filter((r) => !isClosed(r) && f.test(r)).length]));
   const filters = activeFilters(owner, regions);
   const table = (ui.view ?? defaultView()) === 'table';
@@ -129,7 +130,7 @@ function paint(main, owner) {
     <div class="headline" role="group" aria-label="Show">
       ${Object.entries(FOCUS).map(([k, f]) => `<button data-focus="${k}" aria-pressed="${ui.focus === k}" class="${counts[k] ? f.tone : ''}"><b>${counts[k]}</b><span>${f.label}</span></button>`).join('')}
     </div>
-    <div class="ptabs" role="tablist" aria-label="POVs">${PTABS.map(([k, l, t]) => { const lateN = everyRow.filter(t).filter(late).length; return `<button role="tab" data-ptab="${k}" aria-selected="${ptab === k}">${esc(l)} <span class="muted">${tabCounts[k]}</span>${lateN && k !== 'done' ? ` <span class="bad-t small" title="End date passed">· ${lateN} late</span>` : ''}</button>`; }).join('')}</div>
+    <div class="ptabs" role="tablist" aria-label="POVs">${tabs.map(([k, l, t]) => { const lateN = everyRow.filter(t).filter(late).length; return `<button role="tab" data-ptab="${k}" aria-selected="${ptab === k}">${esc(l)} <span class="muted">${tabCounts[k]}</span>${lateN && !['done', 'gated'].includes(k) ? ` <span class="bad-t small" title="End date passed">· ${lateN} late</span>` : ''}</button>`; }).join('')}</div>
     <div class="findbar">
       <input type="search" id="fQ" placeholder="Find a customer, SE or tenant" value="${esc(ui.q ?? '')}" aria-label="Find">
       <div class="seg-toggle" role="group" aria-label="View"><button type="button" data-view="cards" aria-pressed="${!table}">List</button><button type="button" data-view="table" aria-pressed="${table}">Table</button></div>
@@ -141,7 +142,7 @@ function paint(main, owner) {
       <button class="btn ghost" data-act="tools" aria-label="More actions">•••</button>
     </div>
     ${filters.length ? `<div class="chips">${filters.map(([k, label]) => `<button class="chip-x" data-clear="${k}" aria-label="Remove filter ${esc(label)}">${esc(label)}</button>`).join('')}</div>` : ''}
-    ${table ? tableHtml(all, everyRow.length) : `<div class="list-scroll">${all.length ? groupedRows(all) : `<div class="panel empty-line" style="padding:16px">${ui.focus || filters.length || q ? 'Nothing matches. <button class="btn sm" data-act="reset">Show everything</button>' : `Nothing ${ptab === 'progress' ? 'in progress' : ptab === 'planned' ? 'planned or on hold' : ptab === 'all' ? 'yet' : 'completed or cancelled'}.`}</div>`}</div>`}`;
+    ${table ? tableHtml(all, everyRow.length) : `<div class="list-scroll">${all.length ? groupedRows(all) : `<div class="panel empty-line" style="padding:16px">${ui.focus || filters.length || q ? 'Nothing matches. <button class="btn sm" data-act="reset">Show everything</button>' : `Nothing ${ptab === 'progress' ? 'in progress' : ptab === 'planned' ? 'planned or on hold' : ptab === 'all' ? 'yet' : ptab === 'gated' ? 'held by the MEDDIC gate: every POV it covers has MEDDIC acceptable' : 'completed or cancelled'}.`}</div>`}</div>`}`;
   wire(main, { owner, regions });
   wireReportCard(main, o.reportCard, { rows: o.rows, onSe: (id, open) => { if (id) ui.owner = id; else ui.rcOpen = open; save(); if (id) redraw(); } });
   if (table) wireTable(main, all);
@@ -159,6 +160,8 @@ const PTABS = [
   ['progress', 'In progress', (r) => r.stage === 'pov'],
   ['planned', 'Planned & on hold', (r) => ['first_call', 'discovery', 'technical', 'on_hold'].includes(r.stage)],
   ['done', 'Completed & cancelled', (r) => ['completed', 'won', 'lost', 'cancelled'].includes(r.stage)],
+  // Once an Admin or a manager turns the MEDDIC gate on: the POVs it holds (MEDDIC not acceptable, customers disabled).
+  ['gated', 'MEDDIC gate', (r) => ['block', 'stale', 'override'].includes(r.gate?.state)],
   // Every opportunity the person can see at their level (their own, their team's, everyone's), whatever its stage.
   ['all', 'All', () => true],
 ];

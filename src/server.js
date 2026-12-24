@@ -1035,6 +1035,15 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     const list = visible.filter((o) => !scope || scope.has(o.ownerId));
     const col = colours();
     const rows = list.map((o) => row(o, now, col[o.id]));
+    // The MEDDIC gate, where an Admin or a manager turned it on: its state on the row, and a POV it holds as an alert.
+    for (const r of rows) {
+      const o = opps.get(r.id);
+      if (!o || !gateApplies(o)) continue;
+      const d = gateDecide(o);
+      const disabled = (gate.pov(o.id).disabled ?? []).length;
+      r.gate = { state: d.state, why: d.why, disabled, until: d.override?.until ?? null };
+      if (['block', 'stale', 'override'].includes(d.state)) r.alerts = [...(r.alerts ?? []), { level: d.state === 'override' ? 'warn' : 'bad', what: d.state === 'override' ? `MEDDIC gate: tenant kept open until ${d.override?.until}` : `MEDDIC gate: ${disabled ? `${disabled} customer user${disabled === 1 ? '' : 's'} disabled` : 'customer users to be disabled'} (MEDDIC not acceptable)` }];
+    }
     const live = rows.filter((r) => r.live?.summary);
     const sum = (f) => live.reduce((n, r) => n + (f(r.live.summary) ?? 0), 0);
     const byStage = Object.fromEntries(Object.keys(STAGES).map((k) => [k, rows.filter((r) => r.stage === k).length]));

@@ -2,6 +2,14 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.193 · 2026-12-24
+
+**The MEDDIC gate's POVs on the Portfolio**
+
+- Once an Admin or a manager turns the MEDDIC gate on, the Portfolio gets a **MEDDIC gate** tab: the POVs it holds
+  (MEDDIC not acceptable), each saying how many customer users are disabled, or until when the SE keeps the tenant
+  open. Such a POV also counts as needing you. Settings → Salesforce & MEDDIC links to it instead of listing POVs
+
 ## 1.0.192 · 2026-12-24
 
 **Insights: POV focus; the MEDDIC gate's POVs on their own tab**

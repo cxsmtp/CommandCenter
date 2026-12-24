@@ -14,7 +14,6 @@ const STATE = {
   unknown: ['', 'Not read'],
 };
 
-let view = 'sf';
 export async function meddicPage(body) {
   let d;
   try {
@@ -31,7 +30,6 @@ export async function meddicPage(body) {
   };
   const gateOn = d.all || d.team;
   const gated = d.povs.filter((p) => ['block', 'stale', 'override'].includes(p.state));
-  if (!gateOn) view = 'sf';
   const mainHtml = `
     <section class="panel"><div class="head"><h3>1 · Bring Salesforce in</h3></div><div class="body stack" style="gap:10px">
       ${d.isAdmin ? `      <p class="small" style="margin:0"><b>Read everything from Salesforce</b> brings in the POV and the MEDDIC report for <b>all the POVs at once</b>, straight from Salesforce, with your own Salesforce sign-in. If you are not signed in, a Salesforce tab opens: sign in (Okta) and Kendra carries on by itself.${d.batches?.missing ? ` <span class="warn-t">${d.batches.missing} POV${d.batches.missing === 1 ? ' has' : 's have'} no Salesforce opportunity link, so ${d.batches.missing === 1 ? 'it is' : 'they are'} skipped; ${d.batches.missing === 1 ? 'its SE has' : 'their SEs have'} an urgent to-do to add it.</span>` : ''}</p>
@@ -70,19 +68,7 @@ export async function meddicPage(body) {
     </div></section>
 
 `;
-  const gatedHtml = `    <section class="panel"><div class="head"><h3>POVs held by the MEDDIC gate</h3><span class="small muted">${gated.length} of ${d.povs.length}</span></div><p class="small muted" style="margin:0;padding:0 16px 8px">The POVs whose MEDDIC is not acceptable: their customers’ users in the Checkmarx One tenant are disabled (or are kept open for a few days by the SE). Open one for what is missing.</p>
-      <div class="table-wrap"><table id="gateTable"><thead><tr><th>Customer</th><th>SE</th><th>Stage</th><th>MEDDIC</th><th>Gate</th><th>Users disabled</th><th>Reports</th></tr></thead><tbody>
-      ${gated.map((p) => {
-        const [cls, label] = STATE[p.state] ?? ['', p.state];
-        return `<tr><td><a href="#/opp/${esc(p.id)}/sfdc">${esc(p.customer)}</a></td><td>${esc(p.owner)}</td><td>${esc(p.stage)}</td>
-          <td data-sort="${p.meddic.known ? p.meddic.filled : -1}">${p.meddic.known ? `${p.meddic.filled}/${p.meddic.total}<div class="small muted">${esc(when(p.meddic.at))}</div>` : '<span class="muted">not read</span>'}</td>
-          <td data-v="${esc(label)}"><span class="badge ${cls}" title="${esc(p.why)}">${esc(label)}</span>${p.override ? `<div class="small muted">until ${esc(p.override.until)}</div>` : ''}</td>
-          <td data-sort="${p.disabled}">${p.disabled || ''}</td>
-          <td>${p.links.pov ? `<a href="${esc(p.links.pov)}" target="_blank" rel="noopener">POV ↗</a>` : ''} ${p.links.meddic ? `<a href="${esc(p.links.meddic)}" target="_blank" rel="noopener">MEDDIC ↗</a>` : ''}${p.sfId ? '' : '<span class="muted small">no Opportunity ID</span>'}</td></tr>`;
-      }).join('') || '<tr><td colspan="7" class="muted">No POV is held: every POV the gate covers has MEDDIC acceptable.</td></tr>'}
-      </tbody></table></div></section>`;
-  body.innerHTML = `${gateOn ? `<div class="tabs" role="tablist" style="margin-bottom:12px"><button role="tab" data-view="sf" aria-selected="${view === 'sf'}">Salesforce &amp; the gate</button><button role="tab" data-view="gated" aria-selected="${view === 'gated'}">Gated POVs <span class="badge ${gated.length ? 'bad' : ''}">${gated.length}</span></button></div>` : ''}${view === 'gated' ? gatedHtml : mainHtml}`;
-  body.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => ((view = b.dataset.view), meddicPage(body))));
+  body.innerHTML = `${mainHtml}${gateOn ? `<p class="small" style="margin:0">The POVs the gate holds are on the Portfolio, in its <a href="#/dashboard">MEDDIC gate</a> tab (${gated.length} now).</p>` : ''}`;
 
   body.querySelector('[data-download]')?.addEventListener('click', async () => {
     const list = downloads();
