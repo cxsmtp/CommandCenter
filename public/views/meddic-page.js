@@ -133,6 +133,8 @@ export async function meddicPage(body) {
       pre.textContent = e.message;
     }
   };
+  const hv = body.querySelector('#sfLast');
+  if (hv) setTimeout(() => (hv.textContent = [hv.textContent, helper() ? `Helper ${helper()}${helper() < '1.2.0' ? ' (1.2.0 needed)' : ''}` : 'Helper not added'].filter(Boolean).join(' · ')), 300);
   body.querySelector('#sfLogBox')?.addEventListener('toggle', (e) => e.target.open && showLog());
   body.querySelector('[data-log="copy"]')?.addEventListener('click', async () => {
     try {
@@ -179,13 +181,29 @@ export async function meddicPage(body) {
       box.innerHTML = installHtml();
       return;
     }
-    if (helper() < '1.2.0') box.innerHTML = `<p class="small warn-t" style="margin:0">A newer helper is ready (it opens the export, where Salesforce asks for its verification code): <a href="/api/salesforce/helper.zip" download>download it</a>, unzip it over the old folder and press the reload arrow on it in the extensions page.</p>`;
+    if (helper() < '1.2.0') {
+      box.innerHTML = `<p class="small bad-t" style="margin:0"><b>Your Kendra Salesforce helper is ${esc(helper())}; 1.2.0 is needed</b> (it opens the export, where Salesforce asks for its verification code): <a href="/api/salesforce/helper.zip" download>download it</a>, unzip it over the old folder, press the reload arrow on it in <code>chrome://extensions</code>, then reload this page.</p>`;
+      api('/salesforce/log', { method: 'POST', body: { lines: [{ level: 'error', text: `read not started: the helper is ${helper()}, 1.2.0 is needed` }] } }).catch(() => {});
+      return;
+    }
     const btn = ev.currentTarget;
     btn.disabled = true;
     const plan = ['pov', 'meddic'].flatMap((k) => (d.batches?.[k] ?? []).filter((b) => b.download).map((b, i, all) => ({ url: b.download, name: `${k === 'pov' ? 'POV' : 'MEDDIC'} report${all.length > 1 ? ` ${i + 1}` : ''}.csv` })));
     box.innerHTML = '<span class="small muted">Reading Salesforce…</span>';
-    const trail = [];
-    const note = (text, level = 'info') => trail.push({ at: new Date().toISOString(), level, text });
+    // Each line goes to the Salesforce log as it happens (every second at most), so a read that is stuck shows why.
+    let pending = [];
+    let timer = null;
+    const flush = async () => {
+      timer = null;
+      const lines = pending;
+      pending = [];
+      if (lines.length) await api('/salesforce/log', { method: 'POST', body: { lines } }).catch(() => {});
+      if (body.querySelector('#sfLogBox')?.open) showLog();
+    };
+    const note = (text, level = 'info') => {
+      pending.push({ at: new Date().toISOString(), level, text });
+      timer ??= setTimeout(flush, 1000);
+    };
     note(`read started · helper ${helper()} · ${navigator.userAgent.match(/(Edg|Chrome)\/[\d.]+/)?.[0] ?? 'browser'} · ${d.batches?.povs ?? 0} POVs with a link, ${d.batches?.missing ?? 0} without`);
     plan.forEach((p, i) => note(`asking ${i + 1}/${plan.length} ${p.name}: ${p.url}`));
     const got = await viaHelper(plan.map((p) => p.url), (m) => {
@@ -209,8 +227,8 @@ export async function meddicPage(body) {
     }
     for (const u of d.batches?.unlinked ?? []) note(`not asked (no valid opportunity link): ${u.customer} · ${u.owner}`, 'warn');
     note(`read finished: ${files.length} of ${plan.length} files brought in`);
-    await api('/salesforce/log', { method: 'POST', body: { lines: trail } }).catch(() => {});
-    showLog();
+    clearTimeout(timer);
+    await flush();
   });
   input?.addEventListener('change', () => input.files.length && send([...input.files]));
   drop?.addEventListener('dragover', (e) => e.preventDefault());

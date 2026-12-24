@@ -2,6 +2,15 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.199 · 2026-12-24
+
+**The Salesforce log as the read goes**
+
+- The Salesforce log is written while a read runs (each second), not only at its end: a read waiting for Salesforce
+  shows what it asked, what came back and what it waits for
+- The helper's version shows beside Read everything from Salesforce; an older helper stops the read with how to
+  update it (the warning was hidden before)
+
 ## 1.0.198 · 2026-12-24
 
 **The SE from Salesforce; the verification code fixed; the Salesforce log**
