@@ -303,3 +303,19 @@ test('what Salesforce gives a POV is not changed in Kendra', async () => {
   const ok = await call(`/opportunities/${oppId}`, 'PATCH', { endDate: opp.endDate, sharepointUrl: 'https://northwind.sharepoint.com/sites/pov' });
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
 });
+
+test('the account manager always comes from Salesforce', async () => {
+  const amOf = async () => (await call(`/opportunities/${oppId}`)).body.opportunity.stakeholders.find((p) => p.povRole === 'Account manager');
+  const am = await amOf();
+  assert.equal(am.name, 'Ada Account');
+  assert.equal((await call(`/opportunities/${oppId}/stakeholders/${am.id}`, 'POST', { name: 'Someone Else' })).status, 409);
+  assert.equal((await call(`/opportunities/${oppId}/stakeholders/${am.id}`, 'DELETE')).status, 409);
+  // Their email can still be added.
+  assert.equal((await call(`/opportunities/${oppId}/stakeholders/${am.id}`, 'POST', { name: 'Ada Account', email: 'ada@northwind.example' })).status, 200);
+  // A new owner in Salesforce replaces them.
+  const r = await upload('Kendra Report.csv', csv([POV_HEAD, povRow({ 'Opportunity Owner: Full Name': 'Ben Broker' })]));
+  assert.equal(r.body.matched, 1);
+  const now = await amOf();
+  assert.equal(now.name, 'Ben Broker');
+  assert.equal(now.email, '');
+});

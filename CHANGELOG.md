@@ -2,6 +2,14 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.197 · 2026-12-24
+
+**The account manager always comes from Salesforce**
+
+- The POV's account manager is the opportunity owner in Salesforce, at every read: a different owner replaces the
+  one on the POV team (with the change in the POV's history). It is not renamed or removed in Kendra; its email can
+  still be added
+
 ## 1.0.196 · 2026-12-24
 
 **What comes from Salesforce stays as Salesforce has it; the verification code**

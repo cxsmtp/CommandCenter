@@ -111,6 +111,7 @@ export const customerText = (t) => String(t ?? '').split('\n').map((l) => l.repl
 export const CRITERION_STATUS = { not_started: 'Not started', in_progress: 'In progress', met: 'Completed successfully', not_met: 'Not met', na: 'Not applicable' };
 export const SESSION_TYPES = { first_call: 'First call', discovery: 'Discovery', pre_pov: 'Pre-POV call', technical: 'Technical session', workshop: 'Workshop', launch: 'POV launch & setup', checkpoint: 'Check-in call', gate: 'Approval gate', wrapup: 'Wrap-up call', readout: 'Readout' };
 const HISTORY = 400;
+const looseName = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[^a-z]/g, '');
 
 const strList = (v, n = 40, max = 120) => (Array.isArray(v) ? v : String(v ?? '').split(',')).map((x) => text(x, max)).filter(Boolean).slice(0, n);
 
@@ -378,12 +379,22 @@ export class Opportunities {
         const acv = Math.round((rec.acvNew || 0) + (rec.acvUpsell || 0));
         if (acv > 0) put('acv', acv, 'ACV (USD)');
       }
-      // The account manager: the opportunity's owner in Salesforce, while the POV has none.
+      // The account manager always comes from Salesforce: the opportunity's owner. A different name replaces the one
+      // on the POV team (its email too, as it was the other person's); the SE does not change it in Kendra.
       const am = String(rec.owner ?? '').trim();
-      const ams = (opp.stakeholders ?? []).filter((p) => p.side === 'internal' && ['Account manager', 'Checkmarx sponsor'].includes(p.povRole));
-      if (am && !ams.length) {
-        (opp.stakeholders ??= []).push({ id: randomUUID(), ...CLEANERS.stakeholders({ name: am, side: 'internal', povRole: 'Account manager', title: 'Account Manager', notify: false, invite: false }) });
-        kendra.push(`Account manager: ${am}`);
+      if (am) {
+        const ex = (opp.stakeholders ?? []).find((p) => p.side === 'internal' && ['Account manager', 'Checkmarx sponsor'].includes(p.povRole));
+        if (!ex) {
+          (opp.stakeholders ??= []).push({ id: randomUUID(), ...CLEANERS.stakeholders({ name: am, side: 'internal', povRole: 'Account manager', title: 'Account Manager', notify: false, invite: false }), fromSf: true });
+          kendra.push(`Account manager: ${am}`);
+        } else {
+          if (looseName(ex.name) !== looseName(am)) {
+            kendra.push(`Account manager: ${ex.name || '—'} → ${am}`);
+            ex.name = text(am, 120);
+            ex.email = '';
+          }
+          ex.fromSf = true;
+        }
       }
       // The POV task In Progress in Salesforce: the POV is running (a planned or on-hold POV moves to POV).
       if (/^in\s*progress/i.test(String(rec.taskStatus ?? '')) && ['first_call', 'discovery', 'technical', 'on_hold'].includes(opp.stage)) {
@@ -524,6 +535,7 @@ export class Opportunities {
     return this.mutate(actor, id, settings, (opp) => {
       const list = (opp[kind] ??= []);
       const existing = item.id ? list.find((x) => x.id === item.id) : null;
+      if (kind === 'stakeholders' && existing?.fromSf && opp.salesforce?.owner && 'name' in item && looseName(item.name) !== looseName(existing.name)) throw fail(409, 'The account manager comes from Salesforce (the opportunity owner): change the owner in Salesforce, and the next Get Salesforce data brings it here.');
       if (kind === 'criteria' && !existing) return this.#addCriterion(opp, item, actor);
       const next = clean({ ...(existing ?? {}), ...item }, actor, existing);
       const what = describe(kind, next, existing);
@@ -572,6 +584,7 @@ export class Opportunities {
     if (!CLEANERS[kind]) throw fail(404, 'Unknown item.');
     return this.mutate(actor, id, settings, (opp) => {
       const item = (opp[kind] ?? []).find((x) => x.id === itemId);
+      if (kind === 'stakeholders' && item?.fromSf && opp.salesforce?.owner) throw fail(409, 'The account manager comes from Salesforce (the opportunity owner): it stays on the POV team. Change the owner in Salesforce.');
       if (kind === 'criteria' && item?.priority === 'must') dropMust(opp, actor, item, 'removed', reason, this.onHistory);
       opp[kind] = (opp[kind] ?? []).filter((x) => x.id !== itemId);
       if (item) log(opp, actor, `Removed ${KIND_LABEL[kind]} "${item.title || item.name || item.text?.slice(0, 40) || ''}"`, this.onHistory);
