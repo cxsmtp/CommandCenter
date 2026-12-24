@@ -107,7 +107,7 @@ function sfPanel(o) {
   const rows = sf ? [['Stage', sf.stage], ['Amount', money(sf.amount)], ['Close date', sf.closeDate ? day(sf.closeDate) : ''], ['Probability', sf.probability !== undefined ? `${sf.probability}%` : ''], ['Forecast', sf.forecast], ['Next step', sf.nextStep], ['Owner', sf.owner]].filter(([, v]) => v) : [];
   const last = (o.sfLog ?? []).at(-1);
   return `<section class="panel"><div class="head"><h3>Salesforce</h3>${o.salesforceUrl ? `<a class="small" href="${esc(o.salesforceUrl)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : ''}</div><div class="body stack" style="gap:8px">
-    ${rows.length ? `<dl class="sf-fields">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl><div class="small muted">From the report of ${esc(when(sf.reportAt))}${sf.source === 'mailbox' ? ' (read from the report mailbox)' : ''}</div>` : '<span class="muted small">No Salesforce figures yet. Bring in a report from the Portfolio (Salesforce report) and they appear here.</span>'}
+    ${rows.length ? `<dl class="sf-fields">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl><div class="small muted">From the report of ${esc(when(sf.reportAt))}${sf.source === 'mailbox' ? ' (read from the report mailbox)' : ''}</div>` : '<span class="muted small">No Salesforce figures yet: they come with the next Get Salesforce data (an Admin reads the POV and MEDDIC reports for every POV). If the last read did not find this POV, the report in Salesforce has no row for its opportunity.</span>'}
     <div class="row center">${sfButton('status')}<span class="small muted">${last ? `Last sent ${esc(ago(last.at))}: ${esc(last.kind)}` : 'Sends where the POV stands as an activity'}</span></div>
   </div></section>`;
 }

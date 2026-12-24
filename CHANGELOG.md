@@ -2,6 +2,13 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.195 · 2026-12-24
+
+**Get Salesforce data, in the menu**
+
+- Settings → Salesforce & MEDDIC is now **Get Salesforce data**, and Admins have it in the main menu on the left
+- A POV with no Salesforce figures says where they come from, and why the last read may not have found it
+
 ## 1.0.194 · 2026-12-24
 
 **Salesforce: every POV read, and what was not found**

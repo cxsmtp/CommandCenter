@@ -30,7 +30,7 @@ const ALL = () => true;
 const TABS = [
   ['You', [['profile', 'Your profile & look', ALL], ['guide', 'User guide', ALL]]],
   ['People', [['people', 'People', ALL], ['teams', 'Teams', ALL], ['dailymail', 'Daily emails', ALL], ['targets', 'Targets', ALL], ['roles', 'Roles & permissions', () => can('roles.manage')], ['signin', 'Sign-in', MANAGE]]],
-  ['POVs', [['capabilities', 'Capabilities & criteria', ALL], ['presentations', 'Presentation templates', () => can('templates.manage')], ['salesforce', 'Salesforce', MANAGE], ['meddic', 'Salesforce & MEDDIC', () => MANAGE() || can('opps.edit.team')]]],
+  ['POVs', [['capabilities', 'Capabilities & criteria', ALL], ['presentations', 'Presentation templates', () => can('templates.manage')], ['salesforce', 'Salesforce', MANAGE], ['meddic', 'Get Salesforce data', () => MANAGE() || can('opps.edit.team')]]],
   ['Records', [['audit', 'Audit log', () => can('audit.view')]]],
   ['System', [['general', 'General', MANAGE], ['branding', 'Branding', MANAGE], ['email', 'Email (SMTP)', MANAGE], ['sso', 'Single sign-on', MANAGE], ['linked', 'Linked apps', MANAGE], ['https', 'HTTPS & network', MANAGE], ['updates', 'Updates', MANAGE], ['backups', 'Backups & health', MANAGE], ['help', 'Get help', ALL], ['about', 'About', ALL]]],
 ];

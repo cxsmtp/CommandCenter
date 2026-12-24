@@ -94,7 +94,7 @@ export async function mountSfdc(box, oppId) {
   function draw() {
     const s = d.sf;
     if (!s) {
-      box.innerHTML = `${gatePanel()}<section class="panel"><div class="body"><p style="margin:0">Nothing from Salesforce yet for this POV.</p><p class="small muted">An Admin brings the POV report and the MEDDIC report in (Settings → Salesforce &amp; MEDDIC): they are matched to this POV by its Opportunity ID${d.sfId ? ` <code>${esc(d.sfId)}</code>` : ' (add the Salesforce link first)'}.</p></div></section>`;
+      box.innerHTML = `${gatePanel()}<section class="panel"><div class="body"><p style="margin:0">Nothing from Salesforce yet for this POV.</p><p class="small muted">An Admin brings the POV report and the MEDDIC report in (Get Salesforce data): they are matched to this POV by its Opportunity ID${d.sfId ? ` <code>${esc(d.sfId)}</code>` : ' (add the Salesforce link first)'}.</p></div></section>`;
       wire();
       return;
     }

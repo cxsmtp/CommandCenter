@@ -1,4 +1,4 @@
-// Settings → Salesforce & MEDDIC: bring the Salesforce reports in (the POV report and the MEDDIC report, one link per
+// Get Salesforce data: bring the Salesforce reports in (the POV report and the MEDDIC report, one link per
 // POV, opened in your own signed-in browser), and the MEDDIC gate: on for every POV (Admins) or your team (managers),
 // with each POV's state. The SFDC data tab of each POV shows the detail and takes the SE's override.
 import { esc, api, attempt, toast, when, ask } from '../core.js';
