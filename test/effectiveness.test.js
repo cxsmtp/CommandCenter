@@ -4,7 +4,7 @@ import { compliance, effectiveness, streak, streakDays, badgesHeld, BADGES } fro
 import { seMail, summaryMail, nextBadge } from '../src/daily-mail.js';
 
 const NOW = Date.parse('2026-12-15T17:00:00Z');
-const base = (o = {}) => ({ id: 'p1', customer: 'Northwind Media', stage: 'pov', startDate: '2026-12-01', endDate: '2027-01-10', sfTaskUrl: 'https://x.my.salesforce.com/00T000000000001AAA', closeQuarter: '2027-Q1', tenant: { tenant: 't' }, criteria: [{ status: 'met', priority: 'must' }], stakeholders: [{ side: 'customer', email: 'a@b.com' }], notes: [{ at: '2026-12-14T10:00:00Z', text: 'x' }], sessions: [{ id: 's1', date: '2026-12-10', status: 'done', title: 'Kick-off', notes: 'done' }, { id: 's2', date: '2026-12-18', status: 'planned', title: 'Review' }], tasks: [], ...o });
+const base = (o = {}) => ({ id: 'p1', customer: 'Northwind Media', stage: 'pov', startDate: '2026-12-01', endDate: '2027-01-10', salesforceUrl: 'https://northwind.lightning.force.com/lightning/r/Opportunity/006AB000001XyZ1YAK/view', sfTaskUrl: 'https://x.my.salesforce.com/00T000000000001AAA', closeQuarter: '2027-Q1', tenant: { tenant: 't' }, criteria: [{ status: 'met', priority: 'must' }], stakeholders: [{ side: 'customer', email: 'a@b.com' }], notes: [{ at: '2026-12-14T10:00:00Z', text: 'x' }], sessions: [{ id: 's1', date: '2026-12-10', status: 'done', title: 'Kick-off', notes: 'done' }, { id: 's2', date: '2026-12-18', status: 'planned', title: 'Review' }], tasks: [], ...o });
 
 test('compliance: an up-to-date POV has nothing to do; each gap says the action and where', () => {
   assert.deepEqual(compliance(base(), {}, { now: NOW }), []);
@@ -88,4 +88,15 @@ test('the emails read as the morning or the evening they are sent in', () => {
   const sum = summaryMail({ to: { name: 'Tia Lead' }, org: 'Kendra', ses: [row], day: '2026-12-16', when: 'morning' });
   assert.match(sum.subject, /this morning/);
   assert.match(sum.text, /as 2026-12-16 starts/);
+});
+
+test('compliance: the Salesforce opportunity link is urgent when missing, not valid, or shared with another POV', () => {
+  const NOW2 = Date.parse('2026-12-15T09:00:00Z');
+  const keyOf = (o, opt = {}) => compliance(base(o), {}, { now: NOW2, ...opt }).filter((i) => i.key === 'sf-link');
+  assert.deepEqual(keyOf({}), []);
+  assert.match(keyOf({ salesforceUrl: '' })[0].text, /Urgent: no Salesforce opportunity link/);
+  assert.match(keyOf({ salesforceUrl: 'https://northwind.lightning.force.com/lightning/r/Account/001AB000001XyZ1/view' })[0].text, /not valid/);
+  const shared = keyOf({}, { sharedWith: ['Northwind Labs'] })[0];
+  assert.equal(shared.level, 'bad');
+  assert.match(shared.text, /Northwind Labs has the same Salesforce opportunity/);
 });

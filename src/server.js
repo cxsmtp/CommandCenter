@@ -1409,7 +1409,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     // ——— The Kendra Salesforce helper (a browser extension): Kendra reads the Salesforce exports with the person's own
     // signed-in Salesforce, with no file to drop. Built for this server's address, so it runs on this Kendra only. ———
     if (route === 'GET /salesforce/helper.zip') {
-      if (!(can(user, 'settings.manage') || can(user, 'opps.edit.team'))) throw fail(403, 'Only an Admin or a manager brings Salesforce in.');
+      if (user.role !== 'admin') throw fail(403, 'Only an Admin reads Salesforce for all POVs.');
       const host = String(req.headers.host ?? '').replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
       if (!/^[A-Za-z0-9.-]+$/.test(host)) throw fail(400, 'This address cannot be used for the helper.');
       const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'sf-helper');
@@ -2549,7 +2549,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const opp = opps.get(parts[2]);
       if (!opp || !opps.canView(user, opp)) throw fail(404, 'No such POV.');
       const r = row(opp);
-      return send(res, 200, { id: opp.id, customer: opp.customer, owner: users.get(opp.ownerId)?.name ?? '', stage: opp.stage, status: r.status, gaps: r.gaps ?? [], compliance: complianceOf(opp, r) });
+      return send(res, 200, { id: opp.id, customer: opp.customer, owner: users.get(opp.ownerId)?.name ?? '', stage: opp.stage, status: r.status, gaps: r.gaps ?? [], compliance: complianceOf(opp, r, { sharedWith: sharedSfOf(opp) }) });
     }
     // One SE's effectiveness, part by part and POV by POV, their streak and badges, and the last 90 days.
     if (route === 'GET /insights/se/:id') {
@@ -3803,6 +3803,11 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   /** One SE today: their POVs with what to put right, their effectiveness, and whether all is up to date. */
   /** Everyone active under a person (their whole tree), for the team's to-dos. */
   const teamBelow = (who) => [...users.descendants(who.id)].map((uid) => users.get(uid)).filter((u) => u && u.active !== false);
+  /** The other POVs with the same Salesforce opportunity ID (left from before each ID had to be unique). */
+  const sharedSfOf = (opp) => {
+    const id = sfOppIdOf(opp);
+    return id ? opps.raw().filter((o) => o.id !== opp.id && sfOppIdOf(o) === id).map((o) => o.customer) : [];
+  };
   const seToday = (se, now = Date.now()) => {
     const owned = opps.raw().filter((o) => o.ownerId === se.id && !o.insightsOff);
     const list = owned.map((o) => ({ opp: o, row: row(o, now) }));
@@ -3815,7 +3820,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       stage: opp.stage,
       link: linkTo(`opp/${opp.id}`),
       late: Boolean(opp.stage === 'pov' && opp.endDate && r.daysLeft !== null && r.daysLeft < 0),
-      items: [...(closing.has(opp.id) ? [closing.get(opp.id)] : []), ...complianceOf(opp, r, { now })].map((i) => ({ ...i, link: linkTo(`opp/${opp.id}/${i.tab}`) })),
+      items: [...(closing.has(opp.id) ? [closing.get(opp.id)] : []), ...complianceOf(opp, r, { now, sharedWith: sharedSfOf(opp) })].map((i) => ({ ...i, link: linkTo(`opp/${opp.id}/${i.tab}`) })),
     }));
     const eff = effectivenessOf(list, { now });
     return { se, povs, items: povs.reduce((t, p) => t + p.items.length, 0), ok: povs.every((p) => !p.items.length), eff, running: open.filter(({ opp }) => opp.stage === 'pov').length, late: povs.filter((p) => p.late).length };

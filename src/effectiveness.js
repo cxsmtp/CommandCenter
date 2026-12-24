@@ -8,6 +8,7 @@
  *   streak(state, ok, day) days in a row with every POV up to date, and the badges reached on the way
  */
 import { STAGES } from './opportunities.js';
+import { opportunityIdOf } from './salesforce.js';
 
 const DAY = 86_400_000;
 const dayOf = (t) => new Date(t).toISOString().slice(0, 10);
@@ -48,12 +49,17 @@ const held = (s, today) => s.date <= today && (s.status === 'done' || Boolean(s.
  * What the SE has to put right on one POV today: [{ key, text, action, tab, level }], most serious first.
  * `tab` is where on the POV page it is done (overview · criteria · tenant · notes · email · report).
  */
-export function compliance(opp, row = {}, { now = Date.now() } = {}) {
+export function compliance(opp, row = {}, { now = Date.now(), sharedWith = [] } = {}) {
   if (!OPEN.includes(opp.stage) || opp.insightsOff) return [];
   const out = [];
   const add = (level, key, text, action, tab = 'overview') => out.push({ level, key, text, action, tab });
   const today = dayOf(now);
   const pov = opp.stage === 'pov';
+  // Without the opportunity's Salesforce link Kendra cannot read its POV task or its MEDDIC: urgent.
+  const sfWhy = 'without it Kendra cannot read its POV task or its MEDDIC, and the MEDDIC gate keeps the tenant closed';
+  if (!opp.salesforceUrl) add('bad', 'sf-link', 'Urgent: no Salesforce opportunity link', `Add the opportunity’s Salesforce link (Edit details): ${sfWhy}`);
+  else if (!opportunityIdOf(opp.salesforceUrl)) add('bad', 'sf-link', 'Urgent: the Salesforce opportunity link is not valid (no opportunity ID 006… in it)', `Put the opportunity’s own link from Salesforce (Edit details): ${sfWhy}`);
+  else if (sharedWith.length) add('bad', 'sf-link', `Urgent: ${sharedWith.join(', ')} has the same Salesforce opportunity`, 'Each opportunity belongs to one POV: put this POV’s own opportunity link (Edit details), or ask an Admin which POV keeps it');
   if (!opp.sfTaskUrl) add('bad', 'task', 'No SFDC task link', 'Add the SFDC task link (Edit details)');
   if (!opp.closeQuarter) add('bad', 'quarter', 'No closing quarter', 'Set the closing quarter as in Salesforce (Edit details)');
   else if (opp.closeQuarter < quarterOf(now)) add('bad', 'quarter-past', `The closing quarter (${quarterLabel(opp.closeQuarter)}) has passed`, 'Update the closing quarter to match Salesforce (Edit details)');
@@ -204,7 +210,7 @@ export function badgesHeld(state) {
  * until it is given a step.
  */
 export const GUIDE = [
-  { key: 'setup', title: 'Set up each POV', how: 'SFDC task link, closing quarter, end date, the tenant’s API key and the success criteria. Change them with the pencil beside each on the Portfolio.', keys: ['task', 'quarter', 'quarter-past', 'end', 'tenant', 'criteria', 'stakeholder'] },
+  { key: 'setup', title: 'Set up each POV', how: 'SFDC task link, closing quarter, end date, the tenant’s API key and the success criteria. Change them with the pencil beside each on the Portfolio.', keys: ['sf-link', 'task', 'quarter', 'quarter-past', 'end', 'tenant', 'criteria', 'stakeholder'] },
   { key: 'meet', title: 'After each meeting', how: 'Write its notes (Notes & tasks), send them with Email the notes — the PDF is attached — and plan the next meeting.', keys: ['notes', 'next-meeting'], prefixes: ['session-notes-', 'send-notes-'] },
   { key: 'manager', title: 'What your manager asked', how: 'On the POV’s Overview: do it, then mark it done.', prefixes: ['manager-'] },
   { key: 'dates', title: 'Keep the dates true', how: 'Start a planned POV on its day; complete a running one by its end date, or move the date with the reason.', keys: ['start-late', 'overdue'] },

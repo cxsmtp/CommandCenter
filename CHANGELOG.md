@@ -2,6 +2,17 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.189 · 2026-12-24
+
+**The Salesforce opportunity link: always there, valid and one per POV**
+
+- A POV with no Salesforce opportunity link, a link with no valid opportunity ID in it, or the same opportunity as
+  another POV (left from before each had to be unique) gives its SE an **urgent** to-do, in the list and the daily
+  email: without it Kendra cannot read the POV from Salesforce and the MEDDIC gate keeps its tenant closed. A new or
+  changed link is still checked as in the FTR command center, and one another POV has is refused
+- Reading Salesforce for all POVs (Read everything from Salesforce, the helper) is for Admins; a POV without a link is
+  skipped and its SE told. Managers keep the MEDDIC gate for their team and can still bring in an exported report
+
 ## 1.0.188 · 2026-12-24
 
 **Salesforce: one button, nothing to drop**

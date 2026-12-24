@@ -30,12 +30,13 @@ export async function meddicPage(body) {
   };
   body.innerHTML = `
     <section class="panel"><div class="head"><h3>1 · Bring Salesforce in</h3></div><div class="body stack" style="gap:10px">
-      <p class="small" style="margin:0"><b>Read everything from Salesforce</b> brings in the POV and the MEDDIC report for <b>all the POVs at once</b>, straight from Salesforce, with your own Salesforce sign-in. If you are not signed in, a Salesforce tab opens: sign in (Okta) and Kendra carries on by itself.${d.batches?.missing ? ` <span class="warn-t">${d.batches.missing} POV${d.batches.missing === 1 ? ' has' : 's have'} no Salesforce link yet, so ${d.batches.missing === 1 ? 'it is' : 'they are'} left out.</span>` : ''}</p>
+      ${d.isAdmin ? `      <p class="small" style="margin:0"><b>Read everything from Salesforce</b> brings in the POV and the MEDDIC report for <b>all the POVs at once</b>, straight from Salesforce, with your own Salesforce sign-in. If you are not signed in, a Salesforce tab opens: sign in (Okta) and Kendra carries on by itself.${d.batches?.missing ? ` <span class="warn-t">${d.batches.missing} POV${d.batches.missing === 1 ? ' has' : 's have'} no Salesforce opportunity link, so ${d.batches.missing === 1 ? 'it is' : 'they are'} skipped; ${d.batches.missing === 1 ? 'its SE has' : 'their SEs have'} an urgent to-do to add it.</span>` : ''}</p>
       <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
         <button class="btn primary" data-read ${downloads().length ? '' : 'disabled'}>Read everything from Salesforce</button>
         <span class="small muted" id="sfLast">${d.lastRead ? `Last read ${esc(new Date(d.lastRead).toLocaleString())}` : ''}</span>
       </div>
       <div id="sfHelper"></div>
+` : `<p class="small muted" style="margin:0">An Admin reads Salesforce for all POVs (Read everything from Salesforce). You can still bring in an exported report under Other ways.</p>`}
       <div id="sfResult" class="small"></div>
       <details><summary class="small muted">Other ways (no helper)</summary><div class="stack" style="gap:8px;margin-top:8px">
         <div class="row" style="gap:8px;flex-wrap:wrap">
