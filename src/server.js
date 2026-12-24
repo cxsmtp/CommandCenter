@@ -1408,13 +1408,14 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       }
       const g = gate.settings();
       const scope = opps.visible(user).filter((o) => isAdmin || o.ownerId === user.id || users.isBelow(user, o.ownerId));
-      const povs = scope.filter((o) => !['won', 'lost', 'cancelled'].includes(o.stage)).map((o) => {
+      // Every POV, whatever its stage: Insights needs the won and lost ones too (POV focus).
+      const povs = scope.map((o) => {
         const d = gateDecide(o);
         const sfId = opportunityIdOf(o.salesforceUrl) || o.salesforce?.id || '';
         return { id: o.id, customer: o.customer, owner: users.get(o.ownerId)?.name ?? '', stage: STAGES[o.stage], state: d.state, why: d.why, disabled: (gate.pov(o.id).disabled ?? []).length, override: d.override, meddic: { known: d.meddic.known, filled: d.meddic.filled, total: d.meddic.total, at: d.meddic.at }, sfId, links: { pov: reportLink(sfReports().pov, sfId), meddic: reportLink(sfReports().meddic, sfId) } };
       });
       const ids = povs.map((p) => p.sfId);
-      return send(res, 200, { all: g.all, team: Boolean(g.managers[user.id]), isAdmin, hasTeam, reports: sfReports(), povs, lastRead: db.read('sfimports', []).map((x) => x.at).filter(Boolean).sort().pop() ?? null, batches: { pov: batchLinks(sfReports().pov, ids), meddic: batchLinks(sfReports().meddic, ids), povs: ids.filter(Boolean).length, missing: povs.filter((p) => !p.sfId).length } });
+      return send(res, 200, { all: g.all, team: Boolean(g.managers[user.id]), isAdmin, hasTeam, reports: sfReports(), povs, lastRead: db.read('sfimports', []).map((x) => x.at).filter(Boolean).sort().pop() ?? null, batches: { pov: batchLinks(sfReports().pov, ids), meddic: batchLinks(sfReports().meddic, ids), povs: ids.filter(Boolean).length, missing: povs.filter((p) => !p.sfId).length, unlinked: povs.filter((p) => !p.sfId).map((p) => ({ id: p.id, customer: p.customer, owner: p.owner })) } });
     }
     // ——— The Kendra Salesforce helper (a browser extension): Kendra reads the Salesforce exports with the person's own
     // signed-in Salesforce, with no file to drop. Built for this server's address, so it runs on this Kendra only. ———

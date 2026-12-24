@@ -2,6 +2,16 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.194 · 2026-12-24
+
+**Salesforce: every POV read, and what was not found**
+
+- Read everything from Salesforce asks for **every** POV with an opportunity link, won, lost and cancelled ones too
+  (only the open ones were asked before): Insights' POV focus needs them
+- After a read, Kendra lists the POVs **not in the POV report** (asked for, but Salesforce had no row: usually the
+  report's own filters, or a link to another opportunity) and those **not asked** (no valid opportunity link), each
+  with its SE and Opportunity ID
+
 ## 1.0.193 · 2026-12-24
 
 **The MEDDIC gate's POVs on the Portfolio**

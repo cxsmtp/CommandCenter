@@ -84,11 +84,13 @@ export async function meddicPage(body) {
   const drop = body.querySelector('.sf-drop');
   const send = async (files) => {
     const out = [];
+    const results = [];
     for (const f of files) {
       try {
         const res = await fetch('/api/salesforce/import', { method: 'POST', headers: { 'X-Requested-With': 'Kendra', 'X-File-Name': encodeURIComponent(f.name), 'Content-Type': f.type || 'application/octet-stream' }, body: f });
         const r = await res.json();
         if (!res.ok) throw new Error(r.error || res.statusText);
+        results.push({ name: f.name, r });
         out.push(`<li><b>${esc(f.name)}</b>: ${r.rows} row${r.rows === 1 ? '' : 's'}, ${r.matched} matched to a POV${r.unmatched ? `, <span class="warn-t">${r.unmatched} not matched</span>` : ''}${(r.detail?.matched ?? []).flatMap((m) => m.changes.length ? [`<div class="muted">${esc(m.customer)}: ${esc(m.changes.slice(0, 6).join(' · '))}${m.changes.length > 6 ? ' …' : ''}</div>`] : []).join('')}</li>`);
       } catch (e) {
         out.push(`<li class="bad-t"><b>${esc(f.name)}</b>: ${esc(e.message)}</li>`);
@@ -96,7 +98,25 @@ export async function meddicPage(body) {
     }
     body.querySelector('#sfResult').innerHTML = `<ul style="margin:0;padding-left:18px">${out.join('')}</ul>`;
     toast('Salesforce brought in');
-    setTimeout(() => meddicPage(body).then(() => body.querySelector('#sfResult') && (body.querySelector('#sfResult').innerHTML = `<ul style="margin:0;padding-left:18px">${out.join('')}</ul>`)), 1500);
+    const report = missedHtml(results, files);
+    body.querySelector('#sfResult').innerHTML = `<ul style="margin:0;padding-left:18px">${out.join('')}</ul>${report}`;
+    setTimeout(() => meddicPage(body).then(() => body.querySelector('#sfResult') && (body.querySelector('#sfResult').innerHTML = `<ul style="margin:0;padding-left:18px">${out.join('')}</ul>${report}`)), 1500);
+    return results;
+  };
+  // After a read: the POVs Kendra asked for that Salesforce did not return, and those it could not ask for.
+  const missedHtml = (results, files) => {
+    const povFiles = results.filter((x) => /^POV report/i.test(x.name));
+    if (!povFiles.length) return '';
+    const found = new Set(povFiles.flatMap((x) => (x.r.detail?.matched ?? []).map((m) => m.id)));
+    const asked = d.povs.filter((p) => p.sfId);
+    const missed = asked.filter((p) => !found.has(p.id));
+    const unlinked = d.batches?.unlinked ?? [];
+    const li = (p) => `<li><a href="#/opp/${esc(p.id)}">${esc(p.customer)}</a> <span class="muted">· ${esc(p.owner)}${p.stage ? ` · ${esc(p.stage)}` : ''}${p.sfId ? ` · ${esc(p.sfId)}` : ''}</span></li>`;
+    return `<div class="panel" style="margin-top:10px;padding:12px;border:1px solid var(--line);border-radius:10px">
+      <b>${found.size} of ${asked.length} POVs found in the POV report</b>
+      ${missed.length ? `<p class="small" style="margin:6px 0 2px"><b class="warn-t">Not in the POV report (${missed.length})</b>: Kendra asked Salesforce for their opportunity, and the report had no row for it. Usually the report’s own filters leave it out (the POV task’s Subject is not POC, the task’s dates or status are outside the report’s filters, or the report shows only some people’s opportunities), or the opportunity link on the POV is for another opportunity. Open the POV report in Salesforce with that Opportunity ID to see.</p><ul class="small" style="margin:0;padding-left:18px">${missed.map(li).join('')}</ul>` : ''}
+      ${unlinked.length ? `<p class="small" style="margin:6px 0 2px"><b class="bad-t">Not asked: no valid Salesforce opportunity link (${unlinked.length})</b>; their SEs have an urgent to-do to add it.</p><ul class="small" style="margin:0;padding-left:18px">${unlinked.map(li).join('')}</ul>` : ''}
+    </div>`;
   };
   const helper = () => document.documentElement.dataset.kendraSfHelper;
   const installHtml = () => `<div class="panel" style="padding:12px;border:1px solid var(--line);border-radius:10px">
