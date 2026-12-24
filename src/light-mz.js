@@ -24,6 +24,10 @@ const DAY = 86_400_000;
 const PAGE = 500;
 const MAX_PAGES = 40;
 const MAX_PROJECTS = 50;
+// A load never holds more than this in memory: enough for any POV, and the server stays light.
+export const MAX_FINDINGS = 20_000;
+// Long loops give way to other requests every so often, so a big load never blocks the server.
+const breathe = () => new Promise((r) => setImmediate(r));
 const SEVERITIES = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'INFO'];
 const ENGINE = { sast: 'SAST', sca: 'SCA', kics: 'IaC (KICS)', iac: 'IaC (KICS)', 'sca-container': 'Containers', containers: 'Containers', 'secret-detection': 'Secrets', secrets: 'Secrets', apisec: 'API security', 'api-security': 'API security', sscs: 'Supply chain' };
 const SETTLED = new Set(['VULNERABLE', 'PROPOSED_NOT_EXPLOITABLE', 'NOT_EXPLOITABLE', 'UNCERTAIN', 'CONFIRMED', 'URGENT', 'RISK_ACCEPTED', 'FAILED']);
@@ -145,6 +149,7 @@ export class LightMissionZero {
     const from = now - Number(days) * DAY;
     const findings = [];
     const projects = [];
+    let capped = false;
     await mapWithConcurrency(ids, 4, async (pid) => {
       const p = known.get(pid);
       const chosen = text(branchFor?.[pid] ?? '', 200);
@@ -163,9 +168,18 @@ export class LightMissionZero {
         Object.assign(row, { scanId: scan.id, scanAt: scan.at, branch: scan.branch || row.branch });
         // GET /api/results numbers pages, not rows: page 0, 1, 2… until a short page.
         for (let page = 0; page < MAX_PAGES; page += 1) {
+          if (findings.length >= MAX_FINDINGS) {
+            capped = true;
+            break;
+          }
           const body = await client.request('/api/results/', { query: { 'scan-id': scan.id, 'include-nodes': false, offset: page, limit: PAGE }, retries: 1 });
           const list = Array.isArray(body?.results) ? body.results : [];
+          await breathe();
           for (const r of list) {
+            if (findings.length >= MAX_FINDINGS) {
+              capped = true;
+              break;
+            }
             const found = timeOf(r.firstFoundAt ?? r.firstDetectionDate ?? r.foundAt ?? r.created);
             if (!Number.isFinite(found) || found < from) continue;
             const type = String(r.type ?? '').toLowerCase();
@@ -190,6 +204,8 @@ export class LightMissionZero {
             row.findings += 1;
           }
           if (list.length < PAGE) break;
+          // Still full on the last page read: there were more.
+          if (page === MAX_PAGES - 1) capped = true;
         }
       } catch (e) {
         row.error = e.status === 403 ? 'The API key may not read this project’s results.' : e.message;
@@ -197,7 +213,7 @@ export class LightMissionZero {
       projects.push(row);
     });
     projects.sort((a, b) => a.name.localeCompare(b.name));
-    const load = { oppId: opp.id, at: now, readAt: new Date(now).toISOString(), days: Number(days), projects, findings };
+    const load = { oppId: opp.id, at: now, readAt: new Date(now).toISOString(), days: Number(days), projects, findings, capped };
     this.#loads.set(opp.id, load);
     const summary = this.summarise(load);
     this.#save(opp.id, (s) => {
@@ -230,7 +246,7 @@ export class LightMissionZero {
         if ((f.state === 'CONFIRMED' || f.state === 'URGENT') && !sent.has(`remediation|${f.alternateId}`)) toFix += 1;
       }
     }
-    return { readAt: load.readAt, days: load.days, total: load.findings.length, projects: load.projects.map(({ projectId, name, branch, how, scanId, scanAt, findings, error }) => ({ projectId, name, branch, how, scanId, scanAt, findings, error })), byEngine, bySeverity, byState, byDay, toTriage, toFix };
+    return { readAt: load.readAt, days: load.days, total: load.findings.length, capped: Boolean(load.capped), max: MAX_FINDINGS, projects: load.projects.map(({ projectId, name, branch, how, scanId, scanAt, findings, error }) => ({ projectId, name, branch, how, scanId, scanAt, findings, error })), byEngine, bySeverity, byState, byDay, toTriage, toFix };
   }
 
   /** The loaded findings in the shape AiActions plans from. */

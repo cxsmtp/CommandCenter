@@ -41,6 +41,7 @@ const NEVER = new Set(['ai-triage-assist']);
 const CACHE_MS = 2 * 60_000;
 const MAX_PAGES = 40;
 const DAY = 86_400_000;
+const breathe = () => new Promise((r) => setImmediate(r));
 const BOTS = /^(auto[-_ ]?triage|auto[-_ ]?remediation|system)$|\[bot\]/i;
 
 const num = (v) => {
@@ -167,6 +168,7 @@ export class CreditGuard {
       for (let page = 1; page <= MAX_PAGES; page += 1) {
         const body = await client.request('/api/credits/activity', { query: { period: 'last_30_days', page, size: 500, sort_by: 'date', sort_order: 'asc' }, retries: 1 });
         const items = listOf(body, 'items');
+        await breathe();
         for (const r of items) {
           const at = Date.parse(r?.date ?? r?.createdAt ?? '');
           if (!Number.isFinite(at)) continue;

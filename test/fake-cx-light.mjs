@@ -73,6 +73,7 @@ export function startCx() {
       return send(200, { scans: list, totalCount: list.length });
     }
     if (p === '/api/results/' || p === '/api/results') {
+      if (T.delayMs) await new Promise((r) => setTimeout(r, T.delayMs));
       const all = T.results[q('scan-id')] ?? [];
       const page = Number(q('offset') ?? 0);
       const limit = Number(q('limit') ?? 100);

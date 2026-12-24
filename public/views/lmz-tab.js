@@ -99,7 +99,7 @@ export async function mountLmz(box, oppId, { present = false } = {}) {
     const engines = Object.entries(s.byEngine ?? {}).sort((a, b) => b[1].total - a[1].total);
     const urgent = (s.bySeverity?.CRITICAL ?? 0) + (s.bySeverity?.HIGH ?? 0);
     return `<section class="panel"><div class="head"><h3>2 · What was found</h3><span class="small muted">last ${fmt(s.days)} days · ${fmt(s.projects.length)} project${s.projects.length === 1 ? '' : 's'}</span></div><div class="body stack">
-      <div class="kpis">${tile(fmt(s.total), 'findings', 'first detected in the window')}${tile(fmt(urgent), 'critical and high', '', urgent ? 'bad' : '')}${tile(fmt(s.toTriage), 'for AI Triage', 'SAST and SCA, to verify')}${tile(fmt(s.toFix), 'for AI Remediation', 'confirmed or urgent')}</div>
+      ${s.capped ? `<p class="small warn-t" style="margin:0">Only the first ${fmt(s.max)} findings were loaded: choose fewer projects or a shorter window to see them all.</p>` : ''}<div class="kpis">${tile(fmt(s.total), 'findings', 'first detected in the window')}${tile(fmt(urgent), 'critical and high', '', urgent ? 'bad' : '')}${tile(fmt(s.toTriage), 'for AI Triage', 'SAST and SCA, to verify')}${tile(fmt(s.toFix), 'for AI Remediation', 'confirmed or urgent')}</div>
       <table class="tbl"><thead><tr><th>Engine</th>${SEV.map((x) => `<th class="num">${SEV_LABEL[x]}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>
         ${engines.map(([e, c]) => `<tr><td>${esc(e)}</td>${SEV.map((x) => `<td class="num">${fmt(c[x] ?? 0)}</td>`).join('')}<td class="num"><b>${fmt(c.total)}</b></td></tr>`).join('') || `<tr><td colspan="${SEV.length + 2}" class="muted">Nothing first detected in the last ${fmt(s.days)} days.</td></tr>`}
       </tbody></table>

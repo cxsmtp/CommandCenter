@@ -355,6 +355,18 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   const ai = new AiActions({ db, ...(clientFor ? { clientFor } : {}) });
   const lmz = new LightMissionZero({ db, ...(clientFor ? { clientFor } : {}) });
   const guard = new CreditGuard({ db, ...(clientFor ? { clientFor } : {}) });
+  // Light Mission Zero and Light Credit Guard: one load, run or restriction at a time per POV (a second click waits
+  // for nothing and is told so), and only while someone has the page open: nothing of theirs runs on a schedule.
+  const lightBusy = new Map();
+  const oneAtATime = async (key, what, fn) => {
+    if (lightBusy.has(key)) throw fail(409, `${lightBusy.get(key)} is already under way on this POV: wait for it to finish.`);
+    lightBusy.set(key, what);
+    try {
+      return await fn();
+    } finally {
+      lightBusy.delete(key);
+    }
+  };
   const orgRates = () => ratesFor(db.read('settings', {}).valueRates ?? {});
   const valueFor = (opp, live = opp.tenant ? monitor.live(opp.id) : null) => (live?.summary ? valueOf({ credits: monitor.snapshot(opp.id)?.credits, summary: live.summary, backlog: monitor.snapshot(opp.id)?.findings?.ai ?? null, ledger: ai.ledger(opp.id), rates: ratesFor(db.read('settings', {}).valueRates ?? {}, opp.valueRates ?? {}) }) : null);
   const updater = new Updater({ dataDir, currentVersion: VERSION, restart: () => gracefulExit(RESTART_CODE, 'update'), ...(updaterOptions ?? {}) });
@@ -3084,12 +3096,13 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         if (parts[3] === 'branches' && m === 'GET') return send(res, 200, { branches: await lmz.branches(conn(), text(url.searchParams.get('project'), 100)) });
         if (parts[3] === 'load' && m === 'POST') {
           const b = await readBody(req);
-          const load = await lmz.load(raw, conn(), { projectIds: b.projectIds, branchFor: b.branchFor ?? {}, days: Number(b.days) });
+          const load = await oneAtATime(`lmz|${id}`, 'A load of the findings', () => lmz.load(raw, conn(), { projectIds: b.projectIds, branchFor: b.branchFor ?? {}, days: Number(b.days) }));
           audit.record(user, 'tenant', `${raw.customer}: Light Mission Zero loaded ${load.findings.length} finding${load.findings.length === 1 ? '' : 's'} from ${load.projects.length} project${load.projects.length === 1 ? '' : 's'} (last ${load.days} days)`, { oppId: id });
           return send(res, 200, view());
         }
         if (parts[3] === 'progress' && m === 'POST') {
-          await lmz.progress(raw, conn());
+          // Two people asking at once: the second gets what the first finds.
+          if (!lightBusy.has(`lmzp|${id}`)) await oneAtATime(`lmzp|${id}`, 'A progress check', () => lmz.progress(raw, conn()));
           return send(res, 200, view());
         }
         if ((parts[3] === 'plan' || parts[3] === 'run') && m === 'POST') {
@@ -3101,7 +3114,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
           const { selected, ...shown } = plan;
           if (parts[3] === 'plan') return send(res, 200, { plan: shown });
           if (!b.confirm || Number(b.credits) !== plan.credits) throw fail(409, `Confirm the run: it costs ${plan.credits} credits.`);
-          const result = await ai.run(raw, conn(), plan, user);
+          const result = await oneAtATime(`lmz|${id}`, 'An AI run', () => ai.run(raw, conn(), plan, user));
           const sentIds = new Set(ai.ledger(id).filter((e) => ['charged', 'not-charged'].includes(e.outcome)).flatMap((e) => e.alternateIds ?? []));
           lmz.track(id, plan.action, selected.filter((r) => sentIds.has(r.alternateId)));
           const what = plan.action === 'triage' ? 'AI Triage' : 'AI Remediation';
@@ -3137,7 +3150,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         const days = [7, 10, 30].includes(Number(url.searchParams.get('days'))) ? Number(url.searchParams.get('days')) : 30;
         const view = async (force = false) => {
           const data = await guard.read(raw, opps.connection(id), { force });
-          const auto = canEdit ? await guard.enforce(raw, opps.connection(id), data) : [];
+          const auto = canEdit && !lightBusy.has(`guard|${id}`) ? await oneAtATime(`guard|${id}`, 'A restriction or lift', () => guard.enforce(raw, opps.connection(id), data)).catch(() => []) : [];
           for (const r of auto) audit.record({ id: '', name: 'Light Credit Guard', role: 'system' }, 'credits', `${raw.customer}: Light Credit Guard restricted ${r.budget}: ${r.targets.map((t) => `${t.label} (${t.what})`).join('; ')}`, { oppId: id });
           const st = guard.state(id);
           return { hasTenant: true, canEdit, readAt: data.readAt, activityOk: data.activityOk, errors: data.errors, pool: data.pool, days, breakdown: guard.breakdown(data, days), budgets: guard.status(id, data), targets: guard.targets(data), restrictions: st.restrictions.slice().reverse().slice(0, 50).map((r) => ({ ...r, targets: r.targets.map(({ before, clientUuid, ...t }) => t) })) };
@@ -3158,12 +3171,12 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         }
         if (parts[3] === 'restrict' && m === 'POST' && parts[4]) {
           const data = await guard.read(raw, opps.connection(id), { force: true });
-          const r = await guard.restrict(raw, opps.connection(id), parts[4], user, data);
+          const r = await oneAtATime(`guard|${id}`, 'A restriction or lift', () => guard.restrict(raw, opps.connection(id), parts[4], user, data));
           audit.record(user, 'credits', `${raw.customer}: Light Credit Guard restricted ${r.budget}: ${r.targets.map((t) => `${t.label} (${t.what})`).join('; ')}`, { oppId: id, problems: r.problems });
           return send(res, 200, { restricted: { targets: r.targets.length, problems: r.problems }, ...(await view()) });
         }
         if (parts[3] === 'lift' && m === 'POST' && parts[4]) {
-          const r = await guard.lift(raw, opps.connection(id), parts[4], user, await guard.read(raw, opps.connection(id), { force: true }));
+          const r = await oneAtATime(`guard|${id}`, 'A restriction or lift', async () => guard.lift(raw, opps.connection(id), parts[4], user, await guard.read(raw, opps.connection(id), { force: true })));
           audit.record(user, 'credits', `${raw.customer}: Light Credit Guard lifted a restriction: ${r.lifted} given back${r.problems.length ? `; not given back: ${r.problems.join('; ')}` : ''}`, { oppId: id });
           return send(res, 200, { lifted: r, ...(await view(true)) });
         }

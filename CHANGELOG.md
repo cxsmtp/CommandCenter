@@ -2,6 +2,16 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.183 · 2026-12-24
+
+**Light Mission Zero and Light Credit Guard never slow the server down**
+
+- They work only while someone has their tab open: nothing of theirs runs on a schedule
+- One load, AI run or restriction at a time per POV: a second click is told one is under way, not run twice
+- A load holds at most 20,000 findings (and says so when there were more: choose fewer projects or a shorter
+  window); big reads give way to other requests as they go, so Kendra keeps answering everyone while one runs
+- Reads of the customer's Checkmarx One stay at 4 at a time
+
 ## 1.0.182 · 2026-12-23
 
 **Light Mission Zero, Light Credit Guard and the customer view**

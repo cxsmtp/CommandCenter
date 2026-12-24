@@ -342,3 +342,30 @@ test('when Checkmarx One refuses: no credits, no rights, no activity log, a fail
   assert.ok(r.body.budgets.every((b) => !b.canRestrict && b.used === 0));
   delete T.fail.activity;
 });
+
+test('the light features never stop the server: one load at a time, a cap on what is held, and other requests still answered', async () => {
+  // Two loads at once on the same POV: the second is refused, not run twice.
+  T.delayMs = 300;
+  const [a, b] = await Promise.all([call(`/opportunities/${oppId}/lmz/load`, 'POST', { projectIds: ['p1'], days: 30 }), call(`/opportunities/${oppId}/lmz/load`, 'POST', { projectIds: ['p1'], days: 30 })]);
+  assert.deepEqual([a.status, b.status].sort(), [200, 409]);
+  assert.match((a.status === 409 ? a : b).body.error, /already under way/);
+  T.delayMs = 0;
+
+  // A huge scan: only the first 20,000 findings are held, and it says so; meanwhile the server answers others.
+  const { MAX_FINDINGS } = await import('../src/light-mz.js');
+  T.results['s-big'] = Array.from({ length: MAX_FINDINGS + 600 }, (_, i) => ({ type: 'sast', alternateId: `big-${i}`, similarityId: `bs-${i}`, severity: 'LOW', state: 'TO_VERIFY', firstFoundAt: ago(1), data: { queryName: 'Big' } }));
+  T.projects.push({ id: 'p-big', name: 'northwind/monorepo', mainBranch: 'main', groups: [], applicationIds: [] });
+  T.scans.push({ id: 's-big', projectId: 'p-big', branch: 'main', status: 'Completed', createdAt: ago(1) });
+  await call(`/opportunities/${oppId}/lmz/projects?force=1`);
+  const started = Date.now();
+  const loading = call(`/opportunities/${oppId}/lmz/load`, 'POST', { projectIds: ['p-big'], days: 30 });
+  const health = await fetch(base.replace(/\/api$/, '/healthz'));
+  assert.equal(health.status, 200, 'the server answers while the load runs');
+  const r = await loading;
+  assert.equal(r.status, 200, JSON.stringify(r.body).slice(0, 300));
+  assert.equal(r.body.summary.total, MAX_FINDINGS);
+  assert.equal(r.body.summary.capped, true);
+  assert.equal(r.body.findings.length, 300, 'the page gets the 300 most severe, not all of them');
+  assert.ok(Date.now() - started < 30_000);
+  T.projects.pop();
+});
