@@ -32,10 +32,13 @@ async function run(urls, port) {
     port.postMessage({ progress: { done: i, total: urls.length } });
     let r = await fetchOne(url).catch((e) => ({ ok: false, why: String(e.message || e) }));
     if (r.login) {
-      // Not signed in: open Salesforce to sign in (Okta), and try again every 5 seconds for 5 minutes.
+      // Not signed in, or Salesforce wants its verification code (sent after a few minutes without a read): open
+      // the report itself in a tab, where Salesforce asks for the sign-in or the code; try again every 5 seconds for
+      // 10 minutes and carry on by itself once Salesforce lets it in. The code is typed into Salesforce, never here.
       port.postMessage({ login: true });
-      if (!loginTab) loginTab = await chrome.tabs.create({ url: new URL(url).origin + '/' });
-      for (let t = 0; t < 60 && r.login; t++) {
+      const u = new URL(url);
+      if (!loginTab) loginTab = await chrome.tabs.create({ url: `${u.origin}${u.pathname}` });
+      for (let t = 0; t < 120 && r.login; t++) {
         await sleep(5000);
         r = await fetchOne(url).catch((e) => ({ ok: false, why: String(e.message || e) }));
       }

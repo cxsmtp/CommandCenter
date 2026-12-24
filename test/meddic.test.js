@@ -291,3 +291,15 @@ test('what the SE should update in Salesforce: toolchain, success criteria, tech
   const done = { ...opp, salesforce: { scm: 'GitHub; GitLab', ide: 'Visual Studio Code', languages: 'Java; Go', successMet: 'Yes', techStatus: '16Dec26JM: all good' } };
   assert.deepEqual(sfUpdatesOf(done, { ownerName: 'Jordan Mills', now }), []);
 });
+
+test('what Salesforce gives a POV is not changed in Kendra', async () => {
+  const opp = (await call(`/opportunities/${oppId}`)).body.opportunity;
+  assert.deepEqual(opp.sfLocked.sort(), ['acv', 'closeQuarter', 'endDate', 'startDate']);
+  const r = await call(`/opportunities/${oppId}`, 'PATCH', { endDate: '2027-03-01' });
+  assert.equal(r.status, 409);
+  assert.match(r.body.error, /POV end comes from Salesforce/);
+  assert.equal((await call(`/opportunities/${oppId}`, 'PATCH', { acv: '1' })).status, 409);
+  // The same value (a whole form sent back as it is) and other fields still go through.
+  const ok = await call(`/opportunities/${oppId}`, 'PATCH', { endDate: opp.endDate, sharepointUrl: 'https://northwind.sharepoint.com/sites/pov' });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+});

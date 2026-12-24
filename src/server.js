@@ -30,7 +30,7 @@ import { tenantEvidence } from './tenant-evidence.js';
 import { Library } from './library.js';
 import { Users, ROLES, PERMISSIONS, DEFAULT_MATRIX, THEMES, validZone } from './users.js';
 import { Catalog, CATEGORIES, tenantFacts, evaluate, provingScans } from './catalog.js';
-import { Opportunities, STAGES, CRITERION_STATUS, SESSION_TYPES, ftrOf, sfOppIdOf, publicOpp, keepProof, track, criterionTimeline, progressOf, wordsOf, isMuted, povTeam, customerText } from './opportunities.js';
+import { Opportunities, STAGES, CRITERION_STATUS, SESSION_TYPES, ftrOf, sfOppIdOf, sfLockedKeys, publicOpp, keepProof, track, criterionTimeline, progressOf, wordsOf, isMuted, povTeam, customerText } from './opportunities.js';
 import { Monitor } from './monitor.js';
 import { Mailer, TEMPLATES, draft, cleanMessage, toEml } from './mail.js';
 import { notesPdf, notesPdfName, notesMail } from './notes-pdf.js';
@@ -919,6 +919,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       progress: progressOf(opp),
       live,
       alerts: alertsOf(opp, live, now),
+      sfLocked: sfLockedKeys(opp),
       muted,
       mute: opp.mute,
       insightsOff: opp.insightsOff === true,
@@ -1427,7 +1428,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const manifest = {
         manifest_version: 3,
         name: 'Kendra Salesforce helper',
-        version: '1.0.0',
+        version: '1.1.0',
         description: `Lets Kendra (${host}) read Salesforce report exports with your own Salesforce sign-in. It reads nothing else.`,
         background: { service_worker: 'background.js' },
         host_permissions: ['https://*.my.salesforce.com/*', 'https://*.lightning.force.com/*'],

@@ -866,7 +866,9 @@ function sameSalesforce(opp, all) {
 
 function applyFields(opp, b) {
   const changed = [];
+  const locked = sfLockedKeys(opp);
   const set = (k, v) => {
+    if (v !== undefined && opp[k] !== v && locked.includes(k)) throw fail(409, `${SF_LOCK_LABELS[k]} comes from Salesforce (${k === 'acv' ? 'the opportunity' : k === 'closeQuarter' ? 'the opportunity' : 'the POV task'}): change it in Salesforce, and the next Get Salesforce data brings it here.`);
     if (v !== undefined && opp[k] !== v) {
       opp[k] = v;
       changed.push(k);
@@ -999,9 +1001,25 @@ export const sfOppIdOf = (opp) => opportunityIdOf(opp?.salesforceUrl).slice(0, 1
 export function publicOpp(opp) {
   if (!opp) return null;
   const { tenant, ...rest } = opp;
-  if (!tenant) return { ...rest, tenant: null };
+  const sfLocked = sfLockedKeys(opp);
+  if (!tenant) return { ...rest, sfLocked, tenant: null };
   const { apiKey, overrides, ...t } = tenant;
-  return { ...rest, tenant: t };
+  return { ...rest, sfLocked, tenant: t };
+}
+/**
+ * The fields Salesforce gives a POV (from the last Get Salesforce data): kept as Salesforce has them and not edited
+ * in Kendra, as the next read would bring Salesforce's value back. Changed in Salesforce.
+ */
+export const SF_LOCK_LABELS = { startDate: 'POV start', endDate: 'POV end', closeQuarter: 'Closing quarter', acv: 'ACV' };
+export function sfLockedKeys(opp) {
+  const sf = opp?.salesforce;
+  if (!sf) return [];
+  const out = [];
+  if (/^\d{4}-\d{2}-\d{2}$/.test(sf.startDate ?? '')) out.push('startDate');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(sf.endDate ?? '')) out.push('endDate');
+  if (/^\d{4}-Q[1-4]$/.test(sf.closeQuarter ?? '')) out.push('closeQuarter');
+  if ((sf.acvNew || 0) + (sf.acvUpsell || 0) > 0) out.push('acv');
+  return out;
 }
 
 export function isMuted(opp, now = Date.now()) {

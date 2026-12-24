@@ -163,6 +163,10 @@ export function sfFlagsOf(sf, { running = false, ownerName = '', now = Date.now(
     if (!String(sf.techStatus ?? '').trim()) out.push({ key: 'tech', level: 'bad', text: 'Technical status and next steps is empty in Salesforce' });
     else if (!at || now - Date.parse(at) > 7 * 86_400_000) out.push({ key: 'tech', level: 'warn', text: `Technical status and next steps not updated${at ? ` since ${at}` : ''} (more than 7 days)` });
   }
+  // The toolchain on the POV task: each field empty in Salesforce is missing there.
+  const TOOLS = [['scm', 'Source Repository'], ['ide', 'IDE'], ['bugTracking', 'Bug tracking'], ['build', 'Build management'], ['languages', 'Development languages']];
+  const noTools = TOOLS.filter(([k]) => has(k) && !String(sf[k] ?? '').trim()).map(([, l]) => l);
+  if (noTools.length) out.push({ key: 'tools', level: 'warn', text: `Empty in Salesforce (POV task toolchain): ${noTools.join(', ')}` });
   if (sf.se && ownerName && looseName(sf.se) !== looseName(ownerName)) out.push({ key: 'se', level: 'warn', text: `Salesforce has ${sf.se} as the SE; Kendra has ${ownerName}` });
   if (running && /^(completed|closed|done)/i.test(String(sf.taskStatus ?? ''))) out.push({ key: 'status', level: 'warn', text: `The POV task is ${sf.taskStatus} in Salesforce while the POV is running here` });
   const md = meddicOf(sf, now);

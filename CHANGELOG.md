@@ -2,6 +2,19 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.196 · 2026-12-24
+
+**What comes from Salesforce stays as Salesforce has it; the verification code**
+
+- The POV dates, closing quarter and ACV that Salesforce gives a POV are **not changed in Kendra**: on the Portfolio
+  an "SF" mark stands in place of the pencil, the POV's form shows them greyed, and Kendra refuses a change from
+  anywhere with where to change it in Salesforce. The SE's to-dos about them say to put them right in Salesforce
+- Toolchain fields empty on the POV task in Salesforce are flagged on the SFDC data tab
+- **Salesforce's verification code**: when Salesforce asks for it (after a few minutes without a read), the helper
+  opens the report in a Salesforce tab, where you enter it; Kendra carries on by itself as soon as Salesforce lets
+  you in (it waits up to 10 minutes). The code is typed into Salesforce only, never into Kendra. Helper 1.1.0: Kendra
+  says when yours is older
+
 ## 1.0.195 · 2026-12-24
 
 **Get Salesforce data, in the menu**

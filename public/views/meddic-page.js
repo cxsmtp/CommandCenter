@@ -32,7 +32,7 @@ export async function meddicPage(body) {
   const gated = d.povs.filter((p) => ['block', 'stale', 'override'].includes(p.state));
   const mainHtml = `
     <section class="panel"><div class="head"><h3>1 · Bring Salesforce in</h3></div><div class="body stack" style="gap:10px">
-      ${d.isAdmin ? `      <p class="small" style="margin:0"><b>Read everything from Salesforce</b> brings in the POV and the MEDDIC report for <b>all the POVs at once</b>, straight from Salesforce, with your own Salesforce sign-in. If you are not signed in, a Salesforce tab opens: sign in (Okta) and Kendra carries on by itself.${d.batches?.missing ? ` <span class="warn-t">${d.batches.missing} POV${d.batches.missing === 1 ? ' has' : 's have'} no Salesforce opportunity link, so ${d.batches.missing === 1 ? 'it is' : 'they are'} skipped; ${d.batches.missing === 1 ? 'its SE has' : 'their SEs have'} an urgent to-do to add it.</span>` : ''}</p>
+      ${d.isAdmin ? `      <p class="small" style="margin:0"><b>Read everything from Salesforce</b> brings in the POV and the MEDDIC report for <b>all the POVs at once</b>, straight from Salesforce, with your own Salesforce sign-in. If Salesforce wants you to sign in (Okta) or to enter the verification code it sends, a Salesforce tab opens for it: enter it there and Kendra carries on by itself.${d.batches?.missing ? ` <span class="warn-t">${d.batches.missing} POV${d.batches.missing === 1 ? ' has' : 's have'} no Salesforce opportunity link, so ${d.batches.missing === 1 ? 'it is' : 'they are'} skipped; ${d.batches.missing === 1 ? 'its SE has' : 'their SEs have'} an urgent to-do to add it.</span>` : ''}</p>
       <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
         <button class="btn primary" data-read ${downloads().length ? '' : 'disabled'}>Read everything from Salesforce</button>
         <span class="small muted" id="sfLast">${d.lastRead ? `Last read ${esc(new Date(d.lastRead).toLocaleString())}` : ''}</span>
@@ -127,6 +127,7 @@ export async function meddicPage(body) {
         <li>Open <code>chrome://extensions</code> (Edge: <code>edge://extensions</code>) and turn on <b>Developer mode</b>.</li>
         <li><b>Load unpacked</b> → choose the <code>kendra-salesforce-helper</code> folder.</li>
         <li>Reload this page and press <b>Read everything from Salesforce</b>.</li>
+        <li class="muted">A newer helper: download it again, unzip it over the old folder, and press the reload arrow on the helper in the extensions page.</li>
       </ol>
       <span class="small muted">If your company blocks extensions, ask IT to allow this one, or use the other ways below.</span></div>`;
   const viaHelper = (urls, onMsg) => new Promise((resolve) => {
@@ -148,12 +149,13 @@ export async function meddicPage(body) {
       box.innerHTML = installHtml();
       return;
     }
+    if (helper() < '1.1.0') box.innerHTML = `<p class="small warn-t" style="margin:0">A newer helper is ready (it opens the page where Salesforce asks for its verification code): <a href="/api/salesforce/helper.zip" download>download it</a>, unzip it over the old folder and press the reload arrow on it in the extensions page.</p>`;
     const btn = ev.currentTarget;
     btn.disabled = true;
     const plan = ['pov', 'meddic'].flatMap((k) => (d.batches?.[k] ?? []).filter((b) => b.download).map((b, i, all) => ({ url: b.download, name: `${k === 'pov' ? 'POV' : 'MEDDIC'} report${all.length > 1 ? ` ${i + 1}` : ''}.csv` })));
     box.innerHTML = '<span class="small muted">Reading Salesforce…</span>';
     const got = await viaHelper(plan.map((p) => p.url), (m) => {
-      if (m.login) box.innerHTML = '<span class="small warn-t"><b>Sign in to Salesforce</b> in the tab that opened. Kendra carries on by itself once you are in (it waits up to 5 minutes).</span>';
+      if (m.login) box.innerHTML = '<span class="small warn-t"><b>Salesforce wants you to sign in or to enter its verification code</b>: do it in the Salesforce tab that opened (never type the code into Kendra). Kendra carries on by itself as soon as Salesforce lets you in, and waits up to 10 minutes.</span>';
       else if (m.login === false || m.progress) box.innerHTML = `<span class="small muted">Reading Salesforce… ${m.progress ? `${m.progress.done} of ${m.progress.total}` : ''}</span>`;
     });
     const files = [];

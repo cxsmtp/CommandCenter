@@ -7,7 +7,7 @@
  *                          date, records up to date. No total and no weights.
  *   streak(state, ok, day) days in a row with every POV up to date, and the badges reached on the way
  */
-import { STAGES } from './opportunities.js';
+import { STAGES, sfLockedKeys } from './opportunities.js';
 import { opportunityIdOf } from './salesforce.js';
 
 const DAY = 86_400_000;
@@ -61,10 +61,13 @@ export function compliance(opp, row = {}, { now = Date.now(), sharedWith = [] } 
   else if (!opportunityIdOf(opp.salesforceUrl)) add('bad', 'sf-link', 'Urgent: the Salesforce opportunity link is not valid (no opportunity ID 006… in it)', `Put the opportunity’s own link from Salesforce (Edit details): ${sfWhy}`);
   else if (sharedWith.length) add('bad', 'sf-link', `Urgent: ${sharedWith.join(', ')} has the same Salesforce opportunity`, 'Each opportunity belongs to one POV: put this POV’s own opportunity link (Edit details), or ask an Admin which POV keeps it');
   if (!opp.sfTaskUrl) add('bad', 'task', 'No SFDC task link', 'Add the SFDC task link (Edit details)');
+  // A field Salesforce gives is put right in Salesforce: the action says so.
+  const locked = sfLockedKeys(opp);
+  const inSf = (k, kendra, sf) => (locked.includes(k) ? sf : kendra);
   if (!opp.closeQuarter) add('bad', 'quarter', 'No closing quarter', 'Set the closing quarter as in Salesforce (Edit details)');
-  else if (opp.closeQuarter < quarterOf(now)) add('bad', 'quarter-past', `The closing quarter (${quarterLabel(opp.closeQuarter)}) has passed`, 'Update the closing quarter to match Salesforce (Edit details)');
-  if (PLANNED.includes(opp.stage) && opp.startDate && opp.startDate < today) add('bad', 'start-late', `Planned to start on ${opp.startDate}, not started`, 'Start the POV, or move its dates');
-  if (pov && opp.endDate && opp.endDate < today) add('bad', 'overdue', `The end date (${opp.endDate}) passed ${daysBetween(opp.endDate, today)} days ago and the POV is still running`, 'Complete the POV, or move its end date with the reason');
+  else if (opp.closeQuarter < quarterOf(now)) add('bad', 'quarter-past', `The closing quarter (${quarterLabel(opp.closeQuarter)}) has passed`, inSf('closeQuarter', 'Update the closing quarter to match Salesforce (Edit details)', 'Update the closing quarter on the opportunity in Salesforce; Get Salesforce data brings it here'));
+  if (PLANNED.includes(opp.stage) && opp.startDate && opp.startDate < today) add('bad', 'start-late', `Planned to start on ${opp.startDate}, not started`, inSf('startDate', 'Start the POV, or move its dates', 'Start the POV, or move the POV task’s dates in Salesforce'));
+  if (pov && opp.endDate && opp.endDate < today) add('bad', 'overdue', `The end date (${opp.endDate}) passed ${daysBetween(opp.endDate, today)} days ago and the POV is still running`, inSf('endDate', 'Complete the POV, or move its end date with the reason', 'Complete the POV, or move the POV task’s end date in Salesforce'));
   if (pov && !opp.endDate) add('bad', 'end', 'No POV end date', 'Set the end date (Edit details)');
   if (pov && !opp.tenant) add('bad', 'tenant', 'No Checkmarx One tenant connected', 'Connect the tenant’s API key', 'tenant');
   if (['pov', 'completed'].includes(opp.stage) && !(opp.criteria ?? []).length) add('bad', 'criteria', 'No success criteria agreed', 'Add the success criteria', 'criteria');
