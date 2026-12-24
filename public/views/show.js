@@ -1,13 +1,13 @@
 // The customer view (show.html?opp=<id>): one POV on its own page, for the SE to share on screen with the customer.
 // No menu, no search, no notifications and nothing about any other customer: it reads this POV's own data only (the
-// POV, its Light Mission Zero, its Light Credit Guard and its success criteria). Closing the tab ends it.
+// POV, its MZ, its CG and its success criteria). Closing the tab ends it.
 import { $, esc, api, state, fmt, when } from '../core.js';
 import { lmzTab, mountLmz } from './lmz-tab.js';
 import { guardTab, mountGuard } from './guard-tab.js';
 
 const TABS = [
-  ['lmz', 'Light Mission Zero'],
-  ['guard', 'Light Credit Guard'],
+  ['lmz', 'MZ'],
+  ['guard', 'CG'],
   ['criteria', 'Success criteria'],
 ];
 const STATUS = { not_started: ['', 'Not started'], in_progress: ['warn-t', 'In progress'], met: ['ok-t', 'Completed successfully'], not_met: ['bad-t', 'Not met'], na: ['muted', 'Not applicable'] };
@@ -30,7 +30,7 @@ function criteriaHtml(o) {
 }
 
 async function main() {
-  if (!oppId) return stuck('No POV was chosen.', 'Open it from the POV’s Light Mission Zero tab.');
+  if (!oppId) return stuck('No POV was chosen.', 'Open it from the POV’s MZ tab.');
   try {
     state.session = await api('/session');
   } catch {

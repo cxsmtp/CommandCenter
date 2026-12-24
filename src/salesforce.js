@@ -28,11 +28,150 @@ export const SF_FIELDS = {
   probability: ['probability (%)', 'probability'],
   forecast: ['forecast category', 'forecast'],
   nextStep: ['next step', 'next steps'],
-  owner: ['opportunity owner', 'owner', 'owner name', 'account executive'],
+  owner: ['opportunity owner', 'opportunity owner: full name', 'owner', 'owner name', 'account executive'],
   type: ['type', 'opportunity type'],
   lastActivity: ['last activity', 'last activity date', 'last modified date'],
+  // The POV report (one row per POV / POC task on the opportunity).
+  subject: ['subject', 'task subject'],
+  taskStatus: ['status', 'task status'],
+  se: ['assigned to: full name', 'assigned to', 'solution engineer'],
+  closeQuarter: ['closed quarter', 'close quarter', 'fiscal period'],
+  startDate: ['start date'],
+  endDate: ['end date'],
+  presalesStage: ['presales stage'],
+  techStatus: ['technical status and next steps', 'technical status'],
+  products: ['product/s interested in', 'products interested in'],
+  acvNew: ['acv new business (converted)', 'acv new business'],
+  acvUpsell: ['acv upsell (converted)', 'acv upsell'],
+  acvRenewal: ['acv renewal (converted)', 'acv renewal'],
+  scm: ['source repository'],
+  ide: ['ide'],
+  bugTracking: ['bug tracking'],
+  dashboard: ['dashboard'],
+  build: ['build management'],
+  languages: ['development languages'],
+  successMet: ['success criteria met'],
+  primarySolution: ['primary solution'],
+  secondarySolution: ['secondary solution'],
+  // The MEDDIC report.
+  createdDate: ['created date'],
+  painPoints: ['customer pain points'],
+  compelling: ['pain res. timeline (compelling event)', 'pain res timeline', 'compelling event'],
+  painMetrics: ['pain metrics'],
+  priorities: ['strategic priorities'],
+  champion: ['potential champion'],
+  useCases: ['technical use cases'],
+  demos: ['solution demos'],
+  ciso: ['ciso'],
+  dtChampion: ['d&t champion'],
+  economicBuyer: ['economic buyer id', 'economic buyer'],
 };
-export const SF_LABELS = { stage: 'Stage', amount: 'Amount', closeDate: 'Close date', probability: 'Probability', forecast: 'Forecast', nextStep: 'Next step', owner: 'Owner', type: 'Type', lastActivity: 'Last activity' };
+
+/** The MEDDIC fields a POV must have in Salesforce, in the order Salesforce shows them. All are required. */
+export const MEDDIC = [
+  ['painPoints', 'Customer Pain Points'],
+  ['compelling', 'Pain Res. Timeline (Compelling Event)'],
+  ['painMetrics', 'Pain Metrics'],
+  ['priorities', 'Strategic Priorities'],
+  ['champion', 'Potential Champion'],
+  ['useCases', 'Technical Use Cases'],
+  ['demos', 'Solution Demos'],
+  ['ciso', 'CISO'],
+  ['dtChampion', 'D&T Champion'],
+  ['economicBuyer', 'Economic Buyer ID'],
+];
+const MEDDIC_KEYS = MEDDIC.map(([k]) => k);
+const TEXT_KEYS = ['stage', 'forecast', 'nextStep', 'owner', 'type', 'subject', 'taskStatus', 'se', 'presalesStage', 'techStatus', 'products', 'scm', 'ide', 'bugTracking', 'dashboard', 'build', 'languages', 'successMet', 'primarySolution', 'secondarySolution', 'painPoints', 'compelling', 'painMetrics', 'priorities', 'champion', 'useCases', 'ciso', 'dtChampion', 'economicBuyer'];
+
+// What each MEDDIC field must hold to count. People: a name (one or more words, letters, not "TBD"); the rest: real
+// detail, so a word or two, a placeholder or a copy of another field does not count.
+const PLACEHOLDER = /^(n\/?a|na|none|nil|null|tbd|tbc|to be (decided|confirmed|defined|added)|unknown|not known|pending|later|todo|to do|test|testing|xx+|\.+|-+|\?+|same( as)?( above)?|see (above|notes?|next step)|no|yes|ok|asdf\w*|abc|\d+)$/i;
+const KIND = { painPoints: 'detail', painMetrics: 'detail', priorities: 'detail', useCases: 'detail', compelling: 'timeline', champion: 'person', ciso: 'person', dtChampion: 'person', economicBuyer: 'person', demos: 'tick' };
+const MIN_WORDS = { painPoints: 8, painMetrics: 5, priorities: 6, useCases: 5 };
+const words = (v) => String(v ?? '').trim().split(/\s+/).filter((w) => /[A-Za-z\u00C0-\u024F]{2,}/.test(w));
+
+/** Whether one MEDDIC value counts, and why not. */
+export function meddicCheck(key, value, all = {}) {
+  const v = String(value ?? '').replace(/\s+/g, ' ').trim();
+  const kind = KIND[key];
+  if (kind === 'tick') return value === true ? { ok: true } : { ok: false, why: 'Not ticked: show the solution demo and tick it' };
+  if (!v) return { ok: false, why: 'Empty' };
+  if (PLACEHOLDER.test(v.replace(/[.!]+$/, ''))) return { ok: false, why: `“${v}” is a placeholder, not an answer` };
+  if (kind === 'person') {
+    // A Salesforce contact ID (003…) is a person too; otherwise a name: letters, at most 6 words, no sentence.
+    if (/^003[A-Za-z0-9]{12}([A-Za-z0-9]{3})?$/.test(v)) return { ok: true };
+    const w = v.split(' ');
+    if (!/^[\p{L}][\p{L}'’.\- ]*$/u.test(v)) return { ok: false, why: 'Should be a person’s name' };
+    if (w.length > 6) return { ok: false, why: 'Should be a person’s name, not a description' };
+    if (/^(the )?(ciso|cto|cio|manager|team|customer|security team|champion|buyer|economic buyer|it|devops|appsec|head)$/i.test(v)) return { ok: false, why: `“${v}” is a role, not a person: name them` };
+    return { ok: true };
+  }
+  if (kind === 'timeline') {
+    // A compelling event needs a when: "2 months", "end of Q1", "by 31 March", "before the audit in June".
+    const when = /\d|\b(q[1-4]|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|week|month|quarter|year|end of|before|by|asap|renewal|audit|deadline|fy\d*)/i.test(v);
+    return when ? { ok: true } : { ok: false, why: 'Needs a timeline: when must the pain be solved (e.g. “2 months”, “before the Q2 audit”)' };
+  }
+  const n = words(v).length;
+  const min = MIN_WORDS[key] ?? 5;
+  if (n < min) return { ok: false, why: `Too short (${n} word${n === 1 ? '' : 's'}): explain it in at least ${min} words` };
+  const uniq = new Set(words(v).map((w) => w.toLowerCase())).size;
+  if (uniq < Math.ceil(min / 2)) return { ok: false, why: 'The same words repeated: give the real detail' };
+  for (const [other, label] of MEDDIC) if (other !== key && KIND[other] === 'detail' && String(all[other] ?? '').trim().toLowerCase() === v.toLowerCase()) return { ok: false, why: `Copied from ${label}: each field needs its own answer` };
+  return { ok: true };
+}
+
+/** What MEDDIC lacks for a POV, from the last MEDDIC report brought in: each field with whether it counts. */
+export function meddicOf(sf, now = Date.now()) {
+  const fields = MEDDIC.map(([k, label]) => ({ key: k, label, value: sf?.[k] ?? (k === 'demos' ? false : ''), ...(sf?.meddicAt ? meddicCheck(k, sf[k], sf) : { ok: false, why: 'Not read from Salesforce yet' }) }));
+  if (!sf?.meddicAt) return { known: false, complete: false, fields, missing: MEDDIC.map(([, l]) => l), filled: 0, total: MEDDIC.length, at: null, fresh: false };
+  const missing = fields.filter((f) => !f.ok).map((f) => f.label);
+  return { known: true, complete: missing.length === 0, fields, missing, filled: MEDDIC.length - missing.length, total: MEDDIC.length, at: sf.meddicAt, fresh: now - Date.parse(sf.meddicAt) < 24 * 3_600_000 };
+}
+
+/** The newest dated note in "Technical status and next steps" ("8Dec26HG: …"), as YYYY-MM-DD. */
+export function techNoteDate(text) {
+  const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+  let best = '';
+  for (const m of String(text ?? '').matchAll(/(?<!\d)(\d{1,2})\s?([A-Za-z]{3})[a-z]*\s?(\d{2}(?:\d{2})?)(?!\d)/g)) {
+    const mm = MON[m[2].toLowerCase()];
+    if (!mm) continue;
+    const y = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
+    const d = `${y}-${String(mm).padStart(2, '0')}-${String(Number(m[1])).padStart(2, '0')}`;
+    if (d > best) best = d;
+  }
+  return best;
+}
+
+/** What a POV's Salesforce data says needs attention (POV report and MEDDIC report). */
+export function sfFlagsOf(sf, { running = false, ownerName = '', now = Date.now() } = {}) {
+  if (!sf) return [];
+  const out = [];
+  const has = (k) => k in sf;
+  const num = (k) => (Number.isFinite(sf[k]) ? sf[k] : 0);
+  if (has('primarySolution') || has('secondarySolution')) {
+    const empty = [['primarySolution', 'Primary Solution'], ['secondarySolution', 'Secondary Solution']].filter(([k]) => !String(sf[k] ?? '').trim()).map(([, l]) => l);
+    if (empty.length) out.push({ key: 'solutions', level: 'bad', text: `${empty.join(' and ')} empty on the POV task in Salesforce` });
+  }
+  if (has('acvNew') || has('acvRenewal')) {
+    if (num('acvNew') === 0 && num('acvUpsell') === 0 && num('acvRenewal') > 0) out.push({ key: 'nomoney', level: 'bad', text: 'Renewal with no new money: the POV brings no new ACV' });
+    const type = String(sf.type ?? '').trim();
+    if (!type && num('acvNew') === 0 && num('acvUpsell') > 0) out.push({ key: 'type', level: 'warn', text: 'Opportunity Type is empty (new business) but there is no new-business ACV' });
+    else if (/renewal|upsell|existing/i.test(type) && num('acvNew') > 0 && num('acvUpsell') === 0) out.push({ key: 'type', level: 'warn', text: `Opportunity Type is ${type} but the ACV is new business` });
+  }
+  if (has('techStatus') && running) {
+    const at = techNoteDate(sf.techStatus);
+    if (!String(sf.techStatus ?? '').trim()) out.push({ key: 'tech', level: 'bad', text: 'Technical status and next steps is empty in Salesforce' });
+    else if (!at || now - Date.parse(at) > 7 * 86_400_000) out.push({ key: 'tech', level: 'warn', text: `Technical status and next steps not updated${at ? ` since ${at}` : ''} (more than 7 days)` });
+  }
+  if (sf.se && ownerName && looseName(sf.se) !== looseName(ownerName)) out.push({ key: 'se', level: 'warn', text: `Salesforce has ${sf.se} as the SE; Kendra has ${ownerName}` });
+  if (running && /^(completed|closed|done)/i.test(String(sf.taskStatus ?? ''))) out.push({ key: 'status', level: 'warn', text: `The POV task is ${sf.taskStatus} in Salesforce while the POV is running here` });
+  const md = meddicOf(sf, now);
+  if (md.known && !md.complete) out.push({ key: 'meddic', level: 'bad', text: `MEDDIC not acceptable: ${md.missing.length} of ${md.total} fields (${md.missing.join(', ')})` });
+  return out;
+}
+const looseName = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[^a-z]/g, '');
+export const SF_LABELS = { stage: 'Stage', amount: 'Amount', closeDate: 'Close date', probability: 'Probability', forecast: 'Forecast', nextStep: 'Next step', owner: 'Owner', type: 'Type', lastActivity: 'Last activity', presalesStage: 'Presales stage', taskStatus: 'POV task status', se: 'SE', closeQuarter: 'Closed quarter', startDate: 'POV start', endDate: 'POV end', primarySolution: 'Primary solution', secondarySolution: 'Secondary solution', acvNew: 'ACV new business', acvUpsell: 'ACV upsell', acvRenewal: 'ACV renewal', techStatus: 'Technical status', painPoints: 'Customer pain points', compelling: 'Compelling event', painMetrics: 'Pain metrics', priorities: 'Strategic priorities', champion: 'Potential champion', useCases: 'Technical use cases', demos: 'Solution demos', ciso: 'CISO', dtChampion: 'D&T champion', economicBuyer: 'Economic buyer' };
+const LONG = new Set(['techStatus', 'painPoints', 'priorities', 'painMetrics', 'useCases', 'nextStep']);
 
 const MAX_ROWS = 20_000;
 
@@ -240,18 +379,56 @@ export function recordsOf(rows) {
   if (!m) throw Object.assign(new Error('This does not look like an opportunities report: no Opportunity ID or Opportunity Name column in the first rows.'), { status: 400 });
   const out = [];
   for (const r of rows.slice(m.header + 1)) {
-    const get = (k) => (m.cols[k] === undefined ? '' : String(r[m.cols[k]] ?? '').trim().slice(0, 500));
+    const get = (k) => (m.cols[k] === undefined ? '' : String(r[m.cols[k]] ?? '').replace(/_x000D_/g, '').replace(/\r/g, '').trim().slice(0, 4000));
     const rec = { id: get('id').replace(/[^A-Za-z0-9]/g, ''), name: get('name'), account: get('account') };
     if (!rec.id && !rec.name) continue;
     if (/^(total|subtotal|grand total|count)\b/i.test(rec.name || rec.id)) continue;
-    for (const k of ['stage', 'forecast', 'nextStep', 'owner', 'type']) if (get(k)) rec[k] = get(k);
-    for (const k of ['closeDate', 'lastActivity']) if (get(k)) rec[k] = isoDate(get(k));
+    // A column the report has is kept even when empty: an emptied field in Salesforce empties it here.
+    for (const k of TEXT_KEYS) if (m.cols[k] !== undefined) rec[k] = get(k);
+    for (const k of ['closeDate', 'lastActivity', 'startDate', 'endDate', 'createdDate']) if (get(k)) rec[k] = isoDate(get(k));
     if (get('amount')) rec.amount = amountOf(get('amount'));
+    for (const k of ['acvNew', 'acvUpsell', 'acvRenewal']) if (m.cols[k] !== undefined) rec[k] = amountOf(get(k))?.value ?? 0;
+    if (m.cols.demos !== undefined) rec.demos = /^(1|true|yes|checked|x|✓|✔)$/i.test(get('demos'));
+    if (get('closeQuarter')) rec.closeQuarter = quarterOf(get('closeQuarter'));
     if (get('probability')) rec.probability = Number(get('probability').replace(/[^0-9.]/g, '')) || 0;
     out.push(rec);
   }
-  return { records: out, columns: Object.keys(m.cols) };
+  return { records: onePerOpportunity(out), columns: Object.keys(m.cols) };
 }
+
+/** "2026/Q4", "Q4-2026" or "2026-Q4" as "2026-Q4". */
+function quarterOf(v) {
+  const s = String(v ?? '');
+  const a = /(\d{4})\D*Q([1-4])/i.exec(s);
+  if (a) return `${a[1]}-Q${a[2]}`;
+  const b = /Q([1-4])\D*(\d{4})/i.exec(s);
+  return b ? `${b[2]}-Q${b[1]}` : '';
+}
+
+/**
+ * The POV report has one row per POV / POC task, so an opportunity can come twice: the task taken is the one whose
+ * subject says POC or POV, the latest started; how many there were is kept (povTasks).
+ */
+function onePerOpportunity(records) {
+  const groups = new Map();
+  const out = [];
+  for (const r of records) {
+    const key = r.id || `name:${r.name}|${r.account}`;
+    if (!groups.has(key)) {
+      groups.set(key, []);
+      out.push(key);
+    }
+    groups.get(key).push(r);
+  }
+  return out.map((key) => {
+    const rows = groups.get(key);
+    if (rows.length === 1) return rows[0];
+    const pov = rows.filter((r) => /po[cv]|proof/i.test(r.subject ?? ''));
+    const pick = (pov.length ? pov : rows).slice().sort((a, b) => String(b.startDate ?? '').localeCompare(String(a.startDate ?? '')))[0];
+    return { ...pick, povTasks: rows.length };
+  });
+}
+export { MEDDIC_KEYS };
 
 /** Which POV each record belongs to: by ID first, else by opportunity name with the customer. */
 export function matchRecords(records, opps) {
@@ -262,7 +439,11 @@ export function matchRecords(records, opps) {
   for (const rec of records) {
     let hit = rec.id ? byId.find((x) => sameId(x.id, rec.id))?.o : null;
     let how = hit ? 'id' : '';
-    if (!hit && rec.name) {
+    if (!hit && rec.name && !rec.id) {
+      // A report without the ID column (the MEDDIC report): by the opportunity name an earlier report brought in, or the POV's own.
+      const c = opps.filter((o) => [o.salesforce?.name, o.name].some((n) => n && loose(n) === loose(rec.name)) && (!rec.account || [o.salesforce?.account, o.customer].some((a) => a && loose(a) === loose(rec.account))));
+      if (c.length === 1) [hit, how] = [c[0], 'name'];
+    } else if (!hit && rec.name) {
       const c = opps.filter((o) => !opportunityIdOf(o.salesforceUrl) && loose(o.name) === loose(rec.name) && (!rec.account || loose(o.customer) === loose(rec.account)));
       if (c.length === 1) [hit, how] = [c[0], 'name'];
     }
@@ -275,10 +456,10 @@ export function matchRecords(records, opps) {
 /** What changed since the last import, for the history ("Stage: Proposal → Negotiation"). */
 export function changesOf(before, after) {
   if (!before) return [];
-  const show = (k, v) => (k === 'amount' ? (v ? `${v.currency ? `${v.currency} ` : ''}${Math.round(v.value).toLocaleString('en')}` : '—') : v ?? '—');
+  const show = (k, v) => (k === 'amount' ? (v ? `${v.currency ? `${v.currency} ` : ''}${Math.round(v.value).toLocaleString('en')}` : '—') : k === 'demos' ? (v ? 'yes' : 'no') : v === '' || v === undefined || v === null ? '—' : v);
   return Object.keys(SF_LABELS)
-    .filter((k) => JSON.stringify(before[k] ?? null) !== JSON.stringify(after[k] ?? null))
-    .map((k) => `${SF_LABELS[k]}: ${show(k, before[k])} → ${show(k, after[k])}`);
+    .filter((k) => k in after && JSON.stringify(before[k] ?? null) !== JSON.stringify(after[k] ?? null) && !((before[k] ?? '') === '' && after[k] === ''))
+    .map((k) => (LONG.has(k) ? `${SF_LABELS[k]} ${after[k] ? (before[k] ? 'updated' : 'filled in') : 'emptied'}` : `${SF_LABELS[k]}: ${show(k, before[k])} → ${show(k, after[k])}`));
 }
 
 // ——— Out: Email to Salesforce ———

@@ -1,4 +1,4 @@
-// Light Credit Guard, a POV's credit budgets: what the tenant's credits went on in the last 7, 10 or 30 days, by
+// CG, a POV's credit budgets: what the tenant's credits went on in the last 7, 10 or 30 days, by
 // action, user, project and application; budgets on a user, a group, a project, an application or the whole tenant,
 // for all credits, AI Triage & Remediation, or Fusion; and a restriction when one is used up (the users' AI roles
 // removed, or Fusion and Auto Triage turned off on the projects), lifted with what it changed given back.
@@ -48,7 +48,7 @@ export async function mountGuard(box, oppId, { present = false } = {}) {
     const b = d.breakdown;
     box.innerHTML = `
       <div class="lmz-head">
-        <div><h2 class="sec-title" style="margin:0">Light Credit Guard</h2><p class="small muted" style="margin:2px 0 0">Budgets on credits by user, group, project or application, and for Fusion. A light version to show during the POV.</p></div>
+        <div><h2 class="sec-title" style="margin:0">CG</h2><p class="small muted" style="margin:2px 0 0">Budgets on credits by user, group, project or application, and for Fusion. A light version to show during the POV.</p></div>
         <div class="row center" style="gap:8px"><div class="seg" role="group" aria-label="Window">${[7, 10, 30].map((n) => `<button type="button" data-days="${n}" aria-pressed="${days === n}">Last ${n} days</button>`).join('')}</div><button class="btn ghost sm" data-act="reread" title="Read the credits again">↻</button></div>
       </div>
       ${d.errors?.length ? `<p class="small ${d.activityOk ? 'muted' : 'bad-t'}">${d.errors.map(esc).join(' · ')}</p>` : ''}

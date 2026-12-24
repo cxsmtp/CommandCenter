@@ -1,4 +1,4 @@
-// Light Mission Zero, Light Credit Guard, the customer view and the Salesforce opportunity ID, end to end: the real
+// MZ, CG, the customer view and the Salesforce opportunity ID, end to end: the real
 // app and its HTTP client against a stand-in Checkmarx One that answers every call these make (and records the
 // writes), so what is sent to the customer's tenant is checked, not only what Kendra shows.
 import { test, before, after } from 'node:test';
@@ -59,7 +59,7 @@ test('helpers: what an action counts as, and the id an AI verdict is kept under'
   assert.equal(groupIdOf({ type: 'sca', similarityId: 'CVE-1', packageIdentifier: '', projectId: 'p1' }), '', 'no package: no verdict lookup');
 });
 
-test('Light Mission Zero: projects, branches, findings in the window, one-click AI, its progress and the report', async () => {
+test('MZ: projects, branches, findings in the window, one-click AI, its progress and the report', async () => {
   let r = await call(`/opportunities/${oppId}/lmz`);
   assert.equal(r.status, 200);
   assert.equal(r.body.hasTenant, true);
@@ -155,7 +155,7 @@ test('Light Mission Zero: projects, branches, findings in the window, one-click 
   // The report: one page, no script.
   r = await call(`/opportunities/${oppId}/lmz/report`);
   assert.equal(r.status, 200);
-  assert.match(r.headers.get('content-disposition'), /Northwind Media - Light Mission Zero/);
+  assert.match(r.headers.get('content-disposition'), /Northwind Media - MZ/);
   assert.match(r.body, /Northwind Media/);
   assert.match(r.body, /Not exploitable 3/);
   assert.match(r.body, /pull\/7/);
@@ -164,12 +164,12 @@ test('Light Mission Zero: projects, branches, findings in the window, one-click 
   // Every step is in the audit log.
   const audit = await call('/audit?limit=200');
   const lines = JSON.stringify(audit.body);
-  assert.match(lines, /Light Mission Zero loaded/);
-  assert.match(lines, /Light Mission Zero AI Triage on 3 findings, 3 credits/);
-  assert.match(lines, /downloaded the Light Mission Zero report/);
+  assert.match(lines, /MZ loaded/);
+  assert.match(lines, /MZ AI Triage on 3 findings, 3 credits/);
+  assert.match(lines, /downloaded the MZ report/);
 });
 
-test('Light Credit Guard: credits by window, budgets, restrict and lift exactly what was changed', async () => {
+test('CG: credits by window, budgets, restrict and lift exactly what was changed', async () => {
   let r = await call(`/opportunities/${oppId}/guard?days=30`);
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.activityOk, true);
@@ -240,7 +240,7 @@ test('Light Credit Guard: credits by window, budgets, restrict and lift exactly 
   r = await call(`/opportunities/${oppId}/guard?days=30`);
   const ab = r.body.budgets.find((x) => x.scope === 'application');
   assert.equal(ab.state, 'restricted', 'restricted by itself');
-  assert.equal(ab.restriction.by, 'Light Credit Guard (by itself)');
+  assert.equal(ab.restriction.by, 'CG (by itself)');
   assert.equal(T.fusion.p1.value, 'false');
   r = await call(`/opportunities/${oppId}/guard/lift/${ab.id}`, 'POST', {});
   assert.equal(T.fusion.p1.value, 'true');
@@ -252,9 +252,9 @@ test('Light Credit Guard: credits by window, budgets, restrict and lift exactly 
   await call(`/opportunities/${oppId}/guard/lift/${ab.id}`, 'POST', {});
 
   const audit = JSON.stringify((await call('/audit?limit=300')).body);
-  assert.match(audit, /Light Credit Guard restricted/);
-  assert.match(audit, /Light Credit Guard lifted/);
-  assert.match(audit, /Light Credit Guard budget set/);
+  assert.match(audit, /CG restricted/);
+  assert.match(audit, /CG lifted/);
+  assert.match(audit, /CG budget set/);
 });
 
 test('the customer view: its own page, which reads only this POV', async () => {

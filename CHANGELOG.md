@@ -2,6 +2,37 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.185 · 2026-12-24
+
+**Salesforce reports, the SFDC data tab and the MEDDIC gate; tenants read where it matters**
+
+- **SFDC data**, a new tab on every POV: what Salesforce says about it, from two reports an Admin (or a manager)
+  brings in under Settings → **Salesforce & MEDDIC**. Kendra builds each POV's report links from its Opportunity ID;
+  open them signed in to Salesforce, export, and drop the files (.xlsx, .xls or .csv, several at once)
+  - the **POV report**: the POV task (when an opportunity has two, the latest started), account manager, SE, closed
+    quarter, POV dates, presales stage, technical status and next steps, opportunity type, products, ACV new business
+    / upsell / renewal, toolchain, **primary and secondary solution**
+  - the **MEDDIC report**: the 10 MEDDIC fields, matched by the opportunity name
+  - Salesforce fills the POV's dates, closing quarter and ACV (new business + upsell), and the toolchain while the
+    POV has none; each change is in the POV's history
+  - needs attention: an empty primary or secondary solution, a renewal with no new money, a type that does not match
+    the ACV, technical status not updated for 7 days, a different SE, a POV task completed in Salesforce
+- **MEDDIC judged on what it says**: a placeholder ("TBD", "n/a"), one word where detail is needed, a role instead of
+  a person ("the CISO"), a copy of another field, a compelling event without a when, or an unticked solution demo
+  does not count
+- **The MEDDIC gate** (off until an Admin turns it on for every POV, or a manager for their team): while MEDDIC is
+  not acceptable, the customer's users in the POV tenant are disabled with the POV's API key, from the start.
+  Checkmarx people (@checkmarx.com), service accounts and the API key's own user are never disabled. The SE can keep
+  the tenant open for up to 3 days with a reason; after that day the users are disabled again. Checked every 5
+  minutes and after each import; a MEDDIC read older than 24 hours disables nobody new; exactly the users Kendra
+  disabled are enabled again. Everything is in the audit log
+- **Tenant reads**: POVs in flight and planned ones every 30 minutes (the new default; a setting an Admin changed
+  stays as it is), or when someone presses Refresh. On hold and cancelled: every 3 days, and no more once the tenant
+  is disabled. Completed, won and lost: not read until 3 days before the tenant's licence ends; if it still works
+  then, the SE gets a to-do to raise a support case to disable it
+- Light Mission Zero and Light Credit Guard are now **MZ** and **CG**
+- Tabs look like tabs and wrap to a second row rather than scroll; the POV drawer takes 65% of the screen
+
 ## 1.0.184 · 2026-12-24
 
 **The email reader uses the fixed HTML parser; nothing changes in how Kendra works**

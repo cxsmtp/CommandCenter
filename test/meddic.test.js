@@ -1,0 +1,204 @@
+// The Salesforce POV and MEDDIC reports, the SFDC data tab and the MEDDIC gate, end to end: reports made up for
+// Northwind (never a real export), brought in as files, and the gate disabling and enabling users on a stand-in
+// Checkmarx One tenant, with what is sent to it checked.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { apiKeyFor } from '../scripts/mock-cx.mjs';
+import { T, seen, startCx } from './fake-cx-light.mjs';
+import { meddicCheck, meddicOf, recordsOf, readCsv, sfFlagsOf, techNoteDate } from '../src/salesforce.js';
+import { MeddicGate, exempt } from '../src/meddic-gate.js';
+
+let cx;
+let app;
+let base;
+let cookie;
+let oppId;
+const H = { 'X-Requested-With': 'Kendra', 'Content-Type': 'application/json' };
+const call = async (p, method = 'GET', body) => {
+  const r = await fetch(base + p, { method, headers: { ...H, Cookie: cookie }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = await r.text();
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    data = text;
+  }
+  return { status: r.status, body: data };
+};
+const upload = async (name, content) => {
+  const r = await fetch(`${base}/salesforce/import`, { method: 'POST', headers: { 'X-Requested-With': 'Kendra', 'X-File-Name': name, 'Content-Type': 'text/csv', Cookie: cookie }, body: content });
+  return { status: r.status, body: await r.json() };
+};
+const csv = (rows) => rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
+const SF_ID = '006AB000009ZZZZYA4';
+const POV_HEAD = ['Opp ID', 'Account name', 'Opportunity Name', 'Subject', 'Opportunity Owner: Full Name', 'Closed Quarter', 'Assigned To: Full Name', 'Start Date', 'End Date', 'Stage', 'Presales Stage', 'Technical status and next steps', 'Opportunity Type', 'Product/s Interested In', 'Status', 'ACV New Business (converted)', 'ACV Upsell (converted)', 'ACV Renewal (converted)', 'Source Repository', 'IDE', 'Bug tracking', 'Dashboard', 'Build management', 'Development languages', 'Success Criteria Met', 'Primary Solution', 'Secondary Solution'];
+const MEDDIC_HEAD = ['Opportunity Owner', 'Account Name', 'Opportunity Name', 'Stage', 'Fiscal Period', 'Amount', 'Close Date', 'Next Step', 'Type', 'Customer Pain Points', 'Pain Res. Timeline (Compelling Event)', 'Pain Metrics', 'Strategic Priorities', 'Potential Champion', 'Technical Use Cases', 'Solution Demos', 'CISO', 'D&T Champion', 'Economic Buyer ID'];
+const today = new Date();
+const dmy = (d) => `${d.getUTCMonth() + 1}/${d.getUTCDate()}/${d.getUTCFullYear()}`;
+const note = `${today.getUTCDate()}${today.toLocaleString('en', { month: 'short', timeZone: 'UTC' })}${String(today.getUTCFullYear()).slice(2)}AB`;
+const povRow = (over = {}) => {
+  const v = { 'Opp ID': SF_ID, 'Account name': 'Northwind Media', 'Opportunity Name': 'AMA-CxOne-Northwind Media-2027', Subject: 'POC', 'Opportunity Owner: Full Name': 'Ada Account', 'Closed Quarter': '2027/Q1', 'Assigned To: Full Name': 'Administrator', 'Start Date': '1/5/2027', 'End Date': '2/4/2027', Stage: 'Business Validation', 'Presales Stage': 'POV', 'Technical status and next steps': `Demo✅ POV🕓\n${note}: POV running, scans green.`, 'Opportunity Type': '', 'Product/s Interested In': 'CheckmarxOne; SAST', Status: 'In Progress', 'ACV New Business (converted)': '120000', 'ACV Upsell (converted)': '5000', 'ACV Renewal (converted)': '0', 'Source Repository': 'GitHub', IDE: 'Visual Studio Code', 'Bug tracking': 'Jira', Dashboard: '', 'Build management': 'Jenkins', 'Development languages': 'Java; TypeScript', 'Success Criteria Met': '', 'Primary Solution': 'Cx1-SAST', 'Secondary Solution': 'Cx1-SCA', ...over };
+  return POV_HEAD.map((h) => v[h]);
+};
+const GOOD_MEDDIC = { 'Customer Pain Points': 'Their bank customers audit them yearly and the current tool misses half of the open source risk they are asked about.', 'Pain Res. Timeline (Compelling Event)': 'Before the external audit in March', 'Pain Metrics': 'Audit findings, backlog of 400 untriaged issues, release delays', 'Strategic Priorities': 'Consolidate application security tools onto one platform this year', 'Potential Champion': 'Jordan Mills', 'Technical Use Cases': 'SAST and SCA on every pull request in GitHub Actions', 'Solution Demos': '1', CISO: 'Morgan Diaz', 'D&T Champion': 'Riley Chen', 'Economic Buyer ID': 'Casey Park' };
+const meddicRow = (over = {}) => {
+  const v = { 'Opportunity Owner': 'Ada Account', 'Account Name': 'Northwind Media', 'Opportunity Name': 'AMA-CxOne-Northwind Media-2027', Stage: 'Business Validation', 'Fiscal Period': 'Q1-2027', Amount: '125000', 'Close Date': '3/30/2027', 'Next Step': 'Procurement', Type: 'New Business', ...GOOD_MEDDIC, ...over };
+  return MEDDIC_HEAD.map((h) => v[h]);
+};
+const gate = () => call(`/opportunities/${oppId}/sfdc`);
+const enabledNow = () => Object.fromEntries(['u-priya', 'u-sam', 'u-key', 'u-cx', 'u-svc'].map((u) => [u, T.enabled[u] !== false]));
+
+before(async () => {
+  cx = await startCx();
+  process.env.CC_ADMIN_PASSWORD = 'admin-password-123';
+  const { createApp } = await import('../src/server.js');
+  app = createApp({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'kendra-meddic-')), startBackground: false });
+  await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${app.server.address().port}/api`;
+  cookie = (await fetch(`${base}/login`, { method: 'POST', headers: H, body: JSON.stringify({ email: 'admin@meridian.local', password: 'admin-password-123' }) })).headers.get('set-cookie').split(';')[0];
+  const r = await call('/opportunities', 'POST', { customer: 'Northwind Media', stage: 'pov', salesforceUrl: `https://northwind.lightning.force.com/lightning/r/Opportunity/${SF_ID}/view`, apiKey: apiKeyFor(cx.origin, 'northwind') });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  oppId = r.body.opportunity.id;
+});
+after(() => {
+  app?.server.close();
+  app?.stop?.();
+  cx?.server.close();
+});
+
+test('MEDDIC fields are judged on what they say, not only on being filled', () => {
+  for (const [k, v] of [['painPoints', 'TBD'], ['painPoints', 'security'], ['painPoints', 'n/a'], ['painMetrics', 'noise noise noise noise noise'], ['champion', 'the CISO'], ['champion', 'He is the one who wants it most in the security team today'], ['ciso', '-'], ['compelling', 'urgent'], ['economicBuyer', 'tbc']]) assert.equal(meddicCheck(k, v).ok, false, `${k}: ${v}`);
+  for (const [k, v] of [['champion', 'Jordan'], ['champion', 'Jordan Mills'], ['economicBuyer', '003AB000001abcdEFG'], ['compelling', '2 months'], ['compelling', 'Before the Q2 audit'], ['useCases', 'SAST and SCA on every pull request']]) assert.equal(meddicCheck(k, v).ok, true, `${k}: ${v}`);
+  assert.equal(meddicCheck('demos', false).ok, false);
+  assert.equal(meddicCheck('demos', true).ok, true);
+  assert.match(meddicCheck('painMetrics', GOOD_MEDDIC['Customer Pain Points'], { painPoints: GOOD_MEDDIC['Customer Pain Points'] }).why, /Copied from/);
+  assert.equal(meddicOf(null).known, false);
+  assert.equal(techNoteDate('Demo✅\n8Dec26HG: running\n12Dec26HG: more'), '2026-12-12');
+});
+
+test('the reports are read as Salesforce exports them: two POV tasks become one, header rows and totals skipped', () => {
+  const rows = readCsv(csv([['Kendra Report'], [], POV_HEAD, povRow({ Subject: 'POC', 'Start Date': '1/5/2027' }), povRow({ Subject: 'POV extension', 'Start Date': '2/10/2027', 'End Date': '3/1/2027' }), ['Total', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '240000']]));
+  const { records } = recordsOf(rows);
+  assert.equal(records.length, 1);
+  assert.equal(records[0].startDate, '2027-02-10', 'the latest started POV task');
+  assert.equal(records[0].povTasks, 2);
+  assert.equal(records[0].closeQuarter, '2027-Q1');
+  assert.equal(records[0].acvNew, 120000);
+  const flags = sfFlagsOf({ ...records[0], primarySolution: '', acvNew: 0, acvUpsell: 0, acvRenewal: 50000 }, { running: true, ownerName: 'Someone Else' }).map((f) => f.key);
+  assert.deepEqual(flags.sort(), ['nomoney', 'se', 'solutions']);
+});
+
+test('the gate decides from a fresh MEDDIC read, starts blocked, honours an override for at most 3 days', () => {
+  const db = { x: {}, read(k, d) { return this.x[k] ?? d; }, write(k, v) { this.x[k] = v; } };
+  const g = new MeddicGate({ db });
+  const now = Date.parse('2027-01-10T10:00:00Z');
+  const opp = (sf) => ({ id: 'o1', stage: 'pov', salesforce: sf });
+  const ctx = { applies: true, hasTenant: true, now };
+  assert.equal(g.decide(opp(null), ctx).state, 'block', 'never read: blocked from the start');
+  assert.equal(g.decide(opp(null), { ...ctx, applies: false }).state, 'off');
+  assert.equal(g.decide({ ...opp(null), stage: 'won' }, ctx).state, 'closed');
+  const bad = { meddicAt: '2027-01-10T08:00:00Z', painPoints: 'x' };
+  assert.equal(g.decide(opp(bad), ctx).state, 'block');
+  assert.equal(g.decide(opp({ ...bad, meddicAt: '2027-01-08T08:00:00Z' }), ctx).state, 'stale', 'an old read disables nobody new');
+  const actor = { id: 'u1', name: 'Sam SE' };
+  assert.throws(() => g.setOverride(opp(bad), { reason: 'soon', until: '2027-01-11' }, actor, now), /at least 6 words/);
+  assert.throws(() => g.setOverride(opp(bad), { reason: 'The CISO meets us Tuesday and the AE adds him then', until: '2027-01-14' }, actor, now), /at most 3 days/);
+  g.setOverride(opp(bad), { reason: 'The CISO meets us Tuesday and the AE adds him then', until: '2027-01-13' }, actor, now);
+  assert.equal(g.decide(opp(bad), ctx).state, 'override');
+  assert.equal(g.decide(opp(bad), { ...ctx, now: Date.parse('2027-01-14T00:30:00Z') }).state, 'stale', 'after the day: the override is over');
+  assert.equal(exempt({ email: 'a.b@Checkmarx.com' }), 'Checkmarx');
+  assert.equal(exempt({ username: 'service-account-x' }), 'service account');
+  assert.equal(exempt({ username: 'kendra-key' }, 'kendra-key'), 'the API key’s own user');
+  assert.equal(exempt({ email: 'dev@northwind.test' }), '');
+});
+
+test('end to end: the POV report fills the POV, the gate disables the customer, the override and MEDDIC open it again', async () => {
+  // The POV report: matched by the Opportunity ID; the POV's dates, quarter, ACV and toolchain come from it.
+  let r = await upload('Kendra Report.csv', csv([POV_HEAD, povRow()]));
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.matched, 1);
+  const opp = (await call(`/opportunities/${oppId}`)).body.opportunity;
+  assert.equal(opp.startDate, '2027-01-05');
+  assert.equal(opp.endDate, '2027-02-04');
+  assert.equal(opp.closeQuarter, '2027-Q1');
+  assert.equal(opp.acv, 125000);
+  assert.deepEqual(opp.toolchain.scm.tools, ['GitHub']);
+  assert.deepEqual(opp.toolchain.ide.tools, ['VS Code']);
+  let v = (await gate()).body;
+  assert.equal(v.sf.primarySolution, 'Cx1-SAST');
+  assert.equal(v.meddic.known, false);
+  assert.equal(v.gate.state, 'off', 'the gate is off until someone turns it on');
+  assert.equal(seen.userPuts.length, 0, 'nothing touched while the gate is off');
+
+  // On for every POV: never read, so blocked; the customer's users disabled, not Checkmarx, the key or a service account.
+  assert.equal((await call('/meddic-gate', 'PUT', { all: true })).status, 200);
+  v = (await call(`/opportunities/${oppId}/sfdc/check`, 'POST', {})).body;
+  assert.equal(v.gate.state, 'block', JSON.stringify(v.gate));
+  assert.deepEqual(enabledNow(), { 'u-priya': false, 'u-sam': false, 'u-key': true, 'u-cx': true, 'u-svc': true });
+  assert.equal(v.gate.disabled, 2);
+  // A user added later is disabled at the next check; one already disabled is not sent again.
+  T.users.push({ id: 'u-new', username: 'new', email: 'new@northwind.test', firstName: 'New', lastName: 'Dev', groups: [] });
+  const before = seen.userPuts.length;
+  await call(`/opportunities/${oppId}/sfdc/check`, 'POST', {});
+  assert.equal(T.enabled['u-new'], false);
+  assert.equal(seen.userPuts.length, before + 1);
+
+  // The SE keeps it open: a reason and a day within 3 days; the users Kendra disabled are enabled again.
+  assert.equal((await call(`/opportunities/${oppId}/sfdc/override`, 'POST', { reason: 'later', until: new Date(Date.now() + 86_400_000).toISOString().slice(0, 10) })).status, 400);
+  assert.equal((await call(`/opportunities/${oppId}/sfdc/override`, 'POST', { reason: 'The CISO and the economic buyer join the call on Monday', until: new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10) })).status, 400);
+  v = (await call(`/opportunities/${oppId}/sfdc/override`, 'POST', { reason: 'The CISO and the economic buyer join the call on Monday', until: new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10) })).body;
+  assert.equal(v.gate.state, 'override');
+  assert.equal(enabledNow()['u-priya'], true);
+  assert.equal(T.enabled['u-new'], true);
+  // The override removed: disabled again at once.
+  v = (await call(`/opportunities/${oppId}/sfdc/override`, 'DELETE')).body;
+  assert.equal(v.gate.state, 'block');
+  assert.equal(enabledNow()['u-priya'], false);
+
+  // MEDDIC with a one-word pain point: still blocked, and the tab says why.
+  r = await upload('Kendra - MEDDIC Details Report.csv', csv([MEDDIC_HEAD, meddicRow({ 'Customer Pain Points': 'security' })]));
+  assert.equal(r.body.matched, 1, 'matched by the opportunity name the POV report brought in');
+  v = (await call(`/opportunities/${oppId}/sfdc/check`, 'POST', {})).body;
+  assert.equal(v.meddic.known, true);
+  assert.equal(v.meddic.filled, 9);
+  assert.match(v.meddic.fields.find((f) => f.key === 'painPoints').why, /Too short/);
+  assert.equal(v.gate.state, 'block');
+  assert.equal(v.sf.id, SF_ID, 'the MEDDIC report (no ID column) keeps the Opportunity ID');
+  assert.equal(v.sf.primarySolution, 'Cx1-SAST', 'the MEDDIC report keeps what the POV report brought');
+
+  // MEDDIC acceptable: exactly the users Kendra disabled are enabled again.
+  T.enabled['u-sam-other'] = false;
+  r = await upload('Kendra - MEDDIC Details Report.csv', csv([MEDDIC_HEAD, meddicRow()]));
+  v = (await call(`/opportunities/${oppId}/sfdc/check`, 'POST', {})).body;
+  assert.equal(v.meddic.complete, true, JSON.stringify(v.meddic.fields.filter((f) => !f.ok)));
+  assert.equal(v.gate.state, 'ok');
+  assert.deepEqual(enabledNow(), { 'u-priya': true, 'u-sam': true, 'u-key': true, 'u-cx': true, 'u-svc': true });
+  assert.equal(v.gate.disabled, 0);
+  assert.ok(seen.userPuts.every((x) => !['u-key', 'u-cx', 'u-svc'].includes(x.uid)), 'never touched: the key, Checkmarx, service accounts');
+
+  // Everything is in the audit log.
+  const audit = (await call('/audit?limit=200')).body;
+  const text = JSON.stringify(audit);
+  assert.match(text, /MEDDIC gate disabled 2 customer user/);
+  assert.match(text, /MEDDIC gate override until/);
+  assert.match(text, /MEDDIC gate enabled/);
+  T.users.pop();
+});
+
+test('the gate settings and the report links: only Salesforce links, the Opp ID filter put in each POV link', async () => {
+  const r = await call('/meddic-gate');
+  assert.equal(r.status, 200);
+  assert.equal(r.body.isAdmin, true);
+  assert.ok(r.body.povs.some((p) => p.id === oppId));
+  // The report links: only Salesforce report links are taken; the Opp ID filter is placed in each POV's link.
+  assert.equal((await call('/meddic-gate', 'PUT', { reports: { pov: { url: 'https://evil.example.com/x', param: 'fv1' } } })).status, 400);
+  const ok = await call('/meddic-gate', 'PUT', { all: false, reports: { pov: { url: 'https://northwind.lightning.force.com/lightning/r/Report/00OAB000000AAAAAAA/view', param: 'fv1' }, meddic: { url: 'https://northwind.lightning.force.com/lightning/r/Report/00OAB000000BBBBBBB/view', param: 'fv0' } } });
+  assert.equal(ok.status, 200);
+  const p = ok.body.povs.find((x) => x.id === oppId);
+  assert.equal(p.links.pov, `https://northwind.lightning.force.com/lightning/r/Report/00OAB000000AAAAAAA/view?queryScope=UserFolders&fv1=${SF_ID}`);
+  assert.equal(p.links.meddic, `https://northwind.lightning.force.com/lightning/r/Report/00OAB000000BBBBBBB/view?queryScope=UserFolders&fv0=${SF_ID}`);
+  assert.equal(p.state, 'off');
+});

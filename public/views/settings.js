@@ -6,6 +6,7 @@ import { renderPeople, renderTeams } from './people.js';
 import { renderAudit } from './audit.js';
 import { renderCatalog } from './catalog.js';
 import { renderPresentations } from './presentations.js';
+import { meddicPage } from './meddic-page.js';
 
 const LOOKS = {
   orbit: ['Orbit — launch control', ['#03050b', '#5ce1ff', '#8b7cff']],
@@ -29,7 +30,7 @@ const ALL = () => true;
 const TABS = [
   ['You', [['profile', 'Your profile & look', ALL], ['guide', 'User guide', ALL]]],
   ['People', [['people', 'People', ALL], ['teams', 'Teams', ALL], ['dailymail', 'Daily emails', ALL], ['targets', 'Targets', ALL], ['roles', 'Roles & permissions', () => can('roles.manage')], ['signin', 'Sign-in', MANAGE]]],
-  ['POVs', [['capabilities', 'Capabilities & criteria', ALL], ['presentations', 'Presentation templates', () => can('templates.manage')], ['salesforce', 'Salesforce', MANAGE]]],
+  ['POVs', [['capabilities', 'Capabilities & criteria', ALL], ['presentations', 'Presentation templates', () => can('templates.manage')], ['salesforce', 'Salesforce', MANAGE], ['meddic', 'Salesforce & MEDDIC', () => MANAGE() || can('opps.edit.team')]]],
   ['Records', [['audit', 'Audit log', () => can('audit.view')]]],
   ['System', [['general', 'General', MANAGE], ['branding', 'Branding', MANAGE], ['email', 'Email (SMTP)', MANAGE], ['sso', 'Single sign-on', MANAGE], ['linked', 'Linked apps', MANAGE], ['https', 'HTTPS & network', MANAGE], ['updates', 'Updates', MANAGE], ['backups', 'Backups & health', MANAGE], ['help', 'Get help', ALL], ['about', 'About', ALL]]],
 ];
@@ -49,6 +50,7 @@ const META = {
   presentations: ['The decks shared with customers: each template’s slides as they will look, their order, the design of each slide and its words. A new PowerPoint is read by itself.'],
   capabilities: ['What a POV can prove (and how Kendra reads it from Checkmarx One), the business goals, the success criteria templates and the customer presentations.'],
   salesforce: [ADMINS, true],
+  meddic: ['the Salesforce POV and MEDDIC reports, and the MEDDIC gate on POV tenants'],
   audit: [null],
   general: [ADMINS, true],
   email: [ADMINS, true],
@@ -127,6 +129,7 @@ export async function renderSettings(main, tab, { crumbs, applyLook }) {
   const pages = {
     profile, general: organisation, branding, email, roles, salesforce, backups: system, signin: security, https: network, updates, about, linked: linkedPage, help: helpPage, sso: ssoPage,
     guide: () => guidePage(body),
+    meddic: () => meddicPage(body),
     dailymail: () => dailyMailPage(body),
     targets: () => targetsPage(body),
     people: () => renderPeople(body, { linked }),

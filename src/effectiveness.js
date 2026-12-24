@@ -209,6 +209,22 @@ export const GUIDE = [
   { key: 'manager', title: 'What your manager asked', how: 'On the POV’s Overview: do it, then mark it done.', prefixes: ['manager-'] },
   { key: 'dates', title: 'Keep the dates true', how: 'Start a planned POV on its day; complete a running one by its end date, or move the date with the reason.', keys: ['start-late', 'overdue'] },
   { key: 'tasks', title: 'Your tasks', how: 'Close them, or give them a new date (Notes & tasks).', keys: ['tasks'] },
-  { key: 'close', title: 'At the end', how: 'Complete the POV, record its result and share the results (Results).', keys: ['result'] },
+  { key: 'close', title: 'At the end', how: 'Complete the POV, record its result and share the results (Results). When the tenant’s licence ends and it still works, raise a support case to have it disabled.', keys: ['result', 'tenant-close'] },
 ];
 export const guideStepOf = (key) => GUIDE.find((s) => s.keys?.includes(key) || s.prefixes?.some((p) => key.startsWith(p)))?.key ?? 'other';
+
+/**
+ * A finished POV (completed, won, lost or cancelled) whose tenant still works near or after its licence end: the SE
+ * raises a support case to have it disabled. Gone once the tenant no longer answers.
+ * @param {{ end: string, answering: boolean }} life what the monitor last saw (src/monitor.js tenantLife)
+ */
+export function tenantCloseItem(opp, life, { now = Date.now() } = {}) {
+  if (!['completed', 'won', 'lost', 'cancelled'].includes(opp.stage) || !opp.tenant || !life?.answering || !life.end) return null;
+  const today = dayOf(now);
+  const soon = dayOf(Date.parse(`${life.end}T00:00:00Z`) - 3 * 86_400_000);
+  if (today < soon) return null;
+  const tenant = opp.tenant?.name ?? opp.tenant?.tenant ?? (typeof opp.tenant === 'string' ? opp.tenant : '');
+  return today >= life.end
+    ? { level: 'bad', key: 'tenant-close', text: `The tenant${tenant ? ` ${tenant}` : ''} still works: its licence ended on ${life.end}`, action: 'Raise a support case to disable the tenant', tab: 'tenant' }
+    : { level: 'warn', key: 'tenant-close', text: `The tenant${tenant ? ` ${tenant}` : ''} licence ends on ${life.end}`, action: 'If it is not disabled then, raise a support case to disable it', tab: 'tenant' };
+}

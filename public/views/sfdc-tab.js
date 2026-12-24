@@ -1,0 +1,141 @@
+// SFDC data, a POV's tab: what the Salesforce reports say about it (the POV task and MEDDIC), each MEDDIC field judged
+// (filled with real detail, or not), what needs attention, and the MEDDIC gate: whether the customer's users are
+// disabled in the POV tenant, and the SE's override (a reason and the date, at most 3 days ahead).
+import { esc, api, toast, attempt, when, day, ask } from '../core.js';
+
+export function sfdcTab() {
+  return '<div id="sfdcTab"><section class="panel"><div class="body"><p class="muted" style="margin:0">Reading the Salesforce data…</p></div></section></div>';
+}
+
+const STATE = {
+  block: ['bad-t', 'Customer users disabled'],
+  override: ['warn-t', 'Kept open by the SE'],
+  stale: ['warn-t', 'Waiting for a fresh import'],
+  ok: ['ok-t', 'MEDDIC acceptable'],
+  off: ['muted', 'Gate off'],
+  closed: ['muted', 'POV closed'],
+  'no-tenant': ['muted', 'No tenant yet'],
+  unknown: ['muted', 'MEDDIC not read'],
+};
+const POV_FIELDS = [
+  ['Opportunity', (s) => s.name],
+  ['Account', (s) => s.account],
+  ['Opportunity stage', (s) => s.stage],
+  ['Presales stage', (s) => s.presalesStage],
+  ['Opportunity type', (s) => (s.type === '' ? 'New business (empty)' : s.type)],
+  ['Account manager', (s) => s.owner],
+  ['SE (assigned to)', (s) => s.se],
+  ['Closed quarter', (s) => s.closeQuarter],
+  ['POV task', (s) => [s.subject, s.taskStatus].filter(Boolean).join(' · ') + (s.povTasks > 1 ? ` (${s.povTasks} POV tasks; the latest started is used)` : '')],
+  ['POV dates', (s) => (s.startDate || s.endDate ? `${s.startDate ? day(s.startDate) : '—'} → ${s.endDate ? day(s.endDate) : '—'}` : '')],
+  ['Primary solution', (s) => s.primarySolution],
+  ['Secondary solution', (s) => s.secondarySolution],
+  ['Products interested in', (s) => s.products],
+  ['ACV new business', (s) => money(s.acvNew)],
+  ['ACV upsell', (s) => money(s.acvUpsell)],
+  ['ACV renewal', (s) => money(s.acvRenewal)],
+  ['Amount', (s) => (s.amount ? `${s.amount.currency ?? ''} ${Math.round(s.amount.value).toLocaleString('en')}` : '')],
+  ['Close date', (s) => (s.closeDate ? day(s.closeDate) : '')],
+  ['Next step', (s) => s.nextStep],
+  ['Source repository', (s) => s.scm],
+  ['IDE', (s) => s.ide],
+  ['Bug tracking', (s) => s.bugTracking],
+  ['Dashboard', (s) => s.dashboard],
+  ['Build management', (s) => s.build],
+  ['Development languages', (s) => s.languages],
+  ['Success criteria met', (s) => s.successMet],
+];
+const money = (n) => (Number.isFinite(n) ? `USD ${Math.round(n).toLocaleString('en')}` : '');
+const para = (v) => esc(String(v ?? '')).replace(/\n/g, '<br>');
+
+export async function mountSfdc(box, oppId) {
+  if (!box) return;
+  const base = `/opportunities/${encodeURIComponent(oppId)}/sfdc`;
+  let d;
+  async function load() {
+    try {
+      d = await api(base);
+      draw();
+    } catch (e) {
+      box.innerHTML = `<section class="panel"><div class="body"><p class="bad-t">${esc(e.message)}</p></div></section>`;
+    }
+  }
+
+  function gatePanel() {
+    const g = d.gate;
+    const [cls, label] = STATE[g.state] ?? ['muted', g.state];
+    const ov = g.override;
+    const canAsk = d.canOverride && ['block', 'stale', 'override'].includes(g.state);
+    return `<section class="panel sf-gate sf-gate-${esc(g.state)}"><div class="head"><h3>MEDDIC gate</h3><span class="${cls}"><b>${esc(label)}</b></span></div><div class="body">
+      <p style="margin:0 0 8px">${esc(g.why)}</p>
+      ${g.disabled ? `<p class="small" style="margin:0 0 6px"><b>${g.disabled}</b> customer user${g.disabled === 1 ? '' : 's'} disabled by Kendra${g.since ? ` since ${esc(when(g.since))}` : ''}${g.disabledUsers.length ? `: ${esc(g.disabledUsers.join(', '))}` : ''}. Checkmarx people (@checkmarx.com) and the API key’s own user are never disabled.</p>` : ''}
+      ${g.error ? `<p class="small bad-t" style="margin:0 0 6px">${esc(g.error)}</p>` : ''}
+      ${ov ? `<p class="small" style="margin:0 0 6px">Override by <b>${esc(ov.byName)}</b> until <b>${esc(day(ov.until))}</b>: “${esc(ov.reason)}”. If MEDDIC is still not acceptable after that day, the users are disabled again.</p>` : ''}
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        ${canAsk && !ov ? '<button class="btn primary" data-act="override">Keep the tenant open…</button>' : ''}
+        ${canAsk && ov ? '<button class="btn" data-act="override">Change the override…</button><button class="btn ghost" data-act="clear">Remove the override</button>' : ''}
+        ${d.canOverride && g.applies ? '<button class="btn ghost" data-act="check">Check now</button>' : ''}
+        ${d.links.meddic ? `<a class="btn ghost" href="${esc(d.links.meddic)}" target="_blank" rel="noopener">Open the MEDDIC report ↗</a>` : ''}
+        ${d.links.pov ? `<a class="btn ghost" href="${esc(d.links.pov)}" target="_blank" rel="noopener">Open the POV report ↗</a>` : ''}
+      </div>
+      ${g.lastCheck ? `<p class="small muted" style="margin:8px 0 0">Checked ${esc(when(g.lastCheck))}; every 5 minutes and after each Salesforce import.</p>` : ''}
+      ${g.history.length ? `<details style="margin-top:8px"><summary class="small">What the gate did (${g.history.length})</summary><ul class="small">${g.history.map((h) => `<li>${esc(when(h.at))} · ${esc(h.what)} <span class="muted">(${esc(h.by)})</span></li>`).join('')}</ul></details>` : ''}
+    </div></section>`;
+  }
+
+  function meddicPanel() {
+    const md = d.meddic;
+    return `<section class="panel"><div class="head"><h3>MEDDIC</h3><span class="${md.complete ? 'ok-t' : md.known ? 'bad-t' : 'muted'}">${md.known ? `<b>${md.filled} of ${md.total}</b> acceptable · read ${esc(when(md.at))}` : 'Not read from Salesforce yet'}</span></div>
+      <div class="table-wrap"><table class="sf-meddic"><thead><tr><th>Field</th><th>In Salesforce</th><th>Verdict</th></tr></thead><tbody>
+      ${md.fields.map((f) => `<tr class="${f.ok ? '' : 'sf-bad'}"><td><b>${esc(f.label)}</b></td><td>${f.key === 'demos' ? (f.value ? 'Ticked' : 'Not ticked') : f.value ? para(f.value) : '<span class="muted">empty</span>'}</td><td data-v="${f.ok ? 'Acceptable' : 'Not acceptable'}">${f.ok ? '<span class="ok-t">✓ Acceptable</span>' : `<span class="bad-t">✗ ${esc(f.why)}</span>`}</td></tr>`).join('')}
+      </tbody></table></div></section>`;
+  }
+
+  function draw() {
+    const s = d.sf;
+    if (!s) {
+      box.innerHTML = `${gatePanel()}<section class="panel"><div class="body"><p style="margin:0">Nothing from Salesforce yet for this POV.</p><p class="small muted">An Admin brings the POV report and the MEDDIC report in (Settings → Salesforce &amp; MEDDIC): they are matched to this POV by its Opportunity ID${d.sfId ? ` <code>${esc(d.sfId)}</code>` : ' (add the Salesforce link first)'}.</p></div></section>`;
+      wire();
+      return;
+    }
+    const flags = d.flags.filter((f) => f.key !== 'meddic');
+    const rows = POV_FIELDS.map(([label, get]) => [label, get(s)]).filter(([, v]) => v !== undefined && v !== null && v !== '');
+    box.innerHTML = `${gatePanel()}
+      ${flags.length ? `<section class="panel"><div class="head"><h3>Needs attention</h3></div><div class="body"><ul class="sf-flags">${flags.map((f) => `<li class="${f.level === 'bad' ? 'bad-t' : 'warn-t'}">${esc(f.text)}</li>`).join('')}</ul></div></section>` : ''}
+      ${meddicPanel()}
+      ${s.techStatus !== undefined ? `<section class="panel"><div class="head"><h3>Technical status and next steps</h3><span class="small muted">mandatory in Salesforce</span></div><div class="body">${s.techStatus ? `<p style="margin:0">${para(s.techStatus)}</p>` : '<p class="bad-t" style="margin:0">Empty</p>'}</div></section>` : ''}
+      <section class="panel"><div class="head"><h3>From Salesforce</h3><span class="small muted">brought in ${esc(when(s.importedAt))}${s.file ? ` · ${esc(s.file)}` : ''}</span></div>
+        <div class="table-wrap"><table><thead><tr><th>Field</th><th>In Salesforce</th></tr></thead><tbody>${rows.map(([l, v]) => `<tr><td>${esc(l)}</td><td>${para(v)}</td></tr>`).join('')}</tbody></table></div>
+        <p class="small muted" style="margin:8px 12px">Salesforce fills the POV’s dates, closing quarter and ACV (new business + upsell), and the toolchain while the POV has none. Everything it changes is in the POV’s history.</p>
+      </section>`;
+    wire();
+  }
+
+  function wire() {
+    box.querySelector('[data-act="check"]')?.addEventListener('click', () => attempt(async () => {
+      d = await api(`${base}/check`, { method: 'POST', body: {} });
+      draw();
+    }));
+    box.querySelector('[data-act="clear"]')?.addEventListener('click', async () => {
+      if (!(await ask('Remove the override? If MEDDIC is not acceptable, the customer’s users are disabled again at once.', { ok: 'Remove it', danger: true }))) return;
+      attempt(async () => {
+        d = await api(`${base}/override`, { method: 'DELETE' });
+        draw();
+      });
+    });
+    box.querySelector('[data-act="override"]')?.addEventListener('click', async () => {
+      const latest = new Date(Date.now() + d.overrideDays * 86_400_000).toISOString().slice(0, 10);
+      const today = new Date().toISOString().slice(0, 10);
+      const reason = await ask(`Keep the customer’s users enabled until MEDDIC is in Salesforce. Say what is missing, who fills it in, and pick the day (at most ${d.overrideDays} days ahead).`, { title: 'Keep the tenant open', ok: 'Next', input: '', type: 'textarea', placeholder: 'e.g. CISO and Economic Buyer meet us on Tuesday; the AE adds them to Salesforce that day.' });
+      if (!reason) return;
+      const until = await ask(`By which day will MEDDIC be acceptable? (${today} to ${latest})`, { title: 'Keep the tenant open', ok: 'Keep it open', input: latest, type: 'date', min: today, max: latest });
+      if (!until) return;
+      attempt(async () => {
+        d = await api(`${base}/override`, { method: 'POST', body: { reason, until } });
+        draw();
+        toast(`The tenant stays open until ${until}.`);
+      });
+    });
+  }
+  await load();
+}

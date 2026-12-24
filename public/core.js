@@ -339,7 +339,7 @@ export const closeDialog = (value = '') => $('#dialog').close(value);
  * true or false; with `input` it resolves the text typed (or null when cancelled). Focus starts on Cancel for a
  * destructive question.
  */
-export function ask(message, { title = '', ok = 'OK', cancel = 'Cancel', danger = false, input = null, placeholder = '', detail = '' } = {}) {
+export function ask(message, { title = '', ok = 'OK', cancel = 'Cancel', danger = false, input = null, placeholder = '', detail = '', type = 'text', min = '', max = '' } = {}) {
   let d = $('#ask');
   if (!d) {
     d = Object.assign(document.createElement('dialog'), { id: 'ask', className: 'dialog ask' });
@@ -349,16 +349,16 @@ export function ask(message, { title = '', ok = 'OK', cancel = 'Cancel', danger 
   d.setAttribute('aria-modal', 'true');
   d.innerHTML = `<form method="dialog" class="ask-form">
     ${title ? `<h2>${esc(title)}</h2>` : ''}<p class="ask-msg">${esc(message)}</p>${detail ? `<p class="muted small" style="margin:0">${esc(detail)}</p>` : ''}
-    ${input !== null ? `<input name="answer" value="${esc(input)}" placeholder="${esc(placeholder)}" autocomplete="off">` : ''}
+    ${input === null ? '' : type === 'textarea' ? `<textarea name="answer" rows="4" placeholder="${esc(placeholder)}">${esc(input)}</textarea>` : `<input name="answer" type="${type === 'date' ? 'date' : 'text'}" value="${esc(input)}" placeholder="${esc(placeholder)}" ${min ? `min="${esc(min)}"` : ''} ${max ? `max="${esc(max)}"` : ''} autocomplete="off">`}
     <div class="dialog-actions"><button value="cancel" class="btn" ${danger ? 'autofocus' : ''}>${esc(cancel)}</button><button value="ok" class="btn ${danger ? 'danger-fill' : 'primary'}" ${danger ? '' : 'autofocus'}>${esc(ok)}</button></div>
   </form>`;
   d.showModal();
   track(d);
-  if (input !== null) d.querySelector('input').focus();
+  if (input !== null) d.querySelector('[name=answer]').focus();
   return new Promise((resolve) =>
     d.addEventListener('close', () => {
       const yes = d.returnValue === 'ok';
-      resolve(input !== null ? (yes ? d.querySelector('input').value : null) : yes);
+      resolve(input !== null ? (yes ? d.querySelector('[name=answer]').value : null) : yes);
     }, { once: true }),
   );
 }

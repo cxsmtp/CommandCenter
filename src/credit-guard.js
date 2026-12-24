@@ -1,5 +1,5 @@
 /**
- * Light Credit Guard: budgets on a POV tenant's credits, to show a customer during the POV how credit use can be
+ * CG: budgets on a POV tenant's credits, to show a customer during the POV how credit use can be
  * governed by user, group, project or application, and for Fusion on its own. A light version of vCxCreditGuard
  * (cxsmtp/vCxCreditGuard), not a production control: a POV spends a few hundred to a thousand credits over days.
  *
@@ -403,7 +403,7 @@ export class CreditGuard {
       }
     }
     if (!targets.length) throw fail(409, `Nothing was changed. ${problems.join(' · ')}`);
-    const r = { id: randomUUID(), budgetId: b.id, budget: this.#name(b), at: new Date().toISOString(), by: auto ? 'Light Credit Guard (by itself)' : actor.name, targets, problems };
+    const r = { id: randomUUID(), budgetId: b.id, budget: this.#name(b), at: new Date().toISOString(), by: auto ? 'CG (by itself)' : actor.name, targets, problems };
     this.#save(opp.id, (s) => s.restrictions.push(r));
     return r;
   }
@@ -444,7 +444,7 @@ export class CreditGuard {
       const lifted = this.state(opp.id).restrictions.filter((r) => r.budgetId === b.id && r.liftedAt).at(-1);
       if (lifted && lifted.usedAtLift !== null && lifted.usedAtLift !== undefined && b.used <= lifted.usedAtLift) continue;
       try {
-        done.push(await this.restrict(opp, connection, b.id, { name: 'Light Credit Guard' }, data, { auto: true }));
+        done.push(await this.restrict(opp, connection, b.id, { name: 'CG' }, data, { auto: true }));
       } catch {
         // Tried again at the next read.
       }

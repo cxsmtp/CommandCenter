@@ -1,5 +1,5 @@
 /**
- * Light Mission Zero: the workbench of CxMissionZero (cxsmtp/CxDetectionDateBaseReminder), light, for a POV.
+ * MZ: the workbench of CxMissionZero (cxsmtp/CxDetectionDateBaseReminder), light, for a POV.
  * Load the findings of chosen projects and branches detected in the last 7, 10 or 30 days (never more), then AI
  * Triage all of them, or AI Remediate all the confirmed ones, in one click, and watch it work: the verdicts, the
  * fixes, the credits AI used and the value. A report of it all downloads as one page.

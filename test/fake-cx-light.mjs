@@ -1,4 +1,4 @@
-// A stand-in Checkmarx One for Light Mission Zero and Light Credit Guard (test/light.test.js, and a browser check):
+// A stand-in Checkmarx One for MZ and CG (test/light.test.js, and a browser check):
 // projects, branches, scans, results, AI Triage and Remediation jobs, the credit activity log, IAM users, groups and
 // role mappings, project configuration and Auto Triage, with the writes recorded in `seen`.
 import http from 'node:http';
@@ -6,7 +6,7 @@ import { fakeJwt } from '../scripts/mock-cx.mjs';
 
 const DAY = 86_400_000;
 export const ago = (days) => new Date(Date.now() - days * DAY).toISOString();
-export const seen = { triage: [], remediate: [], roleDeletes: [], rolePosts: [], configPatches: [], coordinatorPuts: [] };
+export const seen = { triage: [], remediate: [], roleDeletes: [], rolePosts: [], configPatches: [], coordinatorPuts: [], userPuts: [] };
 
 // ——— The stand-in tenant ———
 export const T = {
@@ -32,6 +32,8 @@ export const T = {
   },
   verdictAsks: 0,
   fail: {},
+  enabled: {},
+  adminOnlyUsers: [{ id: 'u-cx', username: 'se@checkmarx.com', email: 'se@checkmarx.com' }, { id: 'u-svc', username: 'service-account-ast-app', email: '' }],
   activity: [
     { date: ago(1), action: 'triage', creditsUsed: '3', user: 'priya', userEmail: 'priya@northwind.test', projects: ['northwind/web'], projectIds: ['p1'], applicationIds: ['a1'] },
     { date: ago(2), action: 'remediation', creditsUsed: '6', user: 'priya', userEmail: 'priya@northwind.test', projects: ['northwind/web'], projectIds: ['p1'], applicationIds: ['a1'] },
@@ -107,6 +109,20 @@ export function startCx() {
     if (p === '/api/applications') return send(200, { totalCount: 1, applications: [{ id: 'a1', name: 'Northwind Storefront', projectIds: ['p1'] }] });
     if (p === '/auth/realms/northwind/users/v2') return send(200, { users: T.users, filteredCount: T.users.length });
     if (p === '/auth/realms/northwind/groups') return send(200, [{ id: 'g1', name: 'devs', path: '/devs', subGroups: [] }]);
+    // The IAM admin users (the MEDDIC gate): every tenant user with whether it is enabled; PUT changes it.
+    if (p === '/auth/admin/realms/northwind/users' && req.method === 'GET') {
+      const all = [...T.users, ...T.adminOnlyUsers].map((u) => ({ id: u.id, username: u.username, email: u.email, enabled: T.enabled[u.id] !== false }));
+      const first = Number(q('first') ?? 0);
+      const max = Number(q('max') ?? 100);
+      return send(200, all.slice(first, first + max));
+    }
+    if ((m = /^\/auth\/admin\/realms\/northwind\/users\/([^/]+)$/.exec(p)) && req.method === 'PUT') {
+      if (T.fail.users) return send(T.fail.users, { error: 'forbidden' });
+      const uid = decodeURIComponent(m[1]);
+      seen.userPuts.push({ uid, body: json });
+      if (typeof json?.enabled === 'boolean') T.enabled[uid] = json.enabled;
+      return send(204);
+    }
     if (p === '/auth/admin/realms/northwind/clients') return send(200, [{ id: 'client-uuid', clientId: 'ast-app' }]);
     if ((m = /^\/auth\/admin\/realms\/northwind\/users\/([^/]+)\/role-mappings\/clients\/client-uuid$/.exec(p))) {
       const uid = decodeURIComponent(m[1]);

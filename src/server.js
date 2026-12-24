@@ -16,7 +16,8 @@ import { Db, fail, text, email as cleanEmail } from './db.js';
 import { Backups } from './backups.js';
 import { Trail } from './trail.js';
 import { Watchdog, healthChecks } from './health.js';
-import { readTable, readCsv, recordsOf, matchRecords, logMessage, opportunityIdOf } from './salesforce.js';
+import { readTable, readCsv, recordsOf, matchRecords, logMessage, opportunityIdOf, meddicOf, sfFlagsOf, SF_LABELS } from './salesforce.js';
+import { MeddicGate, OVERRIDE_DAYS } from './meddic-gate.js';
 import { SfMailbox } from './sf-mailbox.js';
 import { Templates } from './templates.js';
 import { Bank } from './bank.js';
@@ -56,7 +57,7 @@ import { gaps, rollups, dayReading, insightsMore } from './insights.js';
 import { povStatus, STATUSES } from './pov-status.js';
 import { readable as auditReadable, merged as auditMerged } from './audit-view.js';
 import { reportCard, targetOf, cleanTarget, quarterSpan } from './report-card.js';
-import { compliance as complianceOf, GUIDE, guideStepOf, effectiveness as effectivenessOf, streak as streakStep, streakDays, badgesHeld, BADGES, EFFECTIVENESS_PARTS } from './effectiveness.js';
+import { compliance as complianceOf, tenantCloseItem, GUIDE, guideStepOf, effectiveness as effectivenessOf, streak as streakStep, streakDays, badgesHeld, BADGES, EFFECTIVENESS_PARTS } from './effectiveness.js';
 import { seMail, summaryMail } from './daily-mail.js';
 import { flowView } from './flow.js';
 import { Updater, RESTART_CODE } from './updates.js';
@@ -89,8 +90,9 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 const MAX_BODY = 512 * 1024;
 const DAY = 86_400_000;
 const KINDS = new Set(['stakeholders', 'sessions', 'notes', 'tasks', 'criteria']);
-const POLLED_STAGES = new Set(['pov']);
-const DEFAULT_SETTINGS = { orgName: 'Kendra', refreshMinutes: 15, defaultTheme: 'orbit', defaultMode: 'light', lookForAll: false, weeklyDrafts: true, reportStyle: 'classic', salesRegions: ['AMA', 'AMS', 'Europe'] };
+// Read on the clock: the POVs in flight and the planned ones (src/monitor.js cadence() paces the rest).
+const POLLED_STAGES = new Set(['pov', 'first_call', 'discovery', 'technical']);
+const DEFAULT_SETTINGS = { orgName: 'Kendra', refreshMinutes: 30, defaultTheme: 'orbit', defaultMode: 'light', lookForAll: false, weeklyDrafts: true, reportStyle: 'classic', salesRegions: ['AMA', 'AMS', 'Europe'] };
 
 export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT, 'data'), collectFn, verifyKey = defaultVerify, secureCookies = process.env.CC_SECURE_COOKIES === 'true', updaterOptions = null, backupOptions = null, startBackground = true, tls = false, clientFor = null } = {}) {
   const SEV_RANK = (v) => { const i = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'INFO'].indexOf(v); return i < 0 ? 9 : i; };
@@ -355,7 +357,57 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   const ai = new AiActions({ db, ...(clientFor ? { clientFor } : {}) });
   const lmz = new LightMissionZero({ db, ...(clientFor ? { clientFor } : {}) });
   const guard = new CreditGuard({ db, ...(clientFor ? { clientFor } : {}) });
-  // Light Mission Zero and Light Credit Guard: one load, run or restriction at a time per POV (a second click waits
+  // ——— The MEDDIC gate (src/meddic-gate.js): on for every POV (Admins) or a manager's team ———
+  const gate = new MeddicGate({ db, ...(clientFor ? { clientFor } : {}) });
+  const gateApplies = (opp) => {
+    const g = gate.settings();
+    if (g.all) return true;
+    return Object.keys(g.managers).some((mid) => {
+      const mgr = users.get(mid);
+      return Boolean(mgr && (mgr.id === opp.ownerId || users.isBelow(mgr, opp.ownerId)));
+    });
+  };
+  const gateDecide = (opp) => gate.decide(opp, { applies: gateApplies(opp), hasTenant: Boolean(opp.tenant) });
+  const GATE_ACTOR = { id: '', name: 'MEDDIC gate', role: 'system' };
+  async function gateRun(opp, actor = null) {
+    const d = gateDecide(opp);
+    if (!opp.tenant || !['block', 'ok', 'off', 'closed', 'override'].includes(d.state)) return d;
+    const r = await gate.enforce(opp, opps.connection(opp.id), d, actor);
+    const who = actor ?? GATE_ACTOR;
+    if (r.disabled?.length) audit.record(who, 'tenant', `${opp.customer}: MEDDIC gate disabled ${r.disabled.length} customer user(s) in the POV tenant (${d.meddic.missing.length ? `MEDDIC not acceptable: ${d.meddic.missing.join(', ')}` : 'MEDDIC not read yet'})`, { oppId: opp.id, users: r.disabled.map((x) => x.email || x.username) });
+    if (r.enabled?.length) audit.record(who, 'tenant', `${opp.customer}: MEDDIC gate enabled ${r.enabled.length} customer user(s) again (${d.state === 'ok' ? 'MEDDIC acceptable' : d.state === 'override' ? 'SE override' : d.state === 'closed' ? 'POV closed' : 'gate off'})`, { oppId: opp.id });
+    if (r.error) audit.record(who, 'tenant', `${opp.customer}: MEDDIC gate could not act: ${r.error}`, { oppId: opp.id });
+    if (r.disabled?.length || r.enabled?.length) notify({ id: opp.id });
+    return gateDecide(opp);
+  }
+  let gateRunning = null;
+  const gateTick = () => {
+    if (gateRunning || draining) return gateRunning;
+    gateRunning = (async () => {
+      for (const o of opps.raw()) {
+        try {
+          await gateRun(o);
+        } catch (e) {
+          errorLog.write('meddic-gate', String(e.message).slice(0, 200));
+        }
+      }
+    })().finally(() => (gateRunning = null));
+    return gateRunning;
+  };
+  if (startBackground) {
+    setTimeout(() => gateTick(), 120_000).unref();
+    setInterval(() => gateTick(), 5 * 60_000).unref();
+  }
+  // Where each POV's Salesforce reports are opened (an Admin sets the two report links and their Opp ID filter).
+  const sfReports = () => ({ pov: { url: '', param: 'fv1' }, meddic: { url: '', param: 'fv0' }, ...db.read('sfreports', {}) });
+  const reportLink = (r, sfId) => {
+    if (!r?.url || !sfId) return '';
+    const u = new URL(r.url);
+    u.searchParams.set('queryScope', 'UserFolders');
+    u.searchParams.set(r.param || 'fv0', sfId);
+    return u.toString();
+  };
+  // MZ and CG: one load, run or restriction at a time per POV (a second click waits
   // for nothing and is told so), and only while someone has the page open: nothing of theirs runs on a schedule.
   const lightBusy = new Map();
   const oneAtATime = async (key, what, fn) => {
@@ -459,6 +511,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     };
     db.write('sfimports', [summary, ...db.read('sfimports', [])].slice(0, 30));
     rowCache.clear();
+    // A fresh MEDDIC read may open or close tenants at once.
+    setImmediate(() => gateTick()?.catch?.(() => {}));
     notify({ id: null });
     return { rows: summary.rows, matched: summary.matched.length, unmatched: summary.unmatched.length, detail: summary };
   }
@@ -539,6 +593,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     source: {
       ids: () => opps.raw().filter((o) => o.tenant).map((o) => o.id),
       polled: (id) => POLLED_STAGES.has(opps.get(id)?.stage),
+      stage: (id) => opps.get(id)?.stage ?? '',
       closed: (id) => ['completed', 'won', 'lost', 'cancelled'].includes(opps.get(id)?.stage),
       connection: (id) => opps.connection(id),
       // The POV's own projects for the Analytics numbers (muted ones left out), and 90 days for a long POV.
@@ -1283,6 +1338,43 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const r = await importReport(buf, { source: 'file', name: text(decodeURIComponent(req.headers['x-file-name'] ?? 'report'), 200), type: String(req.headers['content-type'] ?? '') }, user);
       audit.record(user, 'salesforce', `Brought in a Salesforce report: ${r.rows} rows, ${r.matched} matched`);
       return send(res, 200, r);
+    }
+    // ——— The MEDDIC gate's scope and the Salesforce report links (Admins for all; a manager for their team) ———
+    if (route === 'GET /meddic-gate' || route === 'PUT /meddic-gate') {
+      const isAdmin = user.role === 'admin';
+      const hasTeam = users.list().some((u) => u.id !== user.id && users.isBelow(user, u.id));
+      if (!isAdmin && !hasTeam) throw fail(403, 'Only Admins and managers with a team set the MEDDIC gate.');
+      if (m === 'PUT') {
+        const b = await readBody(req);
+        if (b.all !== undefined) {
+          if (!isAdmin) throw fail(403, 'Only Admins turn the MEDDIC gate on for every POV.');
+          gate.setScope({ all: Boolean(b.all) }, user);
+          audit.record(user, 'settings', `MEDDIC gate ${b.all ? 'on for every POV' : 'off for every POV (managers’ own choices stay)'}`);
+        }
+        if (b.team !== undefined && hasTeam) {
+          gate.setScope({ managerId: user.id, on: Boolean(b.team) }, user);
+          audit.record(user, 'settings', `MEDDIC gate ${b.team ? 'on' : 'off'} for ${user.name}’s team`);
+        }
+        if (b.reports && isAdmin) {
+          const clean = (r, def) => {
+            const url = String(r?.url ?? '').trim();
+            if (url && !/^https:\/\/[\w.-]+\.(lightning\.force|my\.salesforce|salesforce)\.com\//i.test(url)) throw fail(400, 'Give the report’s Salesforce link (https://…lightning.force.com/lightning/r/Report/…/view).');
+            const param = /^fv\d{1,2}$/.test(String(r?.param ?? '')) ? r.param : def;
+            return { url: url.split('?')[0], param };
+          };
+          db.write('sfreports', { pov: clean(b.reports.pov, 'fv1'), meddic: clean(b.reports.meddic, 'fv0') });
+          audit.record(user, 'settings', 'Changed the Salesforce report links (POV report, MEDDIC report)');
+        }
+        setImmediate(() => gateTick()?.catch?.(() => {}));
+      }
+      const g = gate.settings();
+      const scope = opps.visible(user).filter((o) => isAdmin || o.ownerId === user.id || users.isBelow(user, o.ownerId));
+      const povs = scope.filter((o) => !['won', 'lost', 'cancelled'].includes(o.stage)).map((o) => {
+        const d = gateDecide(o);
+        const sfId = opportunityIdOf(o.salesforceUrl) || o.salesforce?.id || '';
+        return { id: o.id, customer: o.customer, owner: users.get(o.ownerId)?.name ?? '', stage: STAGES[o.stage], state: d.state, why: d.why, disabled: (gate.pov(o.id).disabled ?? []).length, override: d.override, meddic: { known: d.meddic.known, filled: d.meddic.filled, total: d.meddic.total, at: d.meddic.at }, sfId, links: { pov: reportLink(sfReports().pov, sfId), meddic: reportLink(sfReports().meddic, sfId) } };
+      });
+      return send(res, 200, { all: g.all, team: Boolean(g.managers[user.id]), isAdmin, hasTeam, reports: sfReports(), povs });
     }
     if (route === 'GET /salesforce/imports') {
       const mine = new Set(opps.visible(user).map((o) => o.id));
@@ -2678,6 +2770,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         ai.forget(id);
         lmz.forget(id);
         guard.forget(id);
+        gate.forget(id);
         monitor.forget(id);
         return send(res, 200, { ok: true });
       }
@@ -3069,7 +3162,53 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
           return send(res, 200, { result, ...state() });
         }
       }
-      // ——— Light Mission Zero: load findings, AI on all of them, follow it ———
+      // ——— SFDC data: what the Salesforce reports say about the POV, MEDDIC and the gate ———
+      if (sub === 'sfdc') {
+        viewOpp(user, id);
+        const raw = opps.get(id);
+        const canEdit = opps.canEdit(user, raw, s);
+        const view = () => {
+          const sf = raw.salesforce ?? null;
+          const owner = users.get(raw.ownerId);
+          const running = raw.stage === 'pov';
+          const d = gateDecide(raw);
+          const p = gate.pov(id);
+          const sfId = opportunityIdOf(raw.salesforceUrl) || sf?.id || '';
+          return {
+            sf,
+            labels: SF_LABELS,
+            meddic: meddicOf(sf),
+            flags: sfFlagsOf(sf, { running, ownerName: owner?.name ?? '' }),
+            gate: { state: d.state, why: d.why, applies: gateApplies(raw), disabled: (p.disabled ?? []).length, disabledUsers: canEdit ? (p.disabled ?? []).map((x) => x.email || x.username) : [], since: p.since ?? null, lastCheck: p.lastCheck ?? null, error: p.error ?? '', override: d.override, history: [...(p.history ?? [])].reverse().slice(0, 20) },
+            canOverride: canEdit,
+            overrideDays: OVERRIDE_DAYS,
+            links: { pov: reportLink(sfReports().pov, sfId), meddic: reportLink(sfReports().meddic, sfId) },
+            sfId,
+          };
+        };
+        if (m === 'GET' && !parts[3]) return send(res, 200, view());
+        if (parts[3] === 'override') {
+          if (!canEdit) throw fail(403, 'Only the POV’s SE, their manager or an Admin can keep the tenant open.');
+          if (m === 'POST') {
+            const b = await readBody(req);
+            const o = gate.setOverride(raw, { reason: b.reason, until: b.until }, user).override;
+            audit.record(user, 'tenant', `${raw.customer}: MEDDIC gate override until ${o.until}: ${o.reason}`, { oppId: id });
+            opps.mutate({ ...user, role: 'admin' }, id, s, (x) => (x.history ??= []).push({ at: new Date().toISOString(), by: user.id, what: `MEDDIC gate: tenant kept open until ${o.until} (${o.reason.slice(0, 200)})` }));
+          } else if (m === 'DELETE') {
+            gate.clearOverride(raw, user);
+            audit.record(user, 'tenant', `${raw.customer}: MEDDIC gate override removed`, { oppId: id });
+          } else throw fail(405, 'Not allowed.');
+          await gateRun(opps.get(id), user).catch((e) => errorLog.write('meddic-gate', String(e.message).slice(0, 200)));
+          return send(res, 200, view());
+        }
+        if (parts[3] === 'check' && m === 'POST') {
+          if (!canEdit) throw fail(403, 'Not allowed.');
+          await gateRun(opps.get(id), user);
+          return send(res, 200, view());
+        }
+        throw fail(404, 'Not found.');
+      }
+      // ——— MZ: load findings, AI on all of them, follow it ———
       if (sub === 'lmz') {
         viewOpp(user, id);
         const raw = opps.get(id);
@@ -3097,7 +3236,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         if (parts[3] === 'load' && m === 'POST') {
           const b = await readBody(req);
           const load = await oneAtATime(`lmz|${id}`, 'A load of the findings', () => lmz.load(raw, conn(), { projectIds: b.projectIds, branchFor: b.branchFor ?? {}, days: Number(b.days) }));
-          audit.record(user, 'tenant', `${raw.customer}: Light Mission Zero loaded ${load.findings.length} finding${load.findings.length === 1 ? '' : 's'} from ${load.projects.length} project${load.projects.length === 1 ? '' : 's'} (last ${load.days} days)`, { oppId: id });
+          audit.record(user, 'tenant', `${raw.customer}: MZ loaded ${load.findings.length} finding${load.findings.length === 1 ? '' : 's'} from ${load.projects.length} project${load.projects.length === 1 ? '' : 's'} (last ${load.days} days)`, { oppId: id });
           return send(res, 200, view());
         }
         if (parts[3] === 'progress' && m === 'POST') {
@@ -3118,8 +3257,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
           const sentIds = new Set(ai.ledger(id).filter((e) => ['charged', 'not-charged'].includes(e.outcome)).flatMap((e) => e.alternateIds ?? []));
           lmz.track(id, plan.action, selected.filter((r) => sentIds.has(r.alternateId)));
           const what = plan.action === 'triage' ? 'AI Triage' : 'AI Remediation';
-          audit.record(user, 'credits', `${raw.customer}: Light Mission Zero ${what} on ${result.sent} finding${result.sent === 1 ? '' : 's'}, ${result.charged} credits`, { oppId: id, failed: result.failed, jobs: result.jobs });
-          opps.mutate({ ...user, role: 'admin' }, id, s, (o) => (o.history ??= []).push({ at: new Date().toISOString(), by: user.id, what: `Light Mission Zero: ${what} on ${result.sent} finding${result.sent === 1 ? '' : 's'}, ${result.charged} credits${result.failed ? `, ${result.failed} failed` : ''}` }));
+          audit.record(user, 'credits', `${raw.customer}: MZ ${what} on ${result.sent} finding${result.sent === 1 ? '' : 's'}, ${result.charged} credits`, { oppId: id, failed: result.failed, jobs: result.jobs });
+          opps.mutate({ ...user, role: 'admin' }, id, s, (o) => (o.history ??= []).push({ at: new Date().toISOString(), by: user.id, what: `MZ: ${what} on ${result.sent} finding${result.sent === 1 ? '' : 's'}, ${result.charged} credits${result.failed ? `, ${result.failed} failed` : ''}` }));
           monitor.refresh(id, { force: true }).catch(() => {});
           notify({ id });
           return send(res, 200, { result, ...view() });
@@ -3134,11 +3273,11 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
           }
           const v = view();
           const html = lightReport({ opp: raw, orgName: settings().orgName || 'Kendra', ...v, creditGuard: cg, by: user.name });
-          audit.record(user, 'export', `${raw.customer}: downloaded the Light Mission Zero report`, { oppId: id });
-          return file(res, `${raw.customer} - Light Mission Zero ${stampOf(new Date(), url.searchParams.get('tz'))}.html`, 'text/html; charset=utf-8', html, { 'Cache-Control': 'no-store' });
+          audit.record(user, 'export', `${raw.customer}: downloaded the MZ report`, { oppId: id });
+          return file(res, `${raw.customer} - MZ ${stampOf(new Date(), url.searchParams.get('tz'))}.html`, 'text/html; charset=utf-8', html, { 'Cache-Control': 'no-store' });
         }
       }
-      // ——— Light Credit Guard: budgets on the tenant's credits ———
+      // ——— CG: budgets on the tenant's credits ———
       if (sub === 'guard') {
         viewOpp(user, id);
         const raw = opps.get(id);
@@ -3151,7 +3290,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         const view = async (force = false) => {
           const data = await guard.read(raw, opps.connection(id), { force });
           const auto = canEdit && !lightBusy.has(`guard|${id}`) ? await oneAtATime(`guard|${id}`, 'A restriction or lift', () => guard.enforce(raw, opps.connection(id), data)).catch(() => []) : [];
-          for (const r of auto) audit.record({ id: '', name: 'Light Credit Guard', role: 'system' }, 'credits', `${raw.customer}: Light Credit Guard restricted ${r.budget}: ${r.targets.map((t) => `${t.label} (${t.what})`).join('; ')}`, { oppId: id });
+          for (const r of auto) audit.record({ id: '', name: 'CG', role: 'system' }, 'credits', `${raw.customer}: CG restricted ${r.budget}: ${r.targets.map((t) => `${t.label} (${t.what})`).join('; ')}`, { oppId: id });
           const st = guard.state(id);
           return { hasTenant: true, canEdit, readAt: data.readAt, activityOk: data.activityOk, errors: data.errors, pool: data.pool, days, breakdown: guard.breakdown(data, days), budgets: guard.status(id, data), targets: guard.targets(data), restrictions: st.restrictions.slice().reverse().slice(0, 50).map((r) => ({ ...r, targets: r.targets.map(({ before, clientUuid, ...t }) => t) })) };
         };
@@ -3161,23 +3300,23 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
           const b = await readBody(req);
           const data = await guard.read(raw, opps.connection(id));
           const saved = guard.saveBudget(id, { ...b, id: m === 'PUT' ? parts[4] : undefined }, user, guard.targets(data));
-          audit.record(user, 'credits', `${raw.customer}: Light Credit Guard budget ${m === 'PUT' ? 'changed' : 'set'}: ${saved.kind === 'ai' ? 'AI Triage & Remediation' : saved.kind === 'fusion' ? 'Fusion' : 'all credits'} for ${saved.scope === 'tenant' ? 'the whole tenant' : `${saved.scope} ${saved.target.label}`}, ${saved.credits} credits over ${saved.days} days${saved.enforce ? ', restricts by itself' : ''}`, { oppId: id });
+          audit.record(user, 'credits', `${raw.customer}: CG budget ${m === 'PUT' ? 'changed' : 'set'}: ${saved.kind === 'ai' ? 'AI Triage & Remediation' : saved.kind === 'fusion' ? 'Fusion' : 'all credits'} for ${saved.scope === 'tenant' ? 'the whole tenant' : `${saved.scope} ${saved.target.label}`}, ${saved.credits} credits over ${saved.days} days${saved.enforce ? ', restricts by itself' : ''}`, { oppId: id });
           return send(res, 200, await view());
         }
         if (parts[3] === 'budgets' && m === 'DELETE' && parts[4]) {
           const gone = guard.removeBudget(id, parts[4]);
-          audit.record(user, 'credits', `${raw.customer}: Light Credit Guard budget removed (${gone.scope === 'tenant' ? 'whole tenant' : `${gone.scope} ${gone.target.label}`})`, { oppId: id });
+          audit.record(user, 'credits', `${raw.customer}: CG budget removed (${gone.scope === 'tenant' ? 'whole tenant' : `${gone.scope} ${gone.target.label}`})`, { oppId: id });
           return send(res, 200, await view());
         }
         if (parts[3] === 'restrict' && m === 'POST' && parts[4]) {
           const data = await guard.read(raw, opps.connection(id), { force: true });
           const r = await oneAtATime(`guard|${id}`, 'A restriction or lift', () => guard.restrict(raw, opps.connection(id), parts[4], user, data));
-          audit.record(user, 'credits', `${raw.customer}: Light Credit Guard restricted ${r.budget}: ${r.targets.map((t) => `${t.label} (${t.what})`).join('; ')}`, { oppId: id, problems: r.problems });
+          audit.record(user, 'credits', `${raw.customer}: CG restricted ${r.budget}: ${r.targets.map((t) => `${t.label} (${t.what})`).join('; ')}`, { oppId: id, problems: r.problems });
           return send(res, 200, { restricted: { targets: r.targets.length, problems: r.problems }, ...(await view()) });
         }
         if (parts[3] === 'lift' && m === 'POST' && parts[4]) {
           const r = await oneAtATime(`guard|${id}`, 'A restriction or lift', async () => guard.lift(raw, opps.connection(id), parts[4], user, await guard.read(raw, opps.connection(id), { force: true })));
-          audit.record(user, 'credits', `${raw.customer}: Light Credit Guard lifted a restriction: ${r.lifted} given back${r.problems.length ? `; not given back: ${r.problems.join('; ')}` : ''}`, { oppId: id });
+          audit.record(user, 'credits', `${raw.customer}: CG lifted a restriction: ${r.lifted} given back${r.problems.length ? `; not given back: ${r.problems.join('; ')}` : ''}`, { oppId: id });
           return send(res, 200, { lifted: r, ...(await view(true)) });
         }
       }
@@ -3612,14 +3751,16 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   const seToday = (se, now = Date.now()) => {
     const owned = opps.raw().filter((o) => o.ownerId === se.id && !o.insightsOff);
     const list = owned.map((o) => ({ opp: o, row: row(o, now) }));
-    const open = list.filter(({ opp }) => ['first_call', 'discovery', 'technical', 'on_hold', 'pov', 'completed'].includes(opp.stage));
+    // A finished POV comes back only for its tenant: still working near or after its licence end.
+    const closing = new Map(list.filter(({ opp }) => opp.tenant && ['completed', 'won', 'lost', 'cancelled'].includes(opp.stage)).map(({ opp }) => [opp.id, tenantCloseItem(opp, monitor.tenantLife(opp.id), { now })]).filter(([, it]) => it));
+    const open = list.filter(({ opp }) => ['first_call', 'discovery', 'technical', 'on_hold', 'pov', 'completed'].includes(opp.stage) || closing.has(opp.id));
     const povs = open.map(({ opp, row: r }) => ({
       id: opp.id,
       customer: opp.customer,
       stage: opp.stage,
       link: linkTo(`opp/${opp.id}`),
       late: Boolean(opp.stage === 'pov' && opp.endDate && r.daysLeft !== null && r.daysLeft < 0),
-      items: complianceOf(opp, r, { now }).map((i) => ({ ...i, link: linkTo(`opp/${opp.id}/${i.tab}`) })),
+      items: [...(closing.has(opp.id) ? [closing.get(opp.id)] : []), ...complianceOf(opp, r, { now })].map((i) => ({ ...i, link: linkTo(`opp/${opp.id}/${i.tab}`) })),
     }));
     const eff = effectivenessOf(list, { now });
     return { se, povs, items: povs.reduce((t, p) => t + p.items.length, 0), ok: povs.every((p) => !p.items.length), eff, running: open.filter(({ opp }) => opp.stage === 'pov').length, late: povs.filter((p) => p.late).length };

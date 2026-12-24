@@ -7,13 +7,13 @@
  * discovery, sessions, notes, tasks, success criteria) lives on the same record, so the dashboard, the emails and the
  * report all read one place. Every change is written to the record's history (who, when, what).
  */
-import { cleanToolchain, cleanPlan } from './toolchain.js';
+import { cleanToolchain, cleanPlan, toolchainFromSalesforce } from './toolchain.js';
 import { cleanApma } from './apma.js';
 import { randomUUID } from 'node:crypto';
 import { fail, text, dateOnly, httpUrl, email as cleanEmail, isoOrNull } from './db.js';
 import { deriveConnection } from './cxone/endpoints.js';
 import { cleanRates } from './value.js';
-import { changesOf, checkOpportunityUrl, checkTaskUrl, opportunityIdOf } from './salesforce.js';
+import { changesOf, checkOpportunityUrl, checkTaskUrl, opportunityIdOf, MEDDIC_KEYS } from './salesforce.js';
 
 export const STAGES = {
   first_call: 'First call',
@@ -358,10 +358,35 @@ export class Opportunities {
       // A report changes only the columns it has: a narrower report keeps what an earlier one brought in.
       const merged = { ...rec };
       if (before && meta.columns) for (const k of Object.keys(before)) if (!meta.columns.includes(k) && !(k in merged) && !['reportAt', 'importedAt', 'source', 'file'].includes(k)) merged[k] = before[k];
+      if (!merged.id && before?.id) merged.id = before.id;
       rec = merged;
       const changes = changesOf(before, rec);
-      opp.salesforce = { ...rec, reportAt: meta.at ?? now, importedAt: now, source: meta.source, file: text(meta.name, 200) };
-      const what = before ? (changes.length ? `Salesforce: ${changes.join(' · ')}` : '') : `Salesforce report linked${rec.stage ? ` (stage ${rec.stage})` : ''}`;
+      // When MEDDIC was last read: the MEDDIC gate acts only on a fresh read.
+      const meddicAt = meta.columns?.some((k) => MEDDIC_KEYS.includes(k)) ? now : (before?.meddicAt ?? rec.meddicAt ?? null);
+      opp.salesforce = { ...rec, meddicAt, reportAt: meta.at ?? now, importedAt: now, source: meta.source, file: text(meta.name, 200) };
+      // Salesforce's own values fill Kendra's fields: the POV dates from the POV task, the closing quarter, the ACV.
+      const kendra = [];
+      const put = (k, v, label) => {
+        if (v === undefined || v === null || v === '' || opp[k] === v) return;
+        kendra.push(`${label}: ${opp[k] ?? '—'} → ${v}`);
+        opp[k] = v;
+      };
+      put('startDate', /^\d{4}-\d{2}-\d{2}$/.test(rec.startDate ?? '') ? rec.startDate : '', 'Start');
+      put('endDate', /^\d{4}-\d{2}-\d{2}$/.test(rec.endDate ?? '') ? rec.endDate : '', 'End');
+      put('closeQuarter', /^\d{4}-Q[1-4]$/.test(rec.closeQuarter ?? '') ? rec.closeQuarter : '', 'Closing quarter');
+      if ('acvNew' in rec || 'acvUpsell' in rec) {
+        const acv = Math.round((rec.acvNew || 0) + (rec.acvUpsell || 0));
+        if (acv > 0) put('acv', acv, 'ACV (USD)');
+      }
+      // The toolchain, only while the POV has none: what the SE set stays as it is.
+      const hasTools = opp.toolchain && (Object.values(opp.toolchain).some((v) => v?.tools?.length) || opp.toolchain.languages);
+      const tc = hasTools ? null : toolchainFromSalesforce(rec);
+      if (tc) {
+        opp.toolchain = cleanToolchain(tc);
+        kendra.push(`Toolchain: ${[...Object.values(tc).flatMap((v) => v?.tools ?? []), tc.languages].filter(Boolean).join(', ')}`);
+      }
+      if (kendra.length) changes.push(...kendra.map((k) => `${k} (from Salesforce)`));
+      const what = before ? (changes.length ? `Salesforce: ${changes.join(' · ')}` : '') : `Salesforce report linked${rec.stage ? ` (stage ${rec.stage})` : ''}${kendra.length ? ` · ${kendra.join(' · ')}` : ''}`;
       if (what) {
         (opp.history ??= []).push({ at: now, by: '', byName, what: text(what, 400) });
         this.onHistory?.({ opp, actor: null, what: text(what, 400) });

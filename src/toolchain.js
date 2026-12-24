@@ -81,3 +81,27 @@ export function catalogIdsOf(toolchain) {
   for (const c of TOOLCHAIN) for (const [name, id] of c.tools) if (id && toolchain?.[c.key]?.tools?.includes(name)) ids.add(id);
   return [...ids];
 }
+
+/**
+ * The toolchain from the Salesforce POV report (Source Repository, IDE, Bug tracking, Build management, Development
+ * languages): each named tool matched to the toolchain's own names ("Visual Studio Code" → VS Code); null if none.
+ */
+export function toolchainFromSalesforce(rec) {
+  const ALIAS = { 'visual studio code': 'VS Code', vscode: 'VS Code', intellij: 'JetBrains', pycharm: 'JetBrains', 'azure repos': 'Azure DevOps', 'github actions': 'GitHub Actions', 'gitlab ci': 'GitLab CI/CD', 'azure pipelines': 'Azure Pipelines' };
+  const from = { scm: rec.scm, ide: rec.ide, feedback: rec.bugTracking, cicd: rec.build };
+  const out = {};
+  let any = false;
+  for (const c of TOOLCHAIN) {
+    const names = String(from[c.key] ?? '').split(/[;,/]/).map((x) => x.trim()).filter(Boolean);
+    const tools = [];
+    for (const n of names) {
+      const want = (ALIAS[n.toLowerCase()] ?? n).toLowerCase();
+      const hit = c.tools.find(([label]) => label.toLowerCase() === want);
+      if (hit && !tools.includes(hit[0])) tools.push(hit[0]);
+    }
+    out[c.key] = { tools, access: '' };
+    if (tools.length) any = true;
+  }
+  out.languages = String(rec.languages ?? '').replace(/;\s*/g, ', ').slice(0, 300);
+  return any || out.languages ? out : null;
+}

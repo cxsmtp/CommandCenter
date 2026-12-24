@@ -1,5 +1,5 @@
 /**
- * The Light Mission Zero report: one self-contained page (no script, no outside files) for the customer, made from
+ * The MZ report: one self-contained page (no script, no outside files) for the customer, made from
  * what the workbench loaded, what AI was asked to do and what came back, the credits and the value, and the Light
  * Credit Guard budgets when there are any.
  */
@@ -23,7 +23,7 @@ export function lightReport({ opp, orgName, summary, findings = [], progress, le
   const engines = Object.entries(s?.byEngine ?? {}).sort((a, b) => b[1].total - a[1].total);
   const verdicts = Object.entries(t.verdicts ?? {}).sort((a, b) => b[1] - a[1]);
   const cg = creditGuard;
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(opp.customer)} · Light Mission Zero</title>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(opp.customer)} · MZ</title>
 <style>
   :root { --ink:#0f172a; --muted:#64748b; --line:#e2e8f0; --accent:#2563eb; --ok:#15803d; --warn:#b45309; --bad:#b91c1c; }
   * { box-sizing: border-box; }
@@ -45,7 +45,7 @@ export function lightReport({ opp, orgName, summary, findings = [], progress, le
   footer { margin-top: 40px; color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); padding-top: 12px; }
   @media print { main { padding: 0; } h2 { break-after: avoid; } tr { break-inside: avoid; } }
 </style></head><body><main>
-  <p class="muted small">${esc(orgName)} · Light Mission Zero</p>
+  <p class="muted small">${esc(orgName)} · MZ</p>
   <h1>${esc(opp.customer)}</h1>
   <p class="muted">${s ? `Findings first detected in the last ${n(s.days)} days, read ${esc(new Date(s.readAt).toUTCString())}, from ${n(s.projects.length)} project${s.projects.length === 1 ? '' : 's'}.` : 'No findings were loaded yet.'}</p>
 
@@ -90,7 +90,7 @@ export function lightReport({ opp, orgName, summary, findings = [], progress, le
     ${tile(n(cg.breakdown.byKind.fusion), 'by Fusion')}
     ${cg.pool?.available != null ? tile(n(cg.pool.available), 'left in the tenant', cg.pool.total ? `of ${n(cg.pool.total)}` : '') : ''}
   </div>
-  ${cg.budgets.length ? `<h2>Budgets (Light Credit Guard)</h2>
+  ${cg.budgets.length ? `<h2>Budgets (CG)</h2>
   <table><thead><tr><th>Budget</th><th>On</th><th class="r">Used</th><th class="r">Budget</th><th style="width:22%">Used</th><th>State</th></tr></thead><tbody>
     ${cg.budgets.map((b) => `<tr><td>${b.kind === 'ai' ? 'AI Triage &amp; Remediation' : b.kind === 'fusion' ? 'Fusion' : 'All credits'} · ${n(b.days)} days</td><td>${b.scope === 'tenant' ? 'Whole tenant' : `${esc(b.scope[0].toUpperCase() + b.scope.slice(1))}: ${esc(b.target?.label)}`}</td><td class="r">${n(b.used)}</td><td class="r">${n(b.credits)}</td><td><div class="bar"><i style="width:${Math.min(100, b.pct)}%"></i></div></td><td class="${b.state === 'ok' ? 'ok' : b.state === 'warn' ? 'warn' : 'bad'}">${{ ok: 'Within budget', warn: 'Near the budget', over: 'Used up', restricted: 'Restricted' }[b.state]}</td></tr>`).join('')}
   </tbody></table>` : ''}` : ''}

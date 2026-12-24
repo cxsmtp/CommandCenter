@@ -10,10 +10,10 @@
  *   - the first reads after a start are spread over the whole interval, never all at once
  *   - each tenant keeps its client, so its sign-in token is reused until it expires
  *   - the slow parts (credits, IAM people, AI settings) are read every hour, the rest every interval
- *   - a quiet tenant (no scan for 3 days, none running) is read three times less often
  *   - a failing tenant backs off (2×, 4×… up to 15 minutes)
- *   - once a day only: a refused key, a disabled or removed tenant, an ended licence, and a POV completed, won, lost or
- *     cancelled. "Refresh" on the POV reads it at once (that tenant only), and an Admin's Refresh reads them all.
+ *   - off the clock (cadence()): on hold or cancelled every 3 days; completed, won or lost only near the licence end;
+ *     a disabled tenant of such a POV never again; a refused key once a day. "Refresh" on the POV reads it at once
+ *     (that tenant only), and an Admin's Refresh reads them all.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,6 +27,8 @@ const SLOW_EVERY_MS = 60 * 60_000;
 const MAX_BACKOFF_MS = 60 * 60_000;
 const IDLE_READ_MS = 6 * 60 * 60_000;
 const DAILY_MS = 24 * 60 * 60_000;
+const WEEK_MS = 7 * DAILY_MS;
+const STOPPED_MS = 365 * DAILY_MS; // never on the clock again; Refresh still reads it
 
 /** Two queues, one slot pool: a person's refresh goes ahead of the clock's. */
 class Lanes {
@@ -125,28 +127,60 @@ export class Monitor extends EventEmitter {
     return { ...this.stats, tenants: ids.length, daily: ids.filter((id) => this.dailyWhy(id)).length, reading: this.#lanes.active, queued: this.#lanes.waiting, limit: this.#lanes.limit, failing: entries.filter((e) => e.error && e.failures).length, intervalMinutes: this.#intervalMs / 60_000 };
   }
 
-  /** When the next read is due: longer for a quiet tenant, much longer for a failing one. */
-  /** Why a tenant is read only once a day, or '' when it is read on the clock. */
-  dailyWhy(id) {
+  /**
+   * How often a tenant is read, by where its POV is:
+   *   - running or planned: on the clock (every REFRESH_MINUTES, 30 by default);
+   *   - on hold or cancelled: every 3 days, and no more once the tenant is disabled or gone;
+   *   - completed, won or lost: not at all until 3 days before its licence ends, then once a day until it is disabled
+   *     (the SE is reminded to raise a support case to disable it); never again once it is disabled or gone.
+   * Refresh on the POV reads it at any time.
+   */
+  cadence(id) {
     const entry = this.#entry(id);
-    if (entry.error && (['key-invalid', 'tenant-disabled', 'tenant-gone'].includes(entry.error.kind) || [400, 401, 403].includes(entry.error.status))) return entry.error.kind === 'key-invalid' || [401, 403].includes(entry.error.status) ? 'key refused' : 'tenant disabled or gone';
-    if (this.#source.closed?.(id)) return 'POV finished';
-    const end = summarize(entry.snapshot)?.license?.end;
-    if (!entry.error && end && Date.parse(end) < Date.now()) return 'licence ended';
-    return '';
+    const stage = this.#source.stage?.(id) ?? '';
+    const err = entry.error;
+    const dead = Boolean(err && (['tenant-disabled', 'tenant-gone'].includes(err.kind) || err.status === 400));
+    const refused = Boolean(err && (err.kind === 'key-invalid' || [401, 403].includes(err.status)));
+    const end = summarize(entry.snapshot)?.license?.end ?? '';
+    const now = Date.now();
+    if (['completed', 'won', 'lost'].includes(stage) || (!stage && this.#source.closed?.(id) && stage !== 'cancelled')) {
+      if (dead || refused) return { mode: 'stopped', why: 'POV finished, tenant disabled', ms: STOPPED_MS };
+      if (!end) return { mode: 'expiry', why: 'POV finished: licence end not known, read weekly', ms: WEEK_MS };
+      const near = Date.parse(`${end}T00:00:00Z`) - 3 * DAILY_MS;
+      if (now < near) return { mode: 'expiry', why: `POV finished: read again near the licence end (${end})`, ms: Math.max(DAILY_MS, near - (Date.parse(entry.snapshot?.at ?? '') || now)) };
+      return { mode: 'expiry', why: `POV finished: licence ends ${end}, read daily until the tenant is disabled`, ms: DAILY_MS };
+    }
+    if (['cancelled', 'on_hold'].includes(stage)) {
+      if (dead) return { mode: 'stopped', why: `${stage === 'on_hold' ? 'On hold' : 'Cancelled'}, tenant disabled`, ms: STOPPED_MS };
+      return { mode: 'slow', why: `${stage === 'on_hold' ? 'On hold' : 'Cancelled'}: read every 3 days`, ms: 3 * DAILY_MS };
+    }
+    if (refused) return { mode: 'daily', why: 'key refused', ms: DAILY_MS };
+    if (dead) return { mode: 'daily', why: 'tenant disabled or gone', ms: DAILY_MS };
+    if (!err && end && Date.parse(end) < now) return { mode: 'daily', why: 'licence ended', ms: DAILY_MS };
+    return { mode: 'live', why: '', ms: 0 };
+  }
+
+  /** Why a tenant is not read on the clock, or '' when it is. */
+  dailyWhy(id) {
+    return this.cadence(id).why;
+  }
+
+  /** A finished POV's tenant: its licence end and whether it still answers (for the reminder to have it disabled). */
+  tenantLife(id) {
+    const entry = this.#entry(id);
+    const err = entry.error;
+    const dead = Boolean(err && (['tenant-disabled', 'tenant-gone'].includes(err.kind) || err.status === 400 || err.kind === 'key-invalid' || [401, 403].includes(err.status)));
+    return { end: summarize(entry.snapshot)?.license?.end ?? '', answering: Boolean(entry.snapshot) && !dead, readAt: entry.error?.at ?? entry.snapshot?.at ?? null };
   }
 
   #nextDelay(entry, id = null) {
-    // Once a day: a refused key or a disabled tenant (read at once when the key is replaced), an ended licence, a
-    // finished POV. Refresh on the POV, or an Admin's Refresh, reads it at any time.
-    if (id && this.dailyWhy(id)) return DAILY_MS;
+    // Off the clock (finished, on hold, cancelled, a refused key, a disabled tenant): its own pace (cadence above).
+    const c = id ? this.cadence(id) : null;
+    if (c && c.mode !== 'live') return c.ms;
     if (entry.error) return Math.min(15 * 60_000, this.#intervalMs * 2 ** Math.min(entry.failures, 6));
-    // A POV that is not running (completed, on hold, before the POV): its tenant every 6 hours, so its connection and
-    // licence stay known.
     if (id && !this.#source.polled(id)) return IDLE_READ_MS;
-    const s = summarize(entry.snapshot);
-    const quiet = s && !(s.running + s.queued) && (!s.lastActivityAt || Date.now() - Date.parse(s.lastActivityAt) > 3 * 86_400_000);
-    return quiet ? this.#intervalMs * 3 : this.#intervalMs;
+    // In flight or planned: every interval, quiet or not (the POVs that matter most).
+    return this.#intervalMs;
   }
 
   #clientFor(id, connection) {
@@ -169,10 +203,16 @@ export class Monitor extends EventEmitter {
 
   schedule(id, delayMs) {
     const entry = this.#entry(id);
-    delayMs ??= this.#nextDelay(entry, id);
+    if (delayMs === undefined || delayMs === null) {
+      // What is left of the wait since the last read, so a restart does not read early (or never).
+      const lastAt = Date.parse(entry.error?.at ?? entry.snapshot?.at ?? '') || 0;
+      const wait = this.#nextDelay(entry, id);
+      delayMs = lastAt ? Math.max(5_000, lastAt + wait - Date.now()) : wait;
+    }
     clearTimeout(entry.timer);
     entry.nextAt = Date.now() + delayMs;
-    entry.timer = setTimeout(() => this.refresh(id).catch(() => {}), delayMs);
+    // A timer waits at most a day (longer ones overflow): it wakes, sees it is not due, and waits again.
+    entry.timer = setTimeout(() => this.refresh(id).catch(() => {}), Math.min(delayMs, DAILY_MS));
     entry.timer.unref?.();
   }
 

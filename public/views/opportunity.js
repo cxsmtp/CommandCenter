@@ -6,6 +6,7 @@ const SE_ROLES = ['Solution engineer', 'Checkmarx technical lead'];
 import { feed } from './dashboard.js';
 import { aiTab, wireAiTab } from './ai-tab.js';
 import { lmzTab, mountLmz } from './lmz-tab.js';
+import { sfdcTab, mountSfdc } from './sfdc-tab.js';
 import { guardTab, mountGuard } from './guard-tab.js';
 import { getCatalog, capabilityPicker } from './new-opportunity.js';
 
@@ -13,8 +14,9 @@ const TABS = [
   ['overview', 'Overview'],
   ['criteria', 'Criteria'],
   ['tenant', 'Tenant'],
-  ['lmz', 'Light Mission Zero'],
-  ['guard', 'Light Credit Guard'],
+  ['lmz', 'MZ'],
+  ['guard', 'CG'],
+  ['sfdc', 'SFDC data'],
   ['ai', 'AI & value'],
   ['notes', 'Notes & tasks'],
   ['email', 'Customer'],
@@ -1497,6 +1499,7 @@ const VIEWS = {
   ai: () => aiTab(),
   lmz: () => lmzTab(),
   guard: () => guardTab(),
+  sfdc: () => sfdcTab(),
   criteria,
   notes: (d) => `${unsentBanner(d)}${notes(d)}<h2 class="sec-title">Sessions with the customer</h2>${sessions(d)}`,
   email: (d) => `${(d.opportunity.goals ?? []).length ? '<section class="panel talk-panel" id="talkTrack" hidden></section>' : ''}${email(d)}<details class="panel fold-panel" ${wants('discovery') ? 'open' : ''}><summary><h3>Discovery</h3><span class="small muted">goals, tools, what they want to see</span></summary><div class="body">${discovery(d)}</div></details>`,
@@ -1512,6 +1515,9 @@ const WIRES = {
   },
   guard(main) {
     mountGuard($('#guardTab', main), oid());
+  },
+  sfdc(main) {
+    mountSfdc($('#sfdcTab', main), oid());
   },
   ai(main) {
     wireAiTab(main, oid(), { canEdit: current.canEdit, rerender });
