@@ -2,6 +2,17 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.192 · 2026-12-24
+
+**Insights: POV focus; the MEDDIC gate's POVs on their own tab**
+
+- **POV focus** in Insights (Team → POV focus): the POVs by the Primary Solution on their POV task in Salesforce,
+  with how many, how many proven of those finished, won of won + lost and their ACV; open a solution for its running
+  POVs, the ACV won, what it is most paired with (the Secondary Solution) and each POV
+- Settings → Salesforce & MEDDIC no longer lists every POV. Once the MEDDIC gate is on (an Admin for all, or a manager
+  for their team), a **Gated POVs** tab lists only the POVs whose MEDDIC is not acceptable: their customers' users in
+  the Checkmarx One tenant are disabled, or kept open for a few days by the SE
+
 ## 1.0.191 · 2026-12-24
 
 **Kendra and Salesforce kept in step: what to update in Salesforce**

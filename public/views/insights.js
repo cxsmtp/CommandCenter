@@ -74,7 +74,7 @@ export async function renderInsights(main, { crumbs }) {
   const runN = RUN.reduce((x, [k]) => x + (t.status[k] ?? 0), 0);
 
   // ——— Team ———
-  const rightTab = ['eff', 'load', 'rollup', 'caps'].includes(ui.right) ? ui.right : 'eff';
+  const rightTab = ['eff', 'load', 'rollup', 'caps', 'focus'].includes(ui.right) ? ui.right : 'eff';
   const parts = d.effectivenessParts;
   const effHtml = d.effectiveness.length
     ? `<div class="table-wrap"><table class="itable"><thead><tr><th>SE</th>${parts.map((p) => `<th class="n" title="${esc(p.how)}">${esc(p.label)}</th>`).join('')}<th class="n" title="Days in a row with every POV up to date">Streak</th></tr></thead><tbody>${d.effectiveness
@@ -93,6 +93,18 @@ export async function renderInsights(main, { crumbs }) {
     ? `<p class="small muted pad" style="padding-bottom:4px">Capabilities from the catalogue, on finished POVs: met of met + not met. Open criteria are not counted; with fewer than 5 results a rate says little.</p>${m.capabilities.map((x) => `<div class="caprow" title="${x.met} met, ${x.missed} not met, in ${x.povs} POV${x.povs === 1 ? '' : 's'}"><span class="grow">${esc(x.name)}<span class="small muted"> · ${x.povs} POV${x.povs === 1 ? '' : 's'}</span></span><span class="capbar"><i class="${x.n < 5 ? 'na' : x.rate >= 70 ? 'ok' : x.rate >= 40 ? 'warn' : 'bad'}" style="width:${Math.max(3, x.rate)}%"></i></span><b class="num">${x.met}/${x.n}</b></div>`).join('')}`
     : '<p class="muted pad">No finished POV with criteria from the catalogue yet.</p>';
 
+  // ——— POV focus: by the primary solution on the POV task in Salesforce ———
+  const k$ = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(Math.round(n || 0)));
+  const rate = (a, b) => (b ? `${Math.round((100 * a) / b)}%` : '—');
+  const focusRows = d.byFocus ?? [];
+  const focusHtml = focusRows.some((g) => g.solution)
+    ? `<p class="small muted pad" style="padding-bottom:4px">The POVs by the <b>Primary Solution</b> on their POV task in Salesforce (Settings → Salesforce &amp; MEDDIC brings it in). Proven: proven, successful or won, of the POVs finished. Won: won of won + lost. With fewer than 5 finished a rate says little.</p>
+      <div class="table-wrap"><table class="itable"><thead><tr><th>Primary solution</th><th class="n">POVs</th><th class="n" title="Proven, successful or won, of the finished POVs">Proven</th><th class="n" title="Won of won + lost">Won</th><th class="n" title="ACV of the POVs (new business + upsell)">ACV</th></tr></thead><tbody>
+      ${focusRows.map((g) => `<tr><td><details><summary><b>${esc(g.solution || 'Not in Salesforce yet')}</b></summary><div class="small muted" style="margin:4px 0">${g.running} running · ACV won ${k$(g.acvWon)}${g.pairs.length ? ` · paired with ${g.pairs.slice(0, 3).map((p) => `${esc(p.name)} (${p.n})`).join(', ')}` : ''}</div>${g.list.map((x) => `<a class="irow" href="${go(x.id)}">${pill({ label: x.label || x.stage, tone: x.tone })}<span class="grow"><b>${esc(x.customer)}</b><span class="small muted">${esc(x.owner)}${x.secondary ? ` · with ${esc(x.secondary)}` : ''}${x.acv ? ` · ${k$(x.acv)}` : ''}</span></span></a>`).join('')}</details></td>
+        <td class="n">${g.povs}</td><td class="n" data-sort="${g.finished ? g.proven / g.finished : -1}" title="${g.proven} of ${g.finished}">${rate(g.proven, g.finished)}</td><td class="n" data-sort="${g.won + g.lost ? g.won / (g.won + g.lost) : -1}" title="${g.won} of ${g.won + g.lost}">${rate(g.won, g.won + g.lost)}</td><td class="n" data-sort="${g.acv}">${k$(g.acv)}</td></tr>`).join('')}
+      </tbody></table></div>`
+    : '<p class="muted pad">No POV has a primary solution yet: it comes from the POV report in Salesforce (Settings → Salesforce &amp; MEDDIC).</p>';
+
   main.innerHTML = `<div class="ins2">
     <div class="ins2-bar"><span class="muted small">Each POV’s status comes from its records: criteria met and their planned dates, its end date, its tenant and its result. Nothing here is a guess or a score.${d.leftOut ? ` ${d.leftOut} POV${d.leftOut === 1 ? ' is' : 's are'} left out of Insights (marked on the POV).` : ''}${rv.linked ? ` Amounts are from the Salesforce report imported ${rv.reportAt ? esc(day(rv.reportAt)) : ''}.` : ''}</span><button class="btn sm" id="iHow" type="button">How it is counted</button><span class="spacer"></span>
       <select id="iRegion" aria-label="Sales region"><option value="">Every sales region</option>${regions.map((r) => `<option ${ui.region === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></div>
@@ -108,8 +120,8 @@ export async function renderInsights(main, { crumbs }) {
         <div class="itabs" role="tablist">${[['ending', `Ending ≤30 d <span>${m.ending.length}</span>`], ['closing', `Closing ≤30 d <span>${(m.closing ?? []).length}</span>`], ['quarter', 'By quarter']].map(([k, l]) => `<button role="tab" data-mid="${k}" aria-selected="${midTab === k}">${l}</button>`).join('')}</div>
         <div class="ibody">${{ closing: closingHtml, quarter: quarterHtml, ending: endingHtml }[midTab]}</div></section>
       <section class="panel ipanel"><div class="head"><h3>Team</h3></div>
-        <div class="itabs" role="tablist">${[['eff', 'SE work'], ['load', 'Workload'], ['rollup', 'Roll-up'], ['caps', 'Capabilities']].map(([k, l]) => `<button role="tab" data-right="${k}" aria-selected="${rightTab === k}">${l}</button>`).join('')}</div>
-        <div class="ibody">${{ eff: effHtml, load: loadHtml, rollup: rollHtml, caps: capsHtml }[rightTab]}</div></section>
+        <div class="itabs" role="tablist">${[['eff', 'SE work'], ['load', 'Workload'], ['rollup', 'Roll-up'], ['caps', 'Capabilities'], ['focus', 'POV focus']].map(([k, l]) => `<button role="tab" data-right="${k}" aria-selected="${rightTab === k}">${l}</button>`).join('')}</div>
+        <div class="ibody">${{ eff: effHtml, load: loadHtml, rollup: rollHtml, caps: capsHtml, focus: focusHtml }[rightTab]}</div></section>
     </div></div>`;
   for (const b of main.querySelectorAll('[data-mid]')) b.addEventListener('click', () => ((ui.mid = b.dataset.mid), save(), rerender()));
   for (const b of main.querySelectorAll('[data-left]')) b.addEventListener('click', () => ((ui.left = b.dataset.left), save(), rerender()));

@@ -2520,8 +2520,31 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         if (r.stage === 'pov' && r.daysLeft !== null && r.daysLeft < 0) g.late += 1;
         g.list.push({ id: r.id, customer: r.customer, owner: r.owner.name, status: st, label: r.status?.label ?? '', tone: r.status?.tone ?? '', stage: r.stage, acv: r.acv ?? null });
       }
+      // POV focus: the POVs by the primary solution on their POV task in Salesforce, with the secondary as the pair.
+      const focus = new Map();
+      for (const r of rows) {
+        const sf = opps.get(r.id)?.salesforce;
+        const prim = String(sf?.primarySolution ?? '').trim() || '';
+        const sec = String(sf?.secondarySolution ?? '').trim();
+        if (!focus.has(prim)) focus.set(prim, { solution: prim, povs: 0, running: 0, won: 0, lost: 0, proven: 0, finished: 0, acv: 0, acvWon: 0, pairs: {}, list: [] });
+        const g = focus.get(prim);
+        const st = r.status?.key ?? '';
+        g.povs += 1;
+        if (r.stage === 'pov') g.running += 1;
+        if (r.stage === 'won') g.won += 1;
+        if (r.stage === 'lost') g.lost += 1;
+        if (['completed', 'won', 'lost'].includes(r.stage)) {
+          g.finished += 1;
+          if (['proven', 'successful'].includes(st) || r.stage === 'won') g.proven += 1;
+        }
+        g.acv += r.acv ?? 0;
+        if (r.stage === 'won') g.acvWon += r.acv ?? 0;
+        if (sec) g.pairs[sec] = (g.pairs[sec] ?? 0) + 1;
+        g.list.push({ id: r.id, customer: r.customer, owner: r.owner.name, stage: r.stage, secondary: sec, acv: r.acv ?? null, label: r.status?.label ?? '', tone: r.status?.tone ?? '' });
+      }
+      const byFocus = [...focus.values()].map((g) => ({ ...g, pairs: Object.entries(g.pairs).sort((a, b) => b[1] - a[1]).map(([name, n]) => ({ name, n })) })).sort((a, b) => (a.solution ? 0 : 1) - (b.solution ? 0 : 1) || b.povs - a.povs);
       const byQuarter = [...quarters.values()].map((g) => ({ ...g, amount: Math.round(g.amount) })).sort((a, b) => (a.quarter || '9999').localeCompare(b.quarter || '9999'));
-      return send(res, 200, { at: o.at, ...rollups(rows, { teamOf, regionOf: salesRegionOf }), more, effectiveness, effectivenessParts: EFFECTIVENESS_PARTS, badges: BADGES, byQuarter, statuses: STATUSES.map(([key, label, tone]) => ({ key, label, tone })), leftOut: o.rows.filter((r) => r.insightsOff).length, regionsSeen: regionsSeen(counted), regions: settings().salesRegions?.length ? settings().salesRegions : [...new Set(o.rows.map((r) => r.region).filter(Boolean))].sort() });
+      return send(res, 200, { at: o.at, ...rollups(rows, { teamOf, regionOf: salesRegionOf }), more, effectiveness, effectivenessParts: EFFECTIVENESS_PARTS, badges: BADGES, byQuarter, byFocus, statuses: STATUSES.map(([key, label, tone]) => ({ key, label, tone })), leftOut: o.rows.filter((r) => r.insightsOff).length, regionsSeen: regionsSeen(counted), regions: settings().salesRegions?.length ? settings().salesRegions : [...new Set(o.rows.map((r) => r.region).filter(Boolean))].sort() });
     }
     // Notes from the SE's manager on a POV: an action for the SE; the SE marks it done and replies.
     if (route === 'POST /opportunities/:id/manager-notes') {
