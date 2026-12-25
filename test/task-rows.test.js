@@ -1,0 +1,49 @@
+// The POV report has one row per activity task: POC / POV, Demo, RFP / RFI. Each is read for what it is.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { recordsOf, techStatusFlags, taskKindOf } from '../src/salesforce.js';
+import { techTagLine, sfUpdatesOf } from '../src/sf-updates.js';
+
+const HEAD = ['Opp ID', 'Account name', 'Opportunity Name', 'Subject', 'Status', 'Start Date', 'End Date', 'Stage', 'Technical status and next steps'];
+const ID1 = '006AB000001TSKAYA4';
+const ID2 = '006AB000002TSKBYA4';
+const rows = [
+  HEAD,
+  [ID1, 'Northwind A', 'Northwind A-2027', 'POC', 'In Progress', '11/19/2026', '12/18/2026', 'Technical Validation', 'Demo✅ POV🕓 APMA🕓 CONF✅ T&R🕓 AI🕓 DA🕓 Fusion🕓'],
+  [ID1, 'Northwind A', 'Northwind A-2027', 'Demo', 'Completed', '10/01/2026', '10/01/2026', 'Technical Validation', 'Demo✅ POV🕓 APMA🕓 CONF✅ T&R🕓 AI🕓 DA🕓 Fusion🕓'],
+  [ID1, 'Northwind A', 'Northwind A-2027', 'RFP response', 'In Progress', '11/01/2026', '11/30/2026', 'Technical Validation', 'Demo✅ POV🕓 APMA🕓 CONF✅ T&R🕓 AI🕓 DA🕓 Fusion🕓'],
+  [ID2, 'Northwind B', 'Northwind B-2027', 'Demo', 'Not Started', '01/10/2027', '01/10/2027', 'Discovery', 'Demo✅ POV🕓 APMA🕓 CONF✅ T&R🕓 AI🕓 DA🕓 Fusion🕓'],
+];
+
+test('task kinds by subject', () => {
+  assert.deepEqual(['POC', 'POV - phase 2', 'Proof of value', 'Demo', 'Product demo', 'RFP', 'RFI answers', 'Call'].map(taskKindOf), ['poc', 'poc', 'poc', 'demo', 'demo', 'rfp', 'rfp', 'other']);
+});
+
+test('the POC row gives the POV task and dates; Demo and RFP / RFI are kept apart; a demo is never the POV', () => {
+  const [a, b] = recordsOf(rows).records;
+  assert.deepEqual([a.subject, a.taskStatus, a.startDate, a.endDate, a.povTasks], ['POC', 'In Progress', '2026-11-19', '2026-12-18', 1]);
+  assert.equal(a.demoTask.done, true);
+  assert.deepEqual([a.rfpTask.subject, a.rfpTask.done], ['RFP response', false]);
+  // Only a demo: no POV task, no POV dates.
+  assert.equal(b.subject, undefined);
+  assert.equal(b.startDate, undefined);
+  assert.equal(b.povTasks, 0);
+  assert.equal(b.demoTask.done, false);
+});
+
+test('tags: Demo from the Demo task, RFP / RFI from its task; Demo ✅ with no Demo task asks for one', () => {
+  const [a, b] = recordsOf(rows).records;
+  assert.equal(techTagLine({ stage: 'pov', salesforce: a }), 'Demo✅ POV🕓 APMA🕓 CONF✅ T&R🕓 AI🕓 DA🕓 Fusion🕓 RFP/RFI🕓');
+  assert.equal(techTagLine({ stage: 'technical', salesforce: b }).split(' ')[0], 'Demo🕓');
+  const none = { ...a, demoTask: null };
+  assert.ok(techStatusFlags(none, { stage: 'pov' }).some((f) => f.key === 'demo-task'));
+  assert.ok(!techStatusFlags(a, { stage: 'pov' }).some((f) => f.key === 'demo-task'));
+  // Done RFP: ✅.
+  assert.match(techTagLine({ stage: 'pov', salesforce: { ...a, rfpTask: { ...a.rfpTask, done: true } } }), /RFP\/RFI✅$/);
+});
+
+test('a tag line that lost its emoji (Salesforce .xls) is neither checked nor rewritten', () => {
+  const sf = { techStatus: 'Demo? POV🕓 APMA? CONF? T&R? AI ? DA ?\n8Dec26HG: POC in progress', demoTask: null };
+  assert.deepEqual(techStatusFlags(sf, { stage: 'technical' }), []);
+  assert.deepEqual(sfUpdatesOf({ stage: 'technical', sessions: [], salesforce: sf }).filter((u) => u.key === 'tech'), []);
+});

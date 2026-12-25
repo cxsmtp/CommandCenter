@@ -88,7 +88,7 @@ test('the reports are read as Salesforce exports them: two POV tasks become one,
   assert.equal(records[0].closeQuarter, '2027-Q1');
   assert.equal(records[0].acvNew, 120000);
   const flags = sfFlagsOf({ ...records[0], primarySolution: '', acvNew: 0, acvUpsell: 0, acvRenewal: 50000 }, { running: true, ownerName: 'Someone Else' }).map((f) => f.key);
-  assert.deepEqual(flags.sort(), ['nomoney', 'se', 'solutions', 'tech-flags']);
+  assert.deepEqual(flags.sort(), ['demo-task', 'nomoney', 'se', 'solutions', 'tech-flags']);
 });
 
 test('the gate decides from a fresh MEDDIC read, starts blocked, honours an override for at most 3 days', () => {

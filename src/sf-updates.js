@@ -7,7 +7,7 @@
  *     ("8Dec26HG: …"), when Salesforce's is empty or older than Kendra's latest notes
  */
 import { TOOLCHAIN, toolchainFromSalesforce } from './toolchain.js';
-import { techNoteDate, techFlagsOf } from './salesforce.js';
+import { techNoteDate, techFlagsOf, techTagsLost } from './salesforce.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const SF_FIELD = { scm: 'Source Repository', ide: 'IDE', feedback: 'Bug tracking', cicd: 'Build management' };
@@ -40,7 +40,14 @@ export function techTagLine(opp, sf = opp?.salesforce ?? {}) {
   const state = new Map(TECH_TAGS.map(([name, def]) => [name, had[name.toUpperCase()] ?? def]));
   for (const [k, v] of Object.entries(had)) if (!TECH_TAGS.some(([n]) => n.toUpperCase() === k)) state.set(k, v);
   state.set('POV', ['completed', 'won', 'lost'].includes(opp?.stage) ? 'done' : 'progress');
+  // Demo: ✅ once the Demo task is completed in Salesforce (or Solution Demos ticked), 🕓 while it is open.
+  if (sf.demoTask) state.set('Demo', sf.demoTask.done ? 'done' : 'progress');
   if (sf.demos === true) state.set('Demo', 'done');
+  // RFP / RFI: only when the opportunity has such a task; ✅ once completed, 🕓 while open.
+  if (sf.rfpTask) {
+    const key = ['RFP/RFI', 'RFP', 'RFI'].find((k) => state.has(k)) ?? 'RFP/RFI';
+    state.set(key, sf.rfpTask.done ? 'done' : 'progress');
+  }
   if (hasApma(opp)) state.set('APMA', 'done');
   // Proven in the POV: every success criterion of those capabilities met (at least one on the POV).
   const proven = (ids) => {
@@ -93,11 +100,12 @@ export function sfUpdatesOf(opp, { ownerName = '', now = Date.now() } = {}) {
     const met = (opp.sessions ?? []).filter((s) => s.date && s.date <= today && (s.did || s.notes)).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
     const sfAt = techNoteDate(sf.techStatus);
     // Always starting with the tag line (Demo🕓 POV🕓 APMA🕓 CONF✅ T&R🕓 AI🕓 DA🕓 Fusion🕓), put right from what Kendra knows.
-    const tags = techTagLine(opp, sf);
+    // A tag line that lost its emoji on the way (an .xls export) is left as it is: Kendra cannot tell its states.
+    const tags = techTagsLost(sf.techStatus) ? '' : techTagLine(opp, sf);
     const body = withoutTags(sf.techStatus);
     const newNote = met && (!sfAt || sfAt < met.date);
     // Wrong when a tag is missing or in another state (the spacing the SE writes it with does not matter).
-    const want = techFlagsOf(tags) ?? {};
+    const want = techTagsLost(sf.techStatus) ? {} : techFlagsOf(tags) ?? {};
     const has = techFlagsOf(String(sf.techStatus ?? '').split(/\n/).find((l) => l.trim()) ?? '') ?? {};
     const tagsWrong = Object.entries(want).some(([k, v]) => has[k] !== v);
     if (newNote || tagsWrong) {

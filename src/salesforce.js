@@ -159,6 +159,8 @@ const FLAG_STATE = [
  * The status flags at the top of "Technical status and next steps" ("Demo✅ APMA✅ T&R✅ AI✅ DA✅ POV🕓"), by name in
  * capitals: done, progress, no or na. Null when the field has no flag line (not every team writes one).
  */
+/** The tag line came through an export that lost its emoji (Salesforce's .xls writes ✅ as "?"): not to be checked. */
+export const techTagsLost = (text) => (String(text ?? '').split(/\n/).find((l) => l.trim()) ?? '').match(/[A-Za-z&]\s?\?(?=\s|$)/g)?.length >= 2;
 export function techFlagsOf(text) {
   const head = String(text ?? '').split(/\n/).map((l) => l.trim()).filter(Boolean).slice(0, 2).join(' ');
   const flags = {};
@@ -184,9 +186,15 @@ export function techStatusFlags(sf, { stage = '', hasApma = false, now = Date.no
     if (!txt.trim()) out.push({ key: 'tech', level: 'bad', text: 'Technical status and next steps is empty in Salesforce', action: 'Write the status and a dated note in Salesforce (Kendra drafts one: SFDC data → Update in Salesforce)', tab: 'sfdc' });
     else if (!at || now - Date.parse(at) > 14 * 86_400_000) out.push({ key: 'tech', level: 'warn', text: `Technical status and next steps not updated${at ? ` since ${at}` : ''} (expected every 2 weeks)`, action: 'Add a dated note (25Dec26AB: … Next: …) in Salesforce; Kendra drafts one from the meeting notes (SFDC data → Update in Salesforce)', tab: 'sfdc' });
   }
+  if (techTagsLost(txt)) return out;
   const f = techFlagsOf(txt);
+  // Demo ✅ written, but Salesforce has no Demo task on the opportunity (read from the report's task rows).
+  if ('demoTask' in sf && !sf.demoTask && f?.DEMO === 'done') out.push({ key: 'demo-task', level: 'warn', text: 'Demo ✅ in Technical status, but the opportunity has no Demo task in Salesforce', action: 'Create the Demo task on the opportunity in Salesforce (Subject with Demo, assigned to you, Completed, on the day of the demo)', tab: 'sfdc' });
   if (!f) return out;
   const bad = [];
+  if (sf.demoTask?.done && f.DEMO && f.DEMO !== 'done') bad.push('the Demo task is completed in Salesforce but Demo is not ✅');
+  const rfp = f['RFP/RFI'] ?? f.RFP ?? f.RFI;
+  if (sf.rfpTask && rfp && rfp !== (sf.rfpTask.done ? 'done' : 'progress')) bad.push(`the RFP / RFI task is ${sf.rfpTask.done ? 'completed' : 'open'} in Salesforce but its flag is not ${sf.rfpTask.done ? '✅' : '🕓'}`);
   const ended = ['completed'].includes(stage);
   const planned = ['first_call', 'discovery', 'technical', 'on_hold'].includes(stage);
   if (!f.APMA) bad.push('no APMA flag');
@@ -513,9 +521,23 @@ function quarterOf(v) {
   return b ? `${b[2]}-Q${b[1]}` : '';
 }
 
+/** What an activity task is, by its subject: the POV / POC task, a demo, an RFP / RFI, or something else. */
+export const taskKindOf = (subject) => {
+  const t = String(subject ?? '');
+  if (/\bpo[cv]s?\b|proof\s+of/i.test(t)) return 'poc';
+  if (/\bdemo/i.test(t)) return 'demo';
+  if (/\brf[ipq]\b|\brfp\s*\/\s*rfi\b/i.test(t)) return 'rfp';
+  return 'other';
+};
+/** A task Salesforce has as done. */
+export const taskDone = (status) => /^(completed?|done|closed)/i.test(String(status ?? '').trim());
+const TASK_FIELDS = ['subject', 'taskId', 'taskStatus', 'startDate', 'endDate'];
+
 /**
- * The POV report has one row per POV / POC task, so an opportunity can come twice: the task taken is the one whose
- * subject says POC or POV, the latest started; how many there were is kept (povTasks).
+ * The POV report has one row per activity task, so an opportunity can come several times: its POV / POC task (subject
+ * with POC or POV, the latest started) gives the task and the POV dates; its Demo and RFP / RFI tasks are kept as
+ * demoTask and rfpTask (the latest, done or not). An opportunity with no POC task has no task fields at all: a demo's
+ * dates are never taken for the POV's.
  */
 function onePerOpportunity(records) {
   const groups = new Map();
@@ -528,12 +550,21 @@ function onePerOpportunity(records) {
     }
     groups.get(key).push(r);
   }
+  const anySubject = records.some((r) => 'subject' in r);
+  const latest = (rows) => rows.slice().sort((a, b) => String(b.startDate ?? '').localeCompare(String(a.startDate ?? '')))[0];
+  const brief = (r) => (r ? { subject: r.subject ?? '', status: r.taskStatus ?? '', done: taskDone(r.taskStatus), id: r.taskId ?? '', start: r.startDate ?? '', end: r.endDate ?? '' } : null);
   return out.map((key) => {
     const rows = groups.get(key);
-    if (rows.length === 1) return rows[0];
-    const pov = rows.filter((r) => /po[cv]|proof/i.test(r.subject ?? ''));
-    const pick = (pov.length ? pov : rows).slice().sort((a, b) => String(b.startDate ?? '').localeCompare(String(a.startDate ?? '')))[0];
-    return { ...pick, povTasks: rows.length };
+    // Without a Subject column (an older report), the rows are taken as they come, as before.
+    if (!anySubject) return rows.length === 1 ? rows[0] : { ...latest(rows), povTasks: rows.length };
+    const of = (k) => rows.filter((r) => taskKindOf(r.subject) === k);
+    const poc = of('poc');
+    const rec = { ...(poc.length ? latest(poc) : rows[0]) };
+    if (!poc.length) for (const k of TASK_FIELDS) delete rec[k];
+    rec.povTasks = poc.length;
+    rec.demoTask = brief(latest(of('demo')));
+    rec.rfpTask = brief(latest(of('rfp')));
+    return rec;
   });
 }
 export { MEDDIC_KEYS };

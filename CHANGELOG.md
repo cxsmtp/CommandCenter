@@ -2,6 +2,16 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.220 · 2026-12-25
+
+- **Each activity task in the POV report is read for what it is** (by its Subject).
+  - **POC / POV:** gives the POV task and the POV dates, as before.
+  - **Demo:** Demo turns ✅ in the suggested Technical status once the Demo task is completed, 🕓 while it is open. When Technical status says Demo ✅ but the opportunity has no Demo task, the SE is asked to create it in Salesforce.
+  - **RFP / RFI:** adds an RFP/RFI tag, ✅ once its task is completed, 🕓 while it is open.
+  - **A Demo is never taken for the POV.** An opportunity with only a Demo task used to take the Demo's dates as the POV dates; it now has no POV task.
+  - The SFDC data tab shows the Demo and RFP / RFI tasks.
+- **A tag line that lost its emoji** (Salesforce's .xls export writes ✅ as "?") is neither checked nor rewritten. Kendra's own reads take the UTF-8 CSV, which keeps them.
+
 ## 1.0.219 · 2026-12-25
 
 - **T&R and Fusion tags complete themselves when proven in the POV.** In the suggested "Technical status and next steps":
