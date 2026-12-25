@@ -722,12 +722,12 @@ test('Salesforce: a dropped report fills each POV, gaps compare it with the POV,
     const r = await fetch(`${base}/api/salesforce/import`, { method: 'POST', headers: { Cookie: jar.get(who), 'X-Requested-With': 'Kendra', 'X-File-Name': 'report.csv', 'Content-Type': 'text/csv' }, body });
     return { status: r.status, body: await r.json() };
   };
-  const r = await up('se1', csv);
+  // An SE does not bring Salesforce in (what comes from Salesforce is trusted): their manager or an Admin does.
+  assert.equal((await up('se1', csv)).status, 403);
+  const r = await up('vp', csv);
   assert.equal(r.status, 200);
   assert.equal(r.body.matched, 1);
   assert.equal(r.body.unmatched, 1);
-  // Another SE's import cannot touch a POV that is not theirs.
-  assert.equal((await up('se2', csv)).body.matched, 0);
 
   const o = await call('vp', '/api/overview');
   const row = o.body.rows.find((x) => x.id === ids.alpha);
@@ -735,7 +735,7 @@ test('Salesforce: a dropped report fills each POV, gaps compare it with the POV,
   assert.equal(row.sf.amount.value, 420000);
   assert.ok(row.gaps.some((g) => g.key === 'sf-past' || g.key === 'sf-close') === false, 'close date after the POV end: no gap');
 
-  const again = await up('se1', csv.replace('Negotiation', 'Closed Lost'));
+  const again = await up('vp', csv.replace('Negotiation', 'Closed Lost'));
   assert.deepEqual(again.body.detail.matched[0].changes, ['Stage: Negotiation → Closed Lost']);
   const row2 = (await call('vp', '/api/overview')).body.rows.find((x) => x.id === ids.alpha);
   assert.ok(row2.gaps.some((g) => g.key === 'sf-lost' && g.level === 'bad'));

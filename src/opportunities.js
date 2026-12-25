@@ -412,6 +412,12 @@ export class Opportunities {
         kendra.push(`SE: ${this.#users.get(opp.ownerId)?.name ?? '—'} → ${se.name}`);
         opp.ownerId = se.id;
       }
+      // The opportunity's name: what the SE typed in New POV until Salesforce gives it, then Salesforce's.
+      const sfName = text(rec.name ?? '', 200).trim();
+      if (sfName && sfName !== opp.name) {
+        kendra.push(`Opportunity name: ${opp.name || '—'} → ${sfName}`);
+        opp.name = sfName;
+      }
       // The POC task's link, from the report's Activity ID, while the POV has none.
       const taskLink = taskUrlOf(opp.salesforceUrl, rec.taskId);
       if (taskLink && !opp.sfTaskUrl) {
@@ -903,7 +909,7 @@ function applyFields(opp, b) {
   const changed = [];
   const locked = sfLockedKeys(opp);
   const set = (k, v) => {
-    if (v !== undefined && opp[k] !== v && locked.includes(k)) throw fail(409, `${SF_LOCK_LABELS[k]} comes from Salesforce (${k === 'acv' ? 'the opportunity' : k === 'closeQuarter' ? 'the opportunity' : 'the POV task'}): change it in Salesforce, and the next Get Salesforce data brings it here.`);
+    if (v !== undefined && opp[k] !== v && locked.includes(k)) throw fail(409, `${SF_LOCK_LABELS[k]} comes from Salesforce (${['acv', 'closeQuarter', 'name'].includes(k) ? 'the opportunity' : 'the POV task'}): change it in Salesforce, and the next Get Salesforce data brings it here.`);
     if (v !== undefined && opp[k] !== v) {
       opp[k] = v;
       changed.push(k);
@@ -1045,11 +1051,12 @@ export function publicOpp(opp) {
  * The fields Salesforce gives a POV (from the last Get Salesforce data): kept as Salesforce has them and not edited
  * in Kendra, as the next read would bring Salesforce's value back. Changed in Salesforce.
  */
-export const SF_LOCK_LABELS = { startDate: 'POV start', endDate: 'POV end', closeQuarter: 'Closing quarter', acv: 'ACV' };
+export const SF_LOCK_LABELS = { name: 'The opportunity name', startDate: 'POV start', endDate: 'POV end', closeQuarter: 'Closing quarter', acv: 'ACV' };
 export function sfLockedKeys(opp) {
   const sf = opp?.salesforce;
   if (!sf) return [];
   const out = [];
+  if (String(sf.name ?? '').trim()) out.push('name');
   if (/^\d{4}-\d{2}-\d{2}$/.test(sf.startDate ?? '')) out.push('startDate');
   if (/^\d{4}-\d{2}-\d{2}$/.test(sf.endDate ?? '')) out.push('endDate');
   if (/^\d{4}-Q[1-4]$/.test(sf.closeQuarter ?? '')) out.push('closeQuarter');

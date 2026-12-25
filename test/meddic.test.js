@@ -294,7 +294,7 @@ test('what the SE should update in Salesforce: toolchain, success criteria, tech
 
 test('what Salesforce gives a POV is not changed in Kendra', async () => {
   const opp = (await call(`/opportunities/${oppId}`)).body.opportunity;
-  assert.deepEqual(opp.sfLocked.sort(), ['acv', 'closeQuarter', 'endDate', 'startDate']);
+  assert.deepEqual(opp.sfLocked.sort(), ['acv', 'closeQuarter', 'endDate', 'name', 'startDate']);
   const r = await call(`/opportunities/${oppId}`, 'PATCH', { endDate: '2027-03-01' });
   assert.equal(r.status, 409);
   assert.match(r.body.error, /POV end comes from Salesforce/);
@@ -374,31 +374,37 @@ test('the POC task: its link from an Activity ID column, and a partner POV when 
   assert.equal(bad.taskId, undefined);
 });
 
-test('a new POV from its Salesforce link: lookup, preview, and created with what Salesforce says', async () => {
+test('New POV: the link checked, nothing read; the batch read brings Salesforce in and its opportunity name', async () => {
   const NEW = '006AB000007NEWWYA4';
   const link = `https://northwind.lightning.force.com/lightning/r/Opportunity/${NEW}/view`;
   assert.equal((await call(`/salesforce/lookup?url=${encodeURIComponent('https://northwind.lightning.force.com/lightning/r/Account/001AB000001AAAAAAA/view')}`)).status, 400);
-  await call('/meddic-gate', 'PUT', { reports: { pov: { url: 'https://northwind.lightning.force.com/lightning/r/Report/00OAB000000AAAAAAA/view', param: 'fv1' }, meddic: { url: 'https://northwind.lightning.force.com/lightning/r/Report/00OAB000000BBBBBBB/view', param: 'fv0' } } });
   const look = (await call(`/salesforce/lookup?url=${encodeURIComponent(link)}`)).body;
-  assert.equal(look.id, NEW);
-  assert.deepEqual(look.usedBy, []);
-  assert.match(look.pov, new RegExp(`export=1.*pv1=${NEW}$`));
-  assert.match(look.meddic, new RegExp(`pv0=${NEW}$`));
-  const pov = csv([POV_HEAD, povRow({ 'Opp ID': NEW, 'Account name': 'Northwind Retail', 'Opportunity Name': 'Northwind Retail-2027', Subject: 'POC partner', Status: 'In Progress', 'Assigned To: Full Name': 'Nobody Here' })]);
-  const pv = (await call('/salesforce/preview', 'POST', { id: NEW, url: link, pov, meddic: '' })).body;
-  assert.equal(pv.found, true);
-  assert.equal(pv.rec.account, 'Northwind Retail');
-  assert.equal(pv.stage, 'pov');
-  assert.equal(pv.partner, true);
-  assert.equal(pv.se, null);
-  const made = await call('/opportunities', 'POST', { customer: pv.rec.account, name: pv.rec.name, salesforceUrl: link, stage: pv.stage, sfFiles: { pov } });
+  assert.deepEqual(look, { id: NEW, usedBy: [] });
+  assert.equal((await call('/salesforce/preview', 'POST', { id: NEW })).status, 404);
+  const made = await call('/opportunities', 'POST', { customer: 'Northwind Retail', name: 'Retail typed by the SE', salesforceUrl: link, stage: 'technical' });
   assert.equal(made.status, 201);
-  const opp = made.body.opportunity;
-  assert.equal(opp.customer, 'Northwind Retail');
-  assert.equal(opp.closeQuarter, '2027-Q1');
-  assert.equal(opp.acv, 125000);
-  assert.ok(opp.stakeholders.some((s) => s.povRole === 'Account manager' && s.name === 'Ada Account'));
-  assert.ok(opp.sfLocked.includes('acv'));
-  const again = (await call(`/salesforce/lookup?url=${encodeURIComponent(link)}`)).body;
-  assert.equal(again.usedBy[0].customer, 'Northwind Retail');
+  const id = made.body.opportunity.id;
+  assert.equal(made.body.opportunity.name, 'Retail typed by the SE');
+  assert.equal((await call(`/salesforce/lookup?url=${encodeURIComponent(link)}`)).body.usedBy[0].customer, 'Northwind Retail');
+  // The batch read (an Admin here): Salesforce's opportunity name replaces the typed one, and is locked.
+  const r = await upload('POV report.csv', csv([POV_HEAD, povRow({ 'Opp ID': NEW, 'Account name': 'Northwind Retail', 'Opportunity Name': 'Northwind Retail-2027', Status: 'Not Started' })]));
+  assert.equal(r.status, 200);
+  const opp = (await call(`/opportunities/${id}`)).body.opportunity;
+  assert.equal(opp.name, 'Northwind Retail-2027');
+  assert.ok(opp.sfLocked.includes('name'));
+  assert.ok(opp.history.some((h) => /Opportunity name: Retail typed by the SE → Northwind Retail-2027/.test(h.what)));
+  const renamed = await call(`/opportunities/${id}`, 'PATCH', { name: 'Something else' });
+  assert.equal(renamed.status, 409);
+  assert.match(renamed.body.error, /opportunity name comes from Salesforce \(the opportunity\)/);
+});
+
+test('only Admins and managers bring Salesforce in: an SE cannot drop a report or get the helper', async () => {
+  await call('/users', 'POST', { email: 'pat.se@northwind.example', name: 'Pat Se', role: 'associate', password: 'a-long-password-123' });
+  const login = await fetch(`${base}/login`, { method: 'POST', headers: H, body: JSON.stringify({ email: 'pat.se@northwind.example', password: 'a-long-password-123' }) });
+  const se = login.headers.get('set-cookie')?.split(';')[0];
+  assert.ok(se, 'the SE signs in');
+  const drop = await fetch(`${base}/salesforce/import`, { method: 'POST', headers: { 'X-Requested-With': 'Kendra', 'X-File-Name': 'x.csv', 'Content-Type': 'text/csv', Cookie: se }, body: csv([POV_HEAD, povRow()]) });
+  assert.equal(drop.status, 403);
+  const zip = await fetch(`${base}/salesforce/helper.zip`, { headers: { 'X-Requested-With': 'Kendra', Cookie: se } });
+  assert.equal(zip.status, 403);
 });

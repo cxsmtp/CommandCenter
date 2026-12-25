@@ -400,6 +400,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     setInterval(() => gateTick(), 5 * 60_000).unref();
   }
   // Where each POV's Salesforce reports are opened (an Admin sets the two report links and their Opp ID filter).
+  /** Who brings Salesforce in (the batch read, a dropped report): an Admin for every POV, a manager for their team's. */
+  const readsSalesforce = (u) => u.role === 'admin' || users.list().some((x) => x.id !== u.id && users.isBelow(u, x.id));
   /** The Salesforce log: the last 2,000 lines of what each read asked, got and did. */
   const sfTrail = (lines) => {
     const now = new Date().toISOString();
@@ -1382,6 +1384,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       return send(res, 200, { set: Boolean(a), hint: a ? maskEmail(a.address) : '', copy: a?.copy ?? true });
     }
     if (route === 'POST /salesforce/import') {
+      // Brought in by an Admin or a manager only: what comes from Salesforce is trusted (the MEDDIC gate reads it).
+      if (!readsSalesforce(user)) throw fail(403, 'Salesforce data is brought in by an Admin or a manager (Get Salesforce data).');
       const buf = await readRaw(req, 15 * 1048576);
       const r = await importReport(buf, { source: 'file', name: text(decodeURIComponent(req.headers['x-file-name'] ?? 'report'), 200), type: String(req.headers['content-type'] ?? '') }, user);
       audit.record(user, 'salesforce', `Brought in a Salesforce report: ${r.rows} rows, ${r.matched} matched`);
@@ -1425,42 +1429,22 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         return { id: o.id, customer: o.customer, owner: users.get(o.ownerId)?.name ?? '', stage: STAGES[o.stage], state: d.state, why: d.why, disabled: (gate.pov(o.id).disabled ?? []).length, override: d.override, meddic: { known: d.meddic.known, filled: d.meddic.filled, total: d.meddic.total, at: d.meddic.at }, sfId, links: { pov: reportLink(sfReports().pov, sfId), meddic: reportLink(sfReports().meddic, sfId) } };
       });
       const ids = povs.map((p) => p.sfId);
-      return send(res, 200, { all: g.all, team: Boolean(g.managers[user.id]), isAdmin, hasTeam, reports: sfReports(), povs, sfPausedUntil: db.read('sfpause', null) > new Date().toISOString() ? db.read('sfpause', null) : null, lastRead: db.read('sfimports', []).map((x) => x.at).filter(Boolean).sort().pop() ?? null, batches: { pov: batchLinks(sfReports().pov, ids), meddic: batchLinks(sfReports().meddic, ids), povs: ids.filter(Boolean).length, missing: povs.filter((p) => !p.sfId).length, unlinked: povs.filter((p) => !p.sfId).map((p) => ({ id: p.id, customer: p.customer, owner: p.owner })) } });
+      return send(res, 200, { all: g.all, team: Boolean(g.managers[user.id]), isAdmin, hasTeam, reads: readsSalesforce(user), reports: sfReports(), povs, sfPausedUntil: db.read('sfpause', null) > new Date().toISOString() ? db.read('sfpause', null) : null, lastRead: db.read('sfimports', []).map((x) => x.at).filter(Boolean).sort().pop() ?? null, batches: { pov: batchLinks(sfReports().pov, ids), meddic: batchLinks(sfReports().meddic, ids), povs: ids.filter(Boolean).length, missing: povs.filter((p) => !p.sfId).length, unlinked: povs.filter((p) => !p.sfId).map((p) => ({ id: p.id, customer: p.customer, owner: p.owner })) } });
     }
     // ——— The Kendra Salesforce helper (a browser extension): Kendra reads the Salesforce exports with the person's own
     // signed-in Salesforce, with no file to drop. Built for this server's address, so it runs on this Kendra only. ———
-    // ——— A new POV from its Salesforce opportunity link (anyone who creates opportunities) ———
-    // The link checked (an opportunity, not on another POV) and the two report exports for that one opportunity, read
-    // in the person's own browser by the helper with their own Salesforce sign-in.
+    // ——— New POV: its Salesforce opportunity link checked (an opportunity, not on another POV). Nothing is read from
+    // Salesforce here: the next batch read by an Admin or a manager brings the opportunity in. ———
     if (route === 'GET /salesforce/lookup') {
       if (!users.can(user, 'opps.create', fullSettings())) throw fail(403, 'Your role may not create opportunities.');
       const link = String(url.searchParams.get('url') ?? '').trim();
       const id = opportunityIdOf(link);
       if (!id) throw fail(400, 'This is not a Salesforce opportunity link: open the opportunity in Salesforce and copy its address (it has /Opportunity/006… in it).');
       const usedBy = opps.raw().filter((o) => sameId(opportunityIdOf(o.salesforceUrl), id)).map((o) => ({ customer: o.customer, owner: users.get(o.ownerId)?.name ?? '', id: opps.visible(user).some((v) => v.id === o.id) ? o.id : null }));
-      const r = sfReports();
-      return send(res, 200, { id, usedBy, pov: r.pov?.url ? exportLink(r.pov, id) : '', meddic: r.meddic?.url ? exportLink(r.meddic, id) : '' });
-    }
-    // What Salesforce says about that one opportunity (from the exports the helper read), nothing saved.
-    if (route === 'POST /salesforce/preview') {
-      if (!users.can(user, 'opps.create', fullSettings())) throw fail(403, 'Your role may not create opportunities.');
-      const b = await readBody(req);
-      const id = String(b.id ?? '');
-      const rec = recordsOf(readCsv(String(b.pov ?? ''))).records.find((x) => sameId(x.id, id)) ?? null;
-      if (!rec) return send(res, 200, { found: false });
-      let meddic = null;
-      try {
-        const loose = (v) => String(v ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
-        meddic = b.meddic ? recordsOf(readCsv(String(b.meddic))).records.find((x) => sameId(x.id, id) || (loose(x.name) === loose(rec.name) && (!x.account || loose(x.account) === loose(rec.account)))) ?? null : null;
-      } catch {}
-      const se = opps.sfSeOf({ salesforce: rec });
-      const status = String(rec.taskStatus ?? '');
-      const stage = /^in\s*progress/i.test(status) ? 'pov' : /^(completed|closed|done)/i.test(status) ? 'completed' : 'technical';
-      return send(res, 200, { found: true, rec, meddic, se: se ? { id: se.id, name: se.name } : null, stage, partner: isPartnerPov(rec), taskUrl: taskUrlOf(String(b.url ?? ''), rec.taskId), meddicCheck: meddic ? meddicOf({ ...meddic, meddicAt: new Date().toISOString() }) : null });
+      return send(res, 200, { id, usedBy });
     }
     if (route === 'GET /salesforce/helper.zip') {
-      // Reading one's own opportunity (the new-POV wizard) needs the helper too; reading every POV stays an Admin's.
-      if (!users.can(user, 'opps.create', fullSettings())) throw fail(403, 'Your role may not create opportunities.');
+      if (!readsSalesforce(user)) throw fail(403, 'The helper is for Admins and managers, who read Salesforce for their POVs.');
       const host = String(req.headers.host ?? '').replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
       if (!/^[A-Za-z0-9.-]+$/.test(host)) throw fail(400, 'This address cannot be used for the helper.');
       const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'sf-helper');
@@ -1484,13 +1468,13 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     }
     // ——— The Salesforce log (Admins): each Get Salesforce data, line by line, to read, copy or download ———
     if (route === 'GET /salesforce/log') {
-      if (user.role !== 'admin') throw fail(403, 'Only an Admin reads the Salesforce log.');
+      if (!readsSalesforce(user)) throw fail(403, 'Only an Admin or a manager reads the Salesforce log.');
       const lines = db.read('sflog', []);
       if (url.searchParams.get('as') === 'text') return file(res, `Kendra Salesforce log ${new Date().toISOString().slice(0, 10)}.txt`, 'text/plain; charset=utf-8', Buffer.from(lines.map((l) => `${l.at} ${l.level.toUpperCase().padEnd(5)} ${l.text}`).join('\n') + '\n'), { 'Cache-Control': 'no-store' });
       return send(res, 200, { lines });
     }
     if (route === 'POST /salesforce/log') {
-      if (user.role !== 'admin') throw fail(403, 'Only an Admin writes the Salesforce log.');
+      if (!readsSalesforce(user)) throw fail(403, 'Only an Admin or a manager writes the Salesforce log.');
       const b = await readBody(req);
       if (b.pause) {
         const until = new Date(Date.now() + 60 * 60_000).toISOString();
@@ -2877,19 +2861,6 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
           try {
             opps.upsertItem(user, opp.id, kind, item, fullSettings());
           } catch {}
-        }
-      }
-      // From Salesforce (the wizard read the opportunity's two reports): applied to this POV only, as a read would.
-      if (b.sfFiles && typeof b.sfFiles === 'object') {
-        for (const [k, name] of [['pov', 'POV report.csv'], ['meddic', 'MEDDIC report.csv']]) {
-          const t = String(b.sfFiles[k] ?? '');
-          if (!t) continue;
-          try {
-            const r = await importReport(Buffer.from(t, 'utf8'), { source: 'wizard', name, type: 'text/csv' }, user, opp.id);
-            sfTrail([{ text: `server: new POV ${opp.customer}: ${name} ${r.matched ? 'applied' : 'not matched'} (by ${user.name})` }]);
-          } catch (e) {
-            sfTrail([{ level: 'warn', text: `server: new POV ${opp.customer}: ${name} not read: ${e.message}` }]);
-          }
         }
       }
       opp = opps.get(opp.id);

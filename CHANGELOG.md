@@ -2,6 +2,19 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.207 · 2026-12-25
+
+**New POV without reading Salesforce; Salesforce brought in by Admins and managers only**
+
+- New POV is one short form: the opportunity's Salesforce link (checked: an opportunity link, and not the link of
+  another POV), the customer, the opportunity name and the POC task link. Nothing is read from Salesforce there
+- The batch read (Get Salesforce data) brings in the rest, and Salesforce's opportunity name replaces the one typed
+  (then it is locked like the other Salesforce fields; the change is in the POV's history)
+- Managers read Salesforce for their team's POVs (Read everything from Salesforce, the Salesforce log, the helper), and
+  see Get Salesforce data in the left menu; an Admin for every POV
+- Only Admins and managers bring Salesforce data in (a dropped report too), so what comes from Salesforce, the MEDDIC
+  gate's included, can be trusted
+
 ## 1.0.206 · 2026-12-25
 
 **Next works again in the wizard; helper 1.8.0 sees "no access"**

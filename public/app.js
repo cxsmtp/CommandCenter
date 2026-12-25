@@ -108,7 +108,7 @@ const ICON = {
   ftr: svg('<rect x="3.5" y="5" width="17" height="12" rx="2"/><path d="M8 21h8M12 17v4M7.5 13l3-3 2 2 4-4"/>'),
 };
 // As in the FTR command center: a short menu; People, Teams, Capabilities, the Audit log and the rest are in Settings.
-const NAV = [['Work', [['dashboard', ICON.dashboard, 'Portfolio'], ['insights', ICON.insights, 'Insights'], ['audit', ICON.audit, 'Audit', 'audit.view'], ['settings/meddic', ICON.cloud, 'Get Salesforce data', 'settings.manage'], ['settings', ICON.settings, 'Settings']]]];
+const NAV = [['Work', [['dashboard', ICON.dashboard, 'Portfolio'], ['insights', ICON.insights, 'Insights'], ['audit', ICON.audit, 'Audit', 'audit.view'], ['settings/meddic', ICON.cloud, 'Get Salesforce data', ['settings.manage', 'opps.edit.team']], ['settings', ICON.settings, 'Settings']]]];
 
 // The Kendra mark; its tooltip says what the name means.
 const KENDRA_MEANING = 'Kendra (केन्द्र, Sanskrit for “centre”): the centre for the best solution engineers to manage the growth.';
@@ -129,7 +129,7 @@ function shell() {
   root.innerHTML = `<div class="shell">
     <nav class="nav" id="nav" aria-label="Main">
       <div class="brand" title="${KENDRA_MEANING}">${markHtml()}<span><span class="brand-name">${esc(state.session.settings.orgName || 'Kendra')}</span><span class="brand-tag">${esc(state.session.settings.brand?.tagline ?? 'One line of sight')}</span></span></div>
-      <div class="nav-main">${NAV[0][1].filter(([, , , need]) => !need || can(need)).map(([id, ico, label]) => `<a href="#/${id}" ${(id.includes('/') ? location.hash === `#/${id}` : r.view === id && !(id === 'settings' && location.hash === '#/settings/meddic')) || (id === 'dashboard' && r.view === 'opp') ? 'aria-current="page"' : ''}><span class="ico">${ico}</span>${label}${id === 'dashboard' && attention ? `<span class="badge-n" title="Need attention">${attention}</span>` : ''}</a>`).join('')}</div>
+      <div class="nav-main">${NAV[0][1].filter(([, , , need]) => !need || [need].flat().some((n) => can(n))).map(([id, ico, label]) => `<a href="#/${id}" ${(id.includes('/') ? location.hash === `#/${id}` : r.view === id && !(id === 'settings' && location.hash === '#/settings/meddic')) || (id === 'dashboard' && r.view === 'opp') ? 'aria-current="page"' : ''}><span class="ico">${ico}</span>${label}${id === 'dashboard' && attention ? `<span class="badge-n" title="Need attention">${attention}</span>` : ''}</a>`).join('')}</div>
       <div class="nav-low">
         <div class="nav-guide" id="navGuide"></div>
         ${state.session.linked?.ftr ? `<a href="/link/ftr?to=%2F" target="_blank" rel="noopener" title="The FTR Credits Command Center, signed in as you"><span class="ico">${ICON.ext}</span>FTR command center</a>` : ''}
