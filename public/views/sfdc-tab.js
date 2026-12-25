@@ -46,6 +46,8 @@ const POV_FIELDS = [
   ['Development languages', (s) => s.languages],
   ['Success criteria met', (s) => s.successMet],
 ];
+const TOOLS = [['scm', 'Source repository'], ['ide', 'IDE'], ['bugTracking', 'Bug tracking'], ['dashboard', 'Dashboard'], ['build', 'Build management'], ['languages', 'Development languages']];
+const TOOL_LABELS = TOOLS.map(([, l]) => l);
 const money = (n) => (Number.isFinite(n) ? acvText(n) || '$0' : '');
 const para = (v) => esc(String(v ?? '')).replace(/\n/g, '<br>');
 
@@ -109,7 +111,14 @@ export async function mountSfdc(box, oppId) {
       return;
     }
     const flags = d.flags.filter((f) => f.key !== 'meddic');
-    const rows = POV_FIELDS.map(([label, get]) => [label, get(s)]).filter(([, v]) => v !== undefined && v !== null && v !== '');
+    const rows = POV_FIELDS.map(([label, get]) => [label, get(s)]).filter(([l, v]) => !TOOL_LABELS.includes(l) && v !== undefined && v !== null && v !== '');
+    // The toolchain always shows, and says why a field is blank: empty on the POV task, or never read.
+    const povRead = s.subject !== undefined || s.taskStatus !== undefined || s.startDate !== undefined;
+    for (const [key, label] of TOOLS) {
+      const v = s[key];
+      if (v) rows.push([label, v]);
+      else rows.push([label, { why: key in s ? 'Empty in Salesforce: fill it on the POV task' : povRead ? 'Not in the POV report: add the column to the report' : 'Not read: the POV report has had no row for this opportunity (see Get Salesforce data)' }]);
+    }
     box.innerHTML = `${gatePanel()}
       ${(d.updates ?? []).length ? `<section class="panel"><div class="head"><h3>Update in Salesforce</h3></div><div class="body">
         <p class="small muted" style="margin:0 0 8px">Kendra knows more than Salesforce here. Copy each value into the POV task or the opportunity in Salesforce; the next read checks it.</p>
@@ -120,7 +129,7 @@ export async function mountSfdc(box, oppId) {
       ${meddicPanel()}
       ${s.techStatus !== undefined ? `<section class="panel"><div class="head"><h3>Technical status and next steps</h3><span class="small muted">mandatory in Salesforce</span></div><div class="body">${s.techStatus ? `<p style="margin:0">${para(s.techStatus)}</p>` : '<p class="bad-t" style="margin:0">Empty</p>'}</div></section>` : ''}
       <section class="panel"><div class="head"><h3>From Salesforce</h3><span class="small muted">brought in ${esc(when(s.importedAt))}${s.file ? ` · ${esc(s.file)}` : ''}${d.taskUrl ? ` · <a href="${esc(d.taskUrl)}" target="_blank" rel="noopener">Open the POV task in Salesforce</a>` : ' · <span title="Add the Classic URL column (the POC task’s address) to the POV report">no task link yet</span>'}</span></div>
-        <div class="table-wrap"><table><thead><tr><th>Field</th><th>In Salesforce</th></tr></thead><tbody>${rows.map(([l, v]) => `<tr><td>${esc(l)}</td><td>${para(v)}</td></tr>`).join('')}</tbody></table></div>
+        <div class="table-wrap"><table><thead><tr><th>Field</th><th>In Salesforce</th></tr></thead><tbody>${rows.map(([l, v]) => `<tr><td>${esc(l)}</td><td>${v?.why ? `<span class="warn-t">${esc(v.why)}</span>` : para(v)}</td></tr>`).join('')}</tbody></table></div>
         <p class="small muted" style="margin:8px 12px">Salesforce fills the POV’s dates, closing quarter and ACV (new business + upsell), and the toolchain while the POV has none. Everything it changes is in the POV’s history.</p>
       </section>`;
     wire();

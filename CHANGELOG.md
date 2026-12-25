@@ -2,6 +2,10 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.231 · 2026-12-25
+
+- **The SFDC data tab always shows the toolchain.** Source repository, IDE, Bug tracking, Dashboard, Build management and Development languages used to be left out when they had no value. Each now shows, and when it has no value it says why: empty on the POV task in Salesforce, not a column of the POV report, or not read because the POV report has had no row for this opportunity.
+
 ## 1.0.230 · 2026-12-25
 
 - **Get Salesforce data keeps the last read's results on screen.** What each file brought in, and the POVs the POV report did not return, used to go away when the page redrew a moment later. They now stay, with the time of the read, until the next read, even if you leave the page or reload it.
