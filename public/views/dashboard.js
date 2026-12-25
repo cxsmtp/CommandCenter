@@ -351,7 +351,8 @@ function projectionCell(r) {
 }
 
 /** The opportunity's name, opening its Salesforce opportunity in a new tab when it has the link. */
-const oppName = (r) => (r.salesforceUrl ? `<b class="opp-link" role="link" tabindex="0" data-task="${esc(r.salesforceUrl)}" title="Open the opportunity in Salesforce">${esc(r.customer)} <span class="small">↗</span></b>` : `<b>${esc(r.customer)}</b>`);
+const partnerTag = (r) => (r.partner ? ` <span class="badge" title="Partner POV: the POC task in Salesforce says “${esc(r.pocTask ?? '')}”">Partner</span>` : '');
+const oppName = (r) => (r.salesforceUrl ? `<b class="opp-link" role="link" tabindex="0" data-task="${esc(r.salesforceUrl)}" title="Open the opportunity in Salesforce">${esc(r.customer)} <span class="small">↗</span></b>` : `<b>${esc(r.customer)}</b>`) + partnerTag(r);
 /** The POV's SFDC task link, under the SE's name: opens Salesforce in a new tab (a span, as it sits inside a link). */
 const taskLink = (r) => (r.sfTaskUrl ? `<span class="small task-link" role="link" tabindex="0" data-task="${esc(r.sfTaskUrl)}" title="Open the POV's task in Salesforce">task ↗</span>${pen(r, 'task', 'the SFDC task link')}` : ['won', 'lost', 'cancelled'].includes(r.stage) ? '' : state.editable?.has(r.id) ? `<button type="button" class="ie-add" data-ie="task" data-id="${esc(r.id)}" title="No SFDC task link yet: add it here">+ task link</button>` : '<span class="small warn-t" title="No SFDC task link yet">no task link</span>');
 /** A pencil beside what can be changed right here, for those who may change the POV. */
@@ -377,7 +378,7 @@ const COLS = [
   { key: 'povdays', label: 'Days', tip: 'Days left (or over) of the POV; planned POVs show the days to their start', on: true, num: true, filter: 'num', v: (r) => (['pov', 'technical', 'discovery', 'first_call', 'on_hold'].includes(r.stage) ? r.daysLeft : null), html: daysCell },
   { key: 'progress', label: 'Criteria', on: true, num: true, filter: 'num', v: (r) => (r.progress.total ? Math.round((100 * r.progress.met) / r.progress.total) : null), html: progressCell },
   { key: 'licence', label: 'Tenant dates', short: 'Tenant', on: true, filter: 'text', v: (r) => r.live?.summary?.license?.end ?? (r.tenant ? '' : 'none'), html: licenceCell },
-  { key: 'customer', label: 'Customer', on: false, filter: 'text', v: (r) => r.customer, html: (r) => `<b>${esc(r.customer)}</b>${r.name && r.name !== r.customer ? `<div class="small muted">${esc(r.name)}</div>` : ''}` },
+  { key: 'customer', label: 'Customer', on: false, filter: 'text', v: (r) => r.customer, html: (r) => `<b>${esc(r.customer)}</b>${partnerTag(r)}${r.name && r.name !== r.customer ? `<div class="small muted">${esc(r.name)}</div>` : ''}` },
   { key: 'se', label: 'SE', on: false, filter: 'select', v: (r) => r.owner.name, html: (r) => nameChip(r.owner.name) },
   { key: 'am', label: 'Account manager', short: 'AM', tip: 'Account manager: as on the POV team (Customer tab), else as picked in the FTR command center, else the opportunity owner in the Salesforce report', on: true, filter: 'select', v: (r) => r.accountManager?.name ?? '', html: (r) => `${r.accountManager ? nameChip(r.accountManager.name, { email: r.accountManager.email, note: { report: 'from Salesforce', ftr: 'from the FTR command center' }[r.accountManager.from] ?? 'account manager' }) : '<span class="muted">—</span>'}${pen(r, 'am', 'the account manager')}` },
   { key: 'amFrom', label: 'Account manager from', short: 'AM from', tip: 'Where the account manager comes from: the POV team, the FTR command center or the Salesforce report', on: false, filter: 'select', v: (r) => (r.accountManager ? ({ report: 'Salesforce', ftr: 'FTR command center', team: 'POV team' })[r.accountManager.from] ?? 'POV team' : '') },

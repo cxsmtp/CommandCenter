@@ -17,7 +17,7 @@ import { Backups } from './backups.js';
 import { Trail } from './trail.js';
 import { Watchdog, healthChecks } from './health.js';
 import { sfUpdatesOf } from './sf-updates.js';
-import { readTable, readCsv, recordsOf, matchRecords, logMessage, opportunityIdOf, meddicOf, sfFlagsOf, taskTenantFlags, SF_LABELS } from './salesforce.js';
+import { readTable, readCsv, recordsOf, matchRecords, logMessage, opportunityIdOf, meddicOf, sfFlagsOf, taskTenantFlags, taskUrlOf, isPartnerPov, SF_LABELS } from './salesforce.js';
 import { MeddicGate, OVERRIDE_DAYS } from './meddic-gate.js';
 import { SfMailbox } from './sf-mailbox.js';
 import { Templates } from './templates.js';
@@ -926,6 +926,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       live,
       alerts: alertsOf(opp, live, now),
       sfLocked: sfLockedKeys(opp),
+      partner: isPartnerPov(opp.salesforce),
+      pocTask: opp.salesforce?.subject ?? null,
       muted,
       mute: opp.mute,
       insightsOff: opp.insightsOff === true,
@@ -1435,11 +1437,11 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const manifest = {
         manifest_version: 3,
         name: 'Kendra Salesforce helper',
-        version: '1.6.0',
+        version: '1.7.0',
         description: `Lets Kendra (${host}) read Salesforce report exports with your own Salesforce sign-in. It reads nothing else.`,
         background: { service_worker: 'background.js' },
         host_permissions: ['https://*.my.salesforce.com/*', 'https://*.lightning.force.com/*'],
-        permissions: ['scripting'],
+        permissions: ['scripting', 'downloads'],
         content_scripts: [{ matches: [`https://${host}/*`, `http://${host}/*`], js: ['content.js'], run_at: 'document_start' }],
       };
       const { default: JSZip } = await import('jszip');
@@ -3303,6 +3305,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
             meddic: meddicOf(sf),
             flags: sfFlagsOf(sf, { running, ownerName: owner?.name ?? '', tenant: raw.tenant ? monitor.tenantLife(raw.id) : null }),
             updates: sfUpdatesOf(raw, { ownerName: owner?.name ?? '' }),
+            taskUrl: taskUrlOf(raw.salesforceUrl, raw.salesforce?.taskId),
+            partner: isPartnerPov(raw.salesforce),
             gate: { state: d.state, why: d.why, applies: gateApplies(raw), disabled: (p.disabled ?? []).length, disabledUsers: canEdit ? (p.disabled ?? []).map((x) => x.email || x.username) : [], since: p.since ?? null, lastCheck: p.lastCheck ?? null, error: p.error ?? '', override: d.override, history: [...(p.history ?? [])].reverse().slice(0, 20) },
             canOverride: canEdit,
             overrideDays: OVERRIDE_DAYS,

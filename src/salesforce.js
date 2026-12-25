@@ -33,6 +33,7 @@ export const SF_FIELDS = {
   lastActivity: ['last activity', 'last activity date', 'last modified date'],
   // The POV report (one row per POV / POC task on the opportunity).
   subject: ['subject', 'task subject'],
+  taskId: ['activity id', 'task id', 'activity: activity id', 'task: task id'],
   taskStatus: ['status', 'task status'],
   se: ['assigned to: full name', 'assigned to', 'solution engineer'],
   closeQuarter: ['closed quarter', 'close quarter', 'fiscal period'],
@@ -421,6 +422,8 @@ export function recordsOf(rows) {
     for (const k of ['acvNew', 'acvUpsell', 'acvRenewal']) if (m.cols[k] !== undefined) rec[k] = amountOf(get(k))?.value ?? 0;
     if (m.cols.demos !== undefined) rec.demos = /^(1|true|yes|checked|x|✓|✔)$/i.test(get('demos'));
     if (get('closeQuarter')) rec.closeQuarter = quarterOf(get('closeQuarter'));
+    // The POV task's own ID (an "Activity ID" column): kept only when it is a Salesforce task ID.
+    if (/^00T[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$/.test(get('taskId'))) rec.taskId = get('taskId');
     if (get('probability')) rec.probability = Number(get('probability').replace(/[^0-9.]/g, '')) || 0;
     out.push(rec);
   }
@@ -460,6 +463,21 @@ function onePerOpportunity(records) {
   });
 }
 export { MEDDIC_KEYS };
+
+/** A partner POV: someone wrote "partner" in the POC task's subject in Salesforce. */
+export const isPartnerPov = (sf) => /partner/i.test(String(sf?.subject ?? ''));
+
+/** The POV task's page in Salesforce (Lightning), on the org of the POV's opportunity link. */
+export function taskUrlOf(salesforceUrl, taskId) {
+  if (!taskId) return null;
+  try {
+    const h = new URL(salesforceUrl).hostname.toLowerCase();
+    const org = /^([a-z0-9-]+)(?:\.[a-z0-9-]+)*?\.(?:my\.salesforce\.com|lightning\.force\.com)$/.exec(h)?.[1];
+    return org ? `https://${org}.lightning.force.com/lightning/r/Task/${taskId}/view` : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Which POV each record belongs to: by ID first, else by opportunity name with the customer. */
 export function matchRecords(records, opps) {

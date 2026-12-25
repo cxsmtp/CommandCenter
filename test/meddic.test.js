@@ -359,3 +359,17 @@ test("Salesforce's code limit holds reads for an hour, and Try anyway lifts it",
   await call('/salesforce/log', 'POST', { unpause: true, lines: [] });
   assert.equal((await call('/meddic-gate')).body.sfPausedUntil, null);
 });
+
+test('the POC task: its link from an Activity ID column, and a partner POV when its subject says partner', async () => {
+  const { recordsOf, taskUrlOf, isPartnerPov } = await import('../src/salesforce.js');
+  const head = [...POV_HEAD, 'Activity ID'];
+  const row = [...povRow({ Subject: 'POC - Partner led' }), '00TAB000001abcdEAA'];
+  const [rec] = recordsOf([head, row]).records;
+  assert.equal(rec.taskId, '00TAB000001abcdEAA');
+  assert.ok(isPartnerPov(rec));
+  assert.ok(!isPartnerPov({ subject: 'POC' }));
+  assert.equal(taskUrlOf('https://northwind.my.salesforce.com/006AB000001XyZ1YAK', rec.taskId), 'https://northwind.lightning.force.com/lightning/r/Task/00TAB000001abcdEAA/view');
+  assert.equal(taskUrlOf('https://northwind.lightning.force.com/lightning/r/Opportunity/006AB000001XyZ1YAK/view', rec.taskId), 'https://northwind.lightning.force.com/lightning/r/Task/00TAB000001abcdEAA/view');
+  const [bad] = recordsOf([head, [...povRow(), 'not an id']]).records;
+  assert.equal(bad.taskId, undefined);
+});

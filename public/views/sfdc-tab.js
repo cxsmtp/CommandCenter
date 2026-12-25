@@ -26,7 +26,7 @@ const POV_FIELDS = [
   ['Account manager', (s) => s.owner],
   ['SE (assigned to)', (s) => s.se],
   ['Closed quarter', (s) => s.closeQuarter],
-  ['POV task', (s) => [s.subject, s.taskStatus].filter(Boolean).join(' · ') + (s.povTasks > 1 ? ` (${s.povTasks} POV tasks; the latest started is used)` : '')],
+  ['POC task (the POV)', (s) => [s.subject, s.taskStatus].filter(Boolean).join(' · ') + (/partner/i.test(s.subject ?? '') ? ' · Partner POV' : '') + (s.povTasks > 1 ? ` (${s.povTasks} POC tasks; the latest started is used)` : '')],
   ['POV dates', (s) => (s.startDate || s.endDate ? `${s.startDate ? day(s.startDate) : '—'} → ${s.endDate ? day(s.endDate) : '—'}` : '')],
   ['Primary solution', (s) => s.primarySolution],
   ['Secondary solution', (s) => s.secondarySolution],
@@ -109,7 +109,7 @@ export async function mountSfdc(box, oppId) {
       ${flags.length ? `<section class="panel"><div class="head"><h3>Needs attention</h3></div><div class="body"><ul class="sf-flags">${flags.map((f) => `<li class="${f.level === 'bad' ? 'bad-t' : 'warn-t'}">${esc(f.text)}</li>`).join('')}</ul></div></section>` : ''}
       ${meddicPanel()}
       ${s.techStatus !== undefined ? `<section class="panel"><div class="head"><h3>Technical status and next steps</h3><span class="small muted">mandatory in Salesforce</span></div><div class="body">${s.techStatus ? `<p style="margin:0">${para(s.techStatus)}</p>` : '<p class="bad-t" style="margin:0">Empty</p>'}</div></section>` : ''}
-      <section class="panel"><div class="head"><h3>From Salesforce</h3><span class="small muted">brought in ${esc(when(s.importedAt))}${s.file ? ` · ${esc(s.file)}` : ''}</span></div>
+      <section class="panel"><div class="head"><h3>From Salesforce</h3><span class="small muted">brought in ${esc(when(s.importedAt))}${s.file ? ` · ${esc(s.file)}` : ''}${d.taskUrl ? ` · <a href="${esc(d.taskUrl)}" target="_blank" rel="noopener">Open the POV task in Salesforce</a>` : ' · <span title="Add the Activity ID column to the POV report">no task link yet</span>'}</span></div>
         <div class="table-wrap"><table><thead><tr><th>Field</th><th>In Salesforce</th></tr></thead><tbody>${rows.map(([l, v]) => `<tr><td>${esc(l)}</td><td>${para(v)}</td></tr>`).join('')}</tbody></table></div>
         <p class="small muted" style="margin:8px 12px">Salesforce fills the POV’s dates, closing quarter and ACV (new business + upsell), and the toolchain while the POV has none. Everything it changes is in the POV’s history.</p>
       </section>`;

@@ -2,6 +2,20 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.204 · 2026-12-25
+
+**Helper 1.7.0: carries on after the code by itself; the POC task link; partner POVs**
+
+- After the verification code, Salesforce downloads the report in its tab and the tab stays on the verification
+  page: the helper now sees the sign-in is done (it asks for the file quietly every 10 seconds, without following a
+  redirect, so no code is sent) and carries on, with no refresh and no second Read. The file that tab downloads is
+  cancelled and taken off the downloads list, so no copy of the report is left in Downloads (one more permission)
+- Less work while waiting: the Salesforce tab's page is read once per page it loads (it was every 2 seconds), and
+  the open Salesforce log is refreshed every 3 seconds
+- The POC task (the POV, in Salesforce): with an Activity ID column in the POV report, the SFDC data tab links to the
+  task in Salesforce
+- A POC task whose subject says "partner" is a partner POV: marked Partner on the Portfolio and on the SFDC data tab
+
 ## 1.0.203 · 2026-12-24
 
 **Helper 1.6.0: reads what the Salesforce tab shows**

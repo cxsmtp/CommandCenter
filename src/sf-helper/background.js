@@ -55,11 +55,13 @@ async function peek(tabId) {
  * Waits until the tab is off the sign-in and verification pages (or closed), up to 10 minutes: 'through', 'limit'
  * (Salesforce will not send a code now: no use waiting) or 'timeout'.
  */
-async function waitForTab(tabId, port) {
+async function waitForTab(tabId, port, url) {
   const until = Date.now() + 10 * 60_000;
   let last = '';
   let saidAt = 0;
   let lastShows = '';
+  let peekedFor = '';
+  let checkedAt = Date.now();
   while (Date.now() < until) {
     await sleep(2000);
     let tab;
@@ -67,28 +69,54 @@ async function waitForTab(tabId, port) {
       tab = await chrome.tabs.get(tabId);
     } catch {
       say(port, 'the Salesforce tab was closed: trying the files');
-      return 'through';
+      return { how: 'through' };
     }
-    const url = tab.url || tab.pendingUrl || '';
-    const where = url ? new URL(url).pathname : '(a page outside Salesforce, e.g. Okta)';
+    const tabUrl = tab.url || tab.pendingUrl || '';
+    const where = tabUrl ? new URL(tabUrl).pathname : '(a page outside Salesforce, e.g. Okta)';
     if (where !== last || Date.now() - saidAt > 60_000) {
       say(port, `Salesforce tab is on ${where}${tab.status === 'loading' ? ' (loading)' : ''}`);
       last = where;
       saidAt = Date.now();
     }
-    if (url && SF_HOST.test(new URL(url).hostname) && !VERIFY.test(url) && tab.status === 'complete') return 'through';
-    if (tab.status === 'complete') {
+    if (tabUrl && SF_HOST.test(new URL(tabUrl).hostname) && !VERIFY.test(tabUrl) && tab.status === 'complete') return { how: 'through' };
+    // Once the code is accepted, Salesforce sends the tab the file itself: a download, so the tab stays on the
+    // verification page. Every 10 seconds the helper asks for the file quietly (without following a redirect, so no
+    // code is sent): when it comes, the sign-in is done.
+    if (Date.now() - checkedAt > 10_000) {
+      checkedAt = Date.now();
+      const r = await fetchOne(url, { follow: false }).catch(() => null);
+      if (r?.ok) {
+        say(port, 'Salesforce let us in (the file came while the tab stayed on its page)');
+        return { how: 'through', r };
+      }
+    }
+    // What the tab shows is read once per page it loads (not over and over: reading a page is not free).
+    const key = `${tabUrl}|${tab.status}`;
+    if (tab.status === 'complete' && key !== peekedFor) {
+      peekedFor = key;
+      await sleep(800);
       const shows = await peek(tabId);
       if (shows !== lastShows) {
         port.postMessage({ tabState: shows });
         if (shows !== 'unknown') say(port, `the Salesforce tab shows: ${{ limit: "Salesforce's limit: it cannot send a code now (too many in the last hour)", code: 'the verification code is asked', signin: 'the sign-in', other: 'another page' }[shows]}`);
         lastShows = shows;
       }
-      if (shows === 'limit') return 'limit';
+      if (shows === 'limit') return { how: 'limit' };
     }
   }
-  return 'timeout';
+  return { how: 'timeout' };
 }
+
+// The file the Salesforce tab downloads once the code is accepted is the same report the helper fetches: it is
+// cancelled and taken off the downloads list, so no copy of the report is left in the Downloads folder.
+chrome.downloads?.onCreated.addListener((item) => {
+  if (!loginTab) return;
+  const u = item.finalUrl || item.url || '';
+  if (allowed(u) || (item.tabId !== undefined && item.tabId === loginTab?.id)) {
+    chrome.downloads.cancel(item.id).catch(() => {});
+    chrome.downloads.erase({ id: item.id }).catch(() => {});
+  }
+});
 
 let loginTab = null;
 const MAX_CODES = 2;
@@ -123,7 +151,8 @@ async function run(urls, port) {
       port.postMessage({ login: true, file: i + 1, again: codes > 1 });
       say(port, `sign-in or verification code needed on file ${i + 1}${codes > 1 ? ' (again: Salesforce no longer trusted the session)' : ''}: opened it in a Salesforce tab (the one code is sent there); the other files wait`);
       if (!loginTab) loginTab = await chrome.tabs.create({ url });
-      const how = await waitForTab(loginTab.id, port);
+      const waited = await waitForTab(loginTab.id, port, url);
+      const how = waited.how;
       if (loginTab) {
         chrome.tabs.remove(loginTab.id).catch(() => {});
         loginTab = null;
@@ -136,7 +165,7 @@ async function run(urls, port) {
         stopRest(i + 1, 'Not asked: the read stopped');
         break;
       }
-      r = await fetchOne(url, { follow: false }).catch((e) => ({ ok: false, why: `The helper could not reach Salesforce: ${String(e.message || e)}` }));
+      r = waited.r ?? (await fetchOne(url, { follow: false }).catch((e) => ({ ok: false, why: `The helper could not reach Salesforce: ${String(e.message || e)}` })));
       say(port, `after the sign-in: ${line(i, r)}`);
       if (r.login) {
         say(port, 'Salesforce still wants a sign-in or code after the tab: stopped, so that it sends no more codes');
