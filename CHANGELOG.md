@@ -2,6 +2,16 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.210 · 2026-12-25
+
+- **Trials not in Kendra.** A third Salesforce report, the trials report, lists the opportunities with a trial (Opportunity ID, Sales Engineer, Trial Status…). An Admin sets its link under Get Salesforce data → The Salesforce reports.
+  - Every read now brings it in first, then asks the POV report about those opportunities too, so Kendra knows whether each one has its POC task.
+  - Trials that no POV in Kendra holds are listed on the Portfolio of Admins and managers, under **Trials not in Kendra**: customer, opportunity, SE, account manager, stage, closing quarter, ACV, trial status and POC task.
+  - **Add to Kendra** makes the POV for its SE (or for one you choose when the SE's name is not in Kendra). It fills in at once what Salesforce has: customer, opportunity name, account manager, closing quarter, ACV, and the POC task with its dates when there is one. The next read brings the rest.
+  - **Set aside**, with a reason, is for trials that are not POVs (an NFR licence, a duplicate). **Put back** undoes it. Each action is in the audit log.
+- **A running trial with no POC task is urgent.** It shows red on the backlog. Once the POV is in Kendra, it is an urgent to-do for its SE, and the SE is asked to create the POC task as soon as they sign in.
+- Saving one Salesforce report link no longer clears the others.
+
 ## 1.0.209 · 2026-12-25
 
 - **New POV needs only the opportunity's Salesforce link.** The customer, the opportunity name and the POC task link are optional. The next Salesforce read fills them: the customer from the opportunity's account, the name, and the task link from the Classic URL. Until then the POV shows "Opportunity 006…". SEs are no longer asked for the task link when the opportunity link is there.

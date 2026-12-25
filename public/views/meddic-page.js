@@ -23,7 +23,7 @@ export async function meddicPage(body) {
     return;
   }
   const links = (kind) => (d.batches?.[kind] ?? []).map((b) => b.url);
-  const downloads = () => ['pov', 'meddic'].flatMap((k) => (d.batches?.[k] ?? []).map((b) => b.download).filter(Boolean));
+  const downloads = () => ['trials', 'pov', 'meddic'].flatMap((k) => (d.batches?.[k] ?? []).map((b) => b.download).filter(Boolean));
   const many = (kind) => {
     const b = d.batches?.[kind] ?? [];
     return b.length ? `${b.length} link${b.length === 1 ? '' : 's'} for ${d.batches.povs} POVs` : 'not set';
@@ -32,7 +32,7 @@ export async function meddicPage(body) {
   const gated = d.povs.filter((p) => ['block', 'stale', 'override'].includes(p.state));
   const mainHtml = `
     <section class="panel"><div class="head"><h3>1 · Bring Salesforce in</h3></div><div class="body stack" style="gap:10px">
-      ${d.reads ? `      <p class="small" style="margin:0"><b>Read everything from Salesforce</b> brings in the POV and the MEDDIC report for <b>${d.isAdmin ? 'all the POVs' : 'your team’s POVs'} at once</b>, straight from Salesforce, with your own Salesforce sign-in. If Salesforce wants you to sign in (Okta) or to enter the verification code it sends, a Salesforce tab opens for it: enter it there and Kendra carries on by itself.${d.batches?.missing ? ` <span class="warn-t">${d.batches.missing} POV${d.batches.missing === 1 ? ' has' : 's have'} no Salesforce opportunity link, so ${d.batches.missing === 1 ? 'it is' : 'they are'} skipped; ${d.batches.missing === 1 ? 'its SE has' : 'their SEs have'} an urgent to-do to add it.</span>` : ''}</p>
+      ${d.reads ? `      <p class="small" style="margin:0"><b>Read everything from Salesforce</b> brings in the trials report, then the POV and the MEDDIC report for <b>${d.isAdmin ? 'all the POVs' : 'your team’s POVs'} at once</b>, straight from Salesforce, with your own Salesforce sign-in. If Salesforce wants you to sign in (Okta) or to enter the verification code it sends, a Salesforce tab opens for it: enter it there and Kendra carries on by itself.${d.batches?.missing ? ` <span class="warn-t">${d.batches.missing} POV${d.batches.missing === 1 ? ' has' : 's have'} no Salesforce opportunity link, so ${d.batches.missing === 1 ? 'it is' : 'they are'} skipped; ${d.batches.missing === 1 ? 'its SE has' : 'their SEs have'} an urgent to-do to add it.</span>` : ''}</p>
       <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
         <button class="btn primary" data-read ${downloads().length && !d.sfPausedUntil ? '' : 'disabled'}>Read everything from Salesforce</button>
         ${d.sfPausedUntil ? `<span class="small warn-t" id="sfPaused">Salesforce stopped sending verification codes (too many in an hour): reads are held until ${esc(new Date(d.sfPausedUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}, so no more codes are used up. <a href="#" data-unpause>Try anyway</a></span>` : ''}
@@ -55,11 +55,12 @@ export async function meddicPage(body) {
           <b>Drop exported reports here</b> <span class="muted small">or click to choose (.xlsx, .xls, .csv)</span>
         </label>
       </div></details>
-      ${d.isAdmin ? `<details ${d.reports.pov.url && d.reports.meddic.url ? '' : 'open'}><summary class="small"><b>The two Salesforce reports</b> (Admins)</summary>
+      ${d.isAdmin ? `<details ${d.reports.pov.url && d.reports.meddic.url ? '' : 'open'}><summary class="small"><b>The Salesforce reports</b> (Admins)</summary>
         <form id="repForm" class="stack" style="gap:8px;margin-top:8px;max-width:820px">
           <p class="small muted" style="margin:0">The report’s link as Salesforce shows it (…/lightning/r/Report/…/view), and which filter holds the Opportunity ID: <code>fv0</code> is the first filter you added, <code>fv1</code> the second.</p>
           <div class="row" style="gap:8px"><label class="field" style="flex:1">POV report<input name="povUrl" value="${esc(d.reports.pov.url)}" placeholder="https://….lightning.force.com/lightning/r/Report/…/view"></label><label class="field" style="width:90px">Filter<input name="povParam" value="${esc(d.reports.pov.param)}"></label></div>
           <div class="row" style="gap:8px"><label class="field" style="flex:1">MEDDIC report<input name="meddicUrl" value="${esc(d.reports.meddic.url)}" placeholder="https://….lightning.force.com/lightning/r/Report/…/view"></label><label class="field" style="width:90px">Filter<input name="meddicParam" value="${esc(d.reports.meddic.param)}"></label></div>
+          <label class="field">Trials report <span class="muted">(opportunities with a trial: Opportunity ID, Sales Engineer, Trial Status…; no filter needed)</span><input name="trialsUrl" value="${esc(d.reports.trials?.url ?? '')}" placeholder="https://….lightning.force.com/lightning/r/Report/…/view"></label>
           <label class="field" style="max-width:360px">Longest filter value Salesforce takes (characters)<input name="batch" type="number" min="19" max="4000" value="${esc(d.reports.batch ?? 250)}"><span class="small muted">Each Opportunity ID takes 19 (18 and a comma): 250 puts 13 POVs in a link. If Salesforce takes more, raise it for fewer links.</span></label>
           <div><button class="btn primary">Save the report links</button></div>
         </form></details>` : ''}
@@ -86,7 +87,7 @@ export async function meddicPage(body) {
   }));
   const input = body.querySelector('#sfFiles');
   const drop = body.querySelector('.sf-drop');
-  const send = async (files) => {
+  const send = async (files, { quiet = false } = {}) => {
     const out = [];
     const results = [];
     for (const f of files) {
@@ -95,11 +96,16 @@ export async function meddicPage(body) {
         const r = await res.json();
         if (!res.ok) throw new Error(r.error || res.statusText);
         results.push({ name: f.name, r });
+        if (r.trials) {
+          out.push(`<li><b>${esc(f.name)}</b>: ${r.trials.rows} opportunit${r.trials.rows === 1 ? 'y' : 'ies'} with a trial${r.trials.missing ? `, <span class="warn-t">${r.trials.missing} not in Kendra</span> (Portfolio → Trials not in Kendra)` : ', all in Kendra'}</li>`);
+          continue;
+        }
         out.push(`<li><b>${esc(f.name)}</b>: ${r.rows} row${r.rows === 1 ? '' : 's'}, ${r.matched} matched to a POV${r.unmatched ? `, <span class="warn-t">${r.unmatched} not matched</span>` : ''}${(r.detail?.matched ?? []).flatMap((m) => m.changes.length ? [`<div class="muted">${esc(m.customer)}: ${esc(m.changes.slice(0, 6).join(' · '))}${m.changes.length > 6 ? ' …' : ''}</div>`] : []).join('')}</li>`);
       } catch (e) {
         out.push(`<li class="bad-t"><b>${esc(f.name)}</b>: ${esc(e.message)}</li>`);
       }
     }
+    if (quiet) return results;
     body.querySelector('#sfResult').innerHTML = `<ul style="margin:0;padding-left:18px">${out.join('')}</ul>`;
     toast('Salesforce brought in');
     const report = missedHtml(results, files);
@@ -196,7 +202,8 @@ export async function meddicPage(body) {
     }
     const btn = ev.currentTarget;
     btn.disabled = true;
-    const plan = ['pov', 'meddic'].flatMap((k) => (d.batches?.[k] ?? []).filter((b) => b.download).map((b, i, all) => ({ url: b.download, name: `${k === 'pov' ? 'POV' : 'MEDDIC'} report${all.length > 1 ? ` ${i + 1}` : ''}.csv` })));
+    const planOf = () => ['pov', 'meddic'].flatMap((k) => (d.batches?.[k] ?? []).filter((b) => b.download).map((b, i, all) => ({ url: b.download, name: `${k === 'pov' ? 'POV' : 'MEDDIC'} report${all.length > 1 ? ` ${i + 1}` : ''}.csv` })));
+    let plan = planOf();
     box.innerHTML = '<span class="small muted">Reading Salesforce…</span>';
     // Each line goes to the Salesforce log as it happens (every 3 seconds at most), so a read that is stuck shows why.
     let pending = [];
@@ -213,6 +220,26 @@ export async function meddicPage(body) {
       timer ??= setTimeout(flush, 3000);
     };
     note(`read started · helper ${helper()} · ${navigator.userAgent.match(/(Edg|Chrome)\/[\d.]+/)?.[0] ?? 'browser'} · ${d.batches?.povs ?? 0} POVs with a link, ${d.batches?.missing ?? 0} without`);
+    // First the trials report (no filter: every trial in your reach), so the POV report is asked for the trials not in
+    // Kendra too (whether each has its POC task).
+    const trialsUrl = d.batches?.trials?.[0]?.download;
+    if (trialsUrl) {
+      note(`asking the trials report: ${trialsUrl}`);
+      const [t] = await viaHelper([trialsUrl], (m) => m.log && note(m.log, /no file|gave up|could not|needed|stopped|redirects/.test(m.log) ? 'warn' : 'info'));
+      if (t?.ok) {
+        const [res] = await send([new File([t.text], 'Trials report.csv', { type: 'text/csv' })], { quiet: true });
+        note(res?.r?.trials ? `trials report: ${res.r.trials.rows} opportunities with a trial, ${res.r.trials.missing} not in Kendra` : 'trials report: not brought in', res?.r?.trials ? 'info' : 'warn');
+        d = await api('/meddic-gate').catch(() => d);
+        plan = planOf();
+      } else note(`trials report not brought in: ${t?.why ?? 'no answer'}`, 'warn');
+      if (t?.limit) {
+        await api('/salesforce/log', { method: 'POST', body: { pause: true, lines: [] } }).catch(() => {});
+        box.innerHTML = '<span class="small bad-t"><b>Salesforce cannot send a verification code now</b>: reads are held for an hour.</span>';
+        clearTimeout(timer);
+        await flush();
+        return;
+      }
+    }
     plan.forEach((p, i) => note(`asking ${i + 1}/${plan.length} ${p.name}: ${p.url}`));
     const got = await viaHelper(plan.map((p) => p.url), (m) => {
       if (m.log) note(m.log, /no file|gave up|could not|needed|stopped|redirects/.test(m.log) ? 'warn' : 'info');
@@ -259,7 +286,7 @@ export async function meddicPage(body) {
     e.preventDefault();
     const f = new FormData(e.target);
     attempt(async () => {
-      await api('/meddic-gate', { method: 'PUT', body: { reports: { pov: { url: f.get('povUrl'), param: f.get('povParam') }, meddic: { url: f.get('meddicUrl'), param: f.get('meddicParam') }, batch: f.get('batch') } } });
+      await api('/meddic-gate', { method: 'PUT', body: { reports: { pov: { url: f.get('povUrl'), param: f.get('povParam') }, meddic: { url: f.get('meddicUrl'), param: f.get('meddicParam') }, trials: { url: f.get('trialsUrl') }, batch: f.get('batch') } } });
       await meddicPage(body);
     }, 'Saved');
   });

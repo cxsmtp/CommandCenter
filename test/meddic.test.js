@@ -469,3 +469,52 @@ test('the POV report a manager reads: each empty field and wrong flag is a to-do
   assert.match(mine.items.find((i) => i.key === 'tech-flags').text, /no APMA flag; POV ✅ \(done\) while the POV is running/);
   assert.ok(mine.items.every((i) => i.action));
 });
+
+test('trials report: trials not in Kendra are a backlog a manager adds; a running trial with no POC task is urgent for its SE', async () => {
+  const put = await call('/meddic-gate', 'PUT', { reports: { trials: { url: 'https://northwind.lightning.force.com/lightning/r/Report/00OAB000000TRLSMA1/view' } } });
+  assert.equal(put.status, 200);
+  assert.match(put.body.batches.trials[0].download, /^https:\/\/northwind\.my\.salesforce\.com\/00OAB000000TRLS\?isdtp=p1&export=1&enc=UTF-8&xf=csv$/);
+  const HEAD = ['Owner Role', 'Opportunity Owner', 'Sales Engineer', 'Account Name', 'Opportunity Name', 'Stage', 'Fiscal Period', 'Amount', 'Close Date', 'Created Date', 'Next Step', 'Type', 'Trial Status', 'ACV (converted)', 'Opportunity ID'];
+  const NEW = '006AB000007TRL1';
+  const OLD = '006AB000007TRL2';
+  const rows = [HEAD,
+    ['Sales Rep', 'Ada Account', 'Administrator', 'Northwind Trial', 'AMA-Northwind Trial-CxOne', 'Technical Validation', 'Q1-2027', '50000', '3/31/2027', '11/2/2026', 'Trial started', 'New Business', 'In Process', '42000', NEW],
+    ['Sales Rep', 'Ada Account', 'Administrator', 'Northwind Media', 'AMA-CxOne-Northwind Media-2027', 'Technical Validation', 'Q1-2027', '50000', '3/31/2027', '11/2/2026', '', 'New Business', 'In Process', '10000', SF_ID.slice(0, 15)],
+    ['Sales Rep', 'Ada Account', 'Nobody Here', 'Northwind Old', 'AMA-Northwind Old', 'Qualification', 'Q2-2027', '', '5/31/2027', '1/2/2026', '', 'Renewal', 'In Process', '5000', OLD]];
+  const r = await upload('Trials report.csv', csv(rows));
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.trials, { rows: 3, missing: 2 });
+  let list = (await call('/salesforce/trials')).body;
+  const of = (id) => list.rows.find((x) => x.id === id);
+  assert.equal(of(NEW).pov, null);
+  assert.ok(of(SF_ID.slice(0, 15)).pov, 'already in Kendra');
+  assert.equal(of(NEW).taskState, 'unknown', 'not asked of the POV report yet');
+  assert.equal(of(OLD).seUser, null, 'SE not in Kendra');
+  // The next read asks the POV report for the backlog too; it has no POC task for NEW.
+  const gateNow = (await call('/meddic-gate')).body;
+  assert.ok(gateNow.batches.pov.some((b) => b.download.includes(NEW)), JSON.stringify(gateNow.batches.pov));
+  await upload('POV report.csv', csv([POV_HEAD, povRow()]));
+  list = (await call('/salesforce/trials')).body;
+  assert.equal(of(NEW).taskState, 'no');
+  assert.equal(of(SF_ID.slice(0, 15)).taskState, 'yes');
+  // Without a Kendra SE the manager chooses one.
+  assert.equal((await call('/salesforce/trials', 'POST', { id: OLD, act: 'add' })).status, 400);
+  const added = await call('/salesforce/trials', 'POST', { id: NEW, act: 'add' });
+  assert.equal(added.status, 201);
+  assert.equal(added.body.noTask, true);
+  const opp = (await call(`/opportunities/${added.body.id}`)).body.opportunity;
+  assert.equal(opp.customer, 'Northwind Trial');
+  assert.equal(opp.name, 'AMA-Northwind Trial-CxOne');
+  assert.equal(opp.acv, 42000);
+  assert.equal(opp.closeQuarter, '2027-Q1');
+  assert.equal(opp.stakeholders.find((p) => p.povRole === 'Account manager')?.name, 'Ada Account');
+  assert.match(opp.salesforceUrl, new RegExp(`northwind\\.lightning\\.force\\.com/lightning/r/Opportunity/${NEW}/view`));
+  assert.equal((await call('/salesforce/trials', 'POST', { id: NEW, act: 'add' })).status, 409, 'once');
+  const todo = (await call('/todo')).body;
+  const item = todo.povs.find((p) => p.id === added.body.id)?.items.find((i) => i.key === 'trial-no-task');
+  assert.ok(item, 'urgent to-do for the SE');
+  assert.equal(item.level, 'bad');
+  // Set aside (not a POV), and back.
+  assert.equal((await call('/salesforce/trials', 'POST', { id: OLD, act: 'dismiss', why: 'NFR licence, no POV' })).status, 200);
+  assert.equal((await call('/salesforce/trials')).body.rows.find((x) => x.id === OLD).dismissed.why, 'NFR licence, no POV');
+});

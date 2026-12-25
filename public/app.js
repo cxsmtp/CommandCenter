@@ -715,6 +715,7 @@ async function start() {
   root.innerHTML = '';
   await render();
   askPlace();
+  urgentAtSignIn();
   if (!streaming) {
     streaming = true;
     connectStream();
@@ -722,6 +723,26 @@ async function start() {
 }
 
 start().catch((e) => showLogin(e.message));
+
+// ——— At sign-in: a running trial with no POC task in Salesforce, asked of its SE at once (once a session) ———
+async function urgentAtSignIn() {
+  const u = state.session?.user;
+  if (!u || state.session.viewing || sessionStorage.getItem('cc.trialAsked') === u.id) return;
+  try {
+    const t = await api('/todo');
+    const hit = (t.povs ?? []).filter((p) => p.items.some((i) => i.key === 'trial-no-task'));
+    if (!hit.length) return;
+    sessionStorage.setItem('cc.trialAsked', u.id);
+    openDialog(`<h2 class="bad-t">Create the POC task in Salesforce now</h2>
+      <p>The trial is running in Salesforce, but the opportunity has no POC task, so the POV is not on record:</p>
+      <ul>${hit.map((p) => `<li><a href="#/opp/${encodeURIComponent(p.id)}" data-close>${esc(p.customer)}</a></li>`).join('')}</ul>
+      <p class="small muted">Open the opportunity in Salesforce and create its POC task (Subject with POC, assigned to you, with its start and end dates). Kendra sees it at the next Salesforce read.</p>
+      <div class="dialog-actions"><button class="btn" data-close>Later</button><a class="btn primary" href="#/todo" data-close>Open my to-do list</a></div>`);
+    $('#dialog').querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => closeDialog()));
+  } catch {
+    /* no to-do list: nothing to ask */
+  }
+}
 
 // ——— Where someone works: asked once at sign-in when not given (their supervisor may have set it already) ———
 async function askPlace() {

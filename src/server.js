@@ -17,7 +17,7 @@ import { Backups } from './backups.js';
 import { Trail } from './trail.js';
 import { Watchdog, healthChecks } from './health.js';
 import { sfUpdatesOf } from './sf-updates.js';
-import { readTable, readCsv, recordsOf, matchRecords, logMessage, opportunityIdOf, meddicOf, sfFlagsOf, taskTenantFlags, techStatusFlags, taskUrlOf, isPartnerPov, sameId, SF_LABELS } from './salesforce.js';
+import { readTable, readCsv, recordsOf, matchRecords, logMessage, opportunityIdOf, meddicOf, sfFlagsOf, taskTenantFlags, techStatusFlags, taskUrlOf, isPartnerPov, sameId, trialRunning, SF_LABELS } from './salesforce.js';
 import { MeddicGate, OVERRIDE_DAYS } from './meddic-gate.js';
 import { SfMailbox } from './sf-mailbox.js';
 import { Templates } from './templates.js';
@@ -408,7 +408,92 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     const all = [...db.read('sflog', []), ...lines.map((l) => ({ at: l.at ?? now, level: l.level ?? 'info', text: String(l.text ?? '').slice(0, 2000) }))];
     db.write('sflog', all.slice(-2000));
   };
-  const sfReports = () => ({ pov: { url: '', param: 'fv1' }, meddic: { url: '', param: 'fv0' }, batch: 250, ...db.read('sfreports', {}) });
+  const sfReports = () => ({ pov: { url: '', param: 'fv1' }, meddic: { url: '', param: 'fv0' }, trials: { url: '', param: '' }, batch: 250, ...db.read('sfreports', {}) });
+  // ——— The trials report: opportunities with a trial, read first at every Salesforce read. Those not in Kendra are a
+  // backlog for their managers (Portfolio); a running trial without a POC task in Salesforce is urgent for its SE. ———
+  const sfTrials = () => ({ at: null, by: '', rows: [], dismissed: {}, ...db.read('sftrials', {}) });
+  const looseNm = (x) => String(x ?? '').toLowerCase().normalize('NFKD').replace(/[^a-z]/g, '');
+  /** The one active Kendra person with exactly this name, or null. */
+  const personNamed = (name) => {
+    const hits = looseNm(name) ? users.list().filter((u) => u.active !== false && looseNm(u.name) === looseNm(name)) : [];
+    return hits.length === 1 ? hits[0] : null;
+  };
+  /** The opportunity's Lightning link, on the org of the trials report (or the POV report). */
+  const oppLinkOf = (id) => {
+    try {
+      const h = new URL(sfReports().trials?.url || sfReports().pov?.url).hostname.replace(/\.my\.salesforce\.com$/, '.lightning.force.com');
+      return `https://${h}/lightning/r/Opportunity/${id}/view`;
+    } catch {
+      return '';
+    }
+  };
+  /** The POV in Kendra for a Salesforce opportunity ID, or null. */
+  const povOfSfId = (id) => opps.raw().find((o) => sameId(opportunityIdOf(o.salesforceUrl) || o.salesforce?.id || '', id)) ?? null;
+  /** The trials a person brings in and acts on: an Admin all; a manager those of their team's SEs and those whose SE
+   *  is not in Kendra (someone has to add them). */
+  const trialsFor = (user) => {
+    const t = sfTrials();
+    return t.rows.filter((r) => {
+      if (user.role === 'admin') return true;
+      const se = personNamed(r.se);
+      return !se || se.id === user.id || users.isBelow(user, se.id);
+    });
+  };
+  /** The trials report brought in: its rows replace the last ones (a POC task already seen is kept). */
+  const saveTrials = (records, actor) => {
+    const prev = sfTrials();
+    const old = new Map(prev.rows.map((r) => [r.id.slice(0, 15), r]));
+    const t = (v, n = 200) => text(String(v ?? ''), n);
+    const rows = records.filter((r) => /^006[A-Za-z0-9]{12}/.test(r.id ?? '')).map((r) => ({
+      id: r.id,
+      account: t(r.account),
+      name: t(r.name),
+      owner: t(r.owner, 120),
+      ownerRole: t(r.ownerRole, 120),
+      se: t(r.se, 120),
+      stage: t(r.stage, 80),
+      type: t(r.type, 80),
+      leadSource: t(r.leadSource, 80),
+      closeQuarter: r.closeQuarter ?? '',
+      closeDate: r.closeDate ?? '',
+      createdDate: r.createdDate ?? '',
+      nextStep: t(r.nextStep, 400),
+      acv: Number.isFinite(r.acv) ? Math.round(r.acv) : null,
+      trialStatus: t(r.trialStatus, 60),
+      task: old.get(r.id.slice(0, 15))?.task ?? null,
+      checkedAt: old.get(r.id.slice(0, 15))?.checkedAt ?? null,
+    }));
+    const at = new Date().toISOString();
+    db.write('sftrials', { ...prev, at, by: actor?.name ?? '', rows });
+    const missing = rows.filter((r) => !povOfSfId(r.id) && !prev.dismissed?.[r.id.slice(0, 15)]).length;
+    return { rows: rows.length, missing };
+  };
+  /** A POV report brought in: the POC task of each trial it has; the trials it was asked for and has none of, checked. */
+  const noteTrialTasks = (records, actor) => {
+    const t = sfTrials();
+    if (!t.rows.length) return;
+    const mine = new Set((actor ? trialsFor(actor) : t.rows).map((r) => r.id.slice(0, 15)));
+    const now = new Date().toISOString();
+    for (const row of t.rows) {
+      const rec = records.find((r) => sameId(r.id, row.id) && (r.taskId || r.subject || r.taskStatus));
+      if (rec) row.task = { id: rec.taskId ?? '', subject: text(rec.subject ?? '', 200), status: text(rec.taskStatus ?? '', 60), start: rec.startDate ?? '', end: rec.endDate ?? '', seenAt: now };
+      if (mine.has(row.id.slice(0, 15))) row.checkedAt = now;
+    }
+    db.write('sftrials', t);
+  };
+  /** Whether a running trial has its POC task in Salesforce: 'yes', 'no' (checked: none) or 'unknown' (not read yet). */
+  const trialTaskOf = (row, opp = povOfSfId(row.id)) => {
+    if (row.task || opp?.salesforce?.taskId || opp?.salesforce?.subject) return 'yes';
+    return row.checkedAt ? 'no' : 'unknown';
+  };
+  /** The SE's urgent to-do: the trial is running in Salesforce and it has no POC task there. */
+  const trialTodos = (opp) => {
+    if (['won', 'lost', 'cancelled', 'completed'].includes(opp.stage)) return [];
+    const id = opportunityIdOf(opp.salesforceUrl) || opp.salesforce?.id || '';
+    const row = id ? sfTrials().rows.find((r) => sameId(r.id, id)) : null;
+    if (!row || !trialRunning(row.trialStatus) || trialTaskOf(row, opp) !== 'no') return [];
+    return [{ level: 'bad', key: 'trial-no-task', text: 'Urgent: the trial is running in Salesforce but the opportunity has no POC task', action: 'Create the POC task on the opportunity in Salesforce now (Subject with POC, assigned to you, with its start and end dates)', tab: 'sfdc' }];
+  };
   /** One link per report for many POVs: the Opp IDs comma-separated in the filter, split so the filter value stays
    *  under Salesforce's length limit (250 characters by default: 13 IDs a link). */
   const batchLinks = (r, ids, maxChars = sfReports().batch || 250) => {
@@ -433,7 +518,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       if (!id) return '';
       const host = u.hostname.replace(/\.lightning\.force\.com$/, '.my.salesforce.com');
       const n = String(r.param || 'fv0').replace(/^fv/, '');
-      return `https://${host}/${id}?isdtp=p1&export=1&enc=UTF-8&xf=csv&pv${n}=${encodeURIComponent(ids).replace(/%2C/g, ',')}`;
+      return `https://${host}/${id}?isdtp=p1&export=1&enc=UTF-8&xf=csv${ids ? `&pv${n}=${encodeURIComponent(ids).replace(/%2C/g, ',')}` : ''}`;
     } catch {
       return '';
     }
@@ -530,6 +615,14 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   async function importReport(buf, meta, actor = null, only = null) {
     const rows = await readTable(buf, meta);
     const { records, columns } = recordsOf(rows);
+    // The trials report: kept as the trials backlog, not put onto the POVs (the POV report brings their fields).
+    if (columns.includes('trialStatus')) {
+      const r = saveTrials(records, actor);
+      audit.record(actor, 'salesforce', `Brought in the trials report: ${r.rows} opportunities with a trial, ${r.missing} not in Kendra`);
+      notify({ id: null });
+      return { rows: r.rows, matched: r.rows - r.missing, unmatched: r.missing, trials: r, detail: { matched: [], unmatched: [] } };
+    }
+    if (columns.some((c) => ['subject', 'taskId', 'taskStatus'].includes(c))) noteTrialTasks(records, actor);
     return applySfRecords(records, columns, meta, actor, only);
   }
   /** Salesforce opportunities (from a report, the report mailbox or the API) onto the POVs they belong to. */
@@ -1415,8 +1508,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
             const param = /^fv\d{1,2}$/.test(String(r?.param ?? '')) ? r.param : def;
             return { url: url.split('?')[0], param };
           };
-          db.write('sfreports', { pov: clean(b.reports.pov, 'fv1'), meddic: clean(b.reports.meddic, 'fv0'), batch: Math.min(4000, Math.max(19, Math.trunc(Number(b.reports.batch)) || sfReports().batch || 250)) });
-          audit.record(user, 'settings', 'Changed the Salesforce report links (POV report, MEDDIC report)');
+          db.write('sfreports', { pov: b.reports.pov ? clean(b.reports.pov, 'fv1') : sfReports().pov, meddic: b.reports.meddic ? clean(b.reports.meddic, 'fv0') : sfReports().meddic, trials: b.reports.trials ? { url: clean(b.reports.trials, '').url, param: '' } : sfReports().trials, batch: Math.min(4000, Math.max(19, Math.trunc(Number(b.reports.batch)) || sfReports().batch || 250)) });
+          audit.record(user, 'settings', 'Changed the Salesforce report links (POV report, MEDDIC report, trials report)');
         }
         setImmediate(() => gateTick()?.catch?.(() => {}));
       }
@@ -1429,12 +1522,61 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         return { id: o.id, customer: o.customer, owner: users.get(o.ownerId)?.name ?? '', stage: STAGES[o.stage], state: d.state, why: d.why, disabled: (gate.pov(o.id).disabled ?? []).length, override: d.override, meddic: { known: d.meddic.known, filled: d.meddic.filled, total: d.meddic.total, at: d.meddic.at }, sfId, links: { pov: reportLink(sfReports().pov, sfId), meddic: reportLink(sfReports().meddic, sfId) } };
       });
       const ids = povs.map((p) => p.sfId);
-      return send(res, 200, { all: g.all, team: Boolean(g.managers[user.id]), isAdmin, hasTeam, reads: readsSalesforce(user), reports: sfReports(), povs, sfPausedUntil: db.read('sfpause', null) > new Date().toISOString() ? db.read('sfpause', null) : null, lastRead: db.read('sfimports', []).map((x) => x.at).filter(Boolean).sort().pop() ?? null, batches: { pov: batchLinks(sfReports().pov, ids), meddic: batchLinks(sfReports().meddic, ids), povs: ids.filter(Boolean).length, missing: povs.filter((p) => !p.sfId).length, unlinked: povs.filter((p) => !p.sfId).map((p) => ({ id: p.id, customer: p.customer, owner: p.owner })) } });
+      // The trials not in Kendra are asked of the POV report too: it says whether each has its POC task.
+      const backlogIds = readsSalesforce(user) ? trialsFor(user).filter((r) => !povOfSfId(r.id)).map((r) => r.id) : [];
+      const trialsRep = sfReports().trials;
+      const trialsLink = trialsRep?.url ? [{ count: 0, url: (() => { const u = new URL(trialsRep.url); u.searchParams.set('queryScope', 'userFolders'); return u.toString(); })(), download: exportLink(trialsRep, '') }] : [];
+      return send(res, 200, { all: g.all, team: Boolean(g.managers[user.id]), isAdmin, hasTeam, reads: readsSalesforce(user), reports: sfReports(), povs, sfPausedUntil: db.read('sfpause', null) > new Date().toISOString() ? db.read('sfpause', null) : null, lastRead: db.read('sfimports', []).map((x) => x.at).filter(Boolean).sort().pop() ?? null, batches: { trials: trialsLink, pov: batchLinks(sfReports().pov, [...ids, ...backlogIds]), meddic: batchLinks(sfReports().meddic, ids), povs: ids.filter(Boolean).length, missing: povs.filter((p) => !p.sfId).length, unlinked: povs.filter((p) => !p.sfId).map((p) => ({ id: p.id, customer: p.customer, owner: p.owner })) } });
     }
     // ——— The Kendra Salesforce helper (a browser extension): Kendra reads the Salesforce exports with the person's own
     // signed-in Salesforce, with no file to drop. Built for this server's address, so it runs on this Kendra only. ———
     // ——— New POV: its Salesforce opportunity link checked (an opportunity, not on another POV). Nothing is read from
     // Salesforce here: the next batch read by an Admin or a manager brings the opportunity in. ———
+    // ——— The trials backlog: opportunities with a trial in Salesforce that are not in Kendra (Admins and managers) ———
+    if (route === 'GET /salesforce/trials') {
+      if (!readsSalesforce(user)) throw fail(403, 'The trials backlog is for Admins and managers.');
+      const t = sfTrials();
+      const rows = trialsFor(user).map((r) => {
+        const pov = povOfSfId(r.id);
+        const se = personNamed(r.se);
+        const canGive = se && (user.role === 'admin' || se.id === user.id || users.isBelow(user, se.id));
+        return { ...r, link: oppLinkOf(r.id), pov: pov ? { id: pov.id, customer: pov.customer, link: linkTo(`opp/${pov.id}`) } : null, seUser: se ? { id: se.id, name: se.name, mine: Boolean(canGive) } : null, running: trialRunning(r.trialStatus), taskState: trialTaskOf(r, pov), dismissed: t.dismissed?.[r.id.slice(0, 15)] ?? null };
+      });
+      const team = users.list().filter((u) => u.active !== false && (u.id === user.id || users.isBelow(user, u.id) || user.role === 'admin')).map((u) => ({ id: u.id, name: u.name }));
+      return send(res, 200, { at: t.at, by: t.by, configured: Boolean(sfReports().trials?.url), rows, team });
+    }
+    if (route === 'POST /salesforce/trials') {
+      if (!readsSalesforce(user)) throw fail(403, 'The trials backlog is for Admins and managers.');
+      const b = await readBody(req);
+      const t = sfTrials();
+      const row = t.rows.find((r) => sameId(r.id, String(b.id ?? '')));
+      if (!row || !trialsFor(user).some((r) => r.id === row.id)) throw fail(404, 'That trial is not in the last trials report.');
+      const key = row.id.slice(0, 15);
+      if (b.act === 'dismiss' || b.act === 'restore') {
+        t.dismissed ??= {};
+        if (b.act === 'dismiss') t.dismissed[key] = { by: user.name, at: new Date().toISOString(), why: text(b.why ?? '', 300) };
+        else delete t.dismissed[key];
+        db.write('sftrials', t);
+        audit.record(user, 'salesforce', `${b.act === 'dismiss' ? 'Set aside' : 'Put back'} the trial of ${row.account} (${row.id})${b.why ? `: ${text(b.why, 300)}` : ''}`);
+        return send(res, 200, { ok: true });
+      }
+      if (b.act !== 'add') throw fail(400, 'Say what to do with the trial.');
+      if (povOfSfId(row.id)) throw fail(409, 'This opportunity is already in Kendra.');
+      const se = personNamed(row.se);
+      const ownerId = String(b.ownerId ?? '') || se?.id || '';
+      if (!ownerId || !users.get(ownerId)) throw fail(400, `Choose the SE of the POV${row.se ? ` (${row.se} is not in Kendra by that name)` : ''}.`);
+      if (user.role !== 'admin' && ownerId !== user.id && !users.isBelow(user, ownerId)) throw fail(403, 'Give the POV to someone in your team.');
+      // Created as its manager would in New POV, then filled at once from Salesforce: what the trials report has now,
+      // the POC task if the POV report showed one; the next read brings the rest (POV and MEDDIC reports).
+      const opp = opps.create(user, { salesforceUrl: oppLinkOf(row.id), customer: row.account, name: row.name, stage: 'technical', ownerId }, fullSettings());
+      const kind = /renewal/i.test(row.type) ? 'acvRenewal' : /upsell|existing/i.test(row.type) ? 'acvUpsell' : 'acvNew';
+      const rec = { id: row.id, name: row.name, account: row.account, owner: row.owner, se: row.se, stage: row.stage, type: row.type, nextStep: row.nextStep, closeQuarter: row.closeQuarter, closeDate: row.closeDate, ...(row.acv !== null ? { acvNew: 0, acvUpsell: 0, acvRenewal: 0, [kind]: row.acv } : {}), ...(row.task ? { taskId: row.task.id, subject: row.task.subject, taskStatus: row.task.status, startDate: row.task.start, endDate: row.task.end } : {}) };
+      const cols = Object.keys(rec);
+      applySfRecords([rec], cols, { source: 'trials', name: 'Trials report' }, user, opp.id);
+      audit.record(user, 'opportunity', `Added the trial of ${row.account} to Kendra from the trials report (${row.id}), for ${users.get(ownerId)?.name ?? ''}`);
+      notify(opps.get(opp.id));
+      return send(res, 201, { id: opp.id, link: linkTo(`opp/${opp.id}`), noTask: trialRunning(row.trialStatus) && trialTaskOf(row) === 'no' });
+    }
     if (route === 'GET /salesforce/lookup') {
       if (!users.can(user, 'opps.create', fullSettings())) throw fail(403, 'Your role may not create opportunities.');
       const link = String(url.searchParams.get('url') ?? '').trim();
@@ -3925,7 +4067,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       items: [...(closing.has(opp.id) ? [closing.get(opp.id)] : []), ...(() => {
         const u = opp.stage === 'cancelled' ? [] : sfUpdatesOf(opp, { ownerName: se.name, now });
         return u.length ? [{ level: 'warn', key: 'sf-update', text: `Update Salesforce: ${u.map((x) => x.field).join(', ')}`, action: 'Kendra has the values ready to copy (SFDC data → Update in Salesforce)', tab: 'sfdc' }] : [];
-      })(), ...sfTodos(opp, se, now), ...complianceOf(opp, r, { now, sharedWith: sharedSfOf(opp) })].map((i) => ({ ...i, link: linkTo(`opp/${opp.id}/${i.tab}`) })),
+      })(), ...trialTodos(opp), ...sfTodos(opp, se, now), ...complianceOf(opp, r, { now, sharedWith: sharedSfOf(opp) })].map((i) => ({ ...i, link: linkTo(`opp/${opp.id}/${i.tab}`) })),
     }));
     const eff = effectivenessOf(list, { now });
     return { se, povs, items: povs.reduce((t, p) => t + p.items.length, 0), ok: povs.every((p) => !p.items.length), eff, running: open.filter(({ opp }) => opp.stage === 'pov').length, late: povs.filter((p) => p.late).length };

@@ -35,7 +35,7 @@ export const SF_FIELDS = {
   subject: ['subject', 'task subject'],
   taskId: ['activity id', 'task id', 'activity: activity id', 'task: task id', 'classic url', 'task: classic url', 'activity: classic url'],
   taskStatus: ['status', 'task status'],
-  se: ['assigned to: full name', 'assigned to', 'solution engineer'],
+  se: ['assigned to: full name', 'assigned to', 'solution engineer', 'sales engineer'],
   closeQuarter: ['closed quarter', 'close quarter', 'fiscal period'],
   startDate: ['start date'],
   endDate: ['end date'],
@@ -66,6 +66,11 @@ export const SF_FIELDS = {
   ciso: ['ciso'],
   dtChampion: ['d&t champion'],
   economicBuyer: ['economic buyer id', 'economic buyer'],
+  // The trials report (opportunities with a trial: one row per opportunity).
+  trialStatus: ['trial status'],
+  ownerRole: ['owner role'],
+  leadSource: ['lead source'],
+  acv: ['acv (converted)', 'acv (converted) amount'],
 };
 
 /** The MEDDIC fields a POV must have in Salesforce, in the order Salesforce shows them. All are required. */
@@ -82,7 +87,7 @@ export const MEDDIC = [
   ['economicBuyer', 'Economic Buyer ID'],
 ];
 const MEDDIC_KEYS = MEDDIC.map(([k]) => k);
-const TEXT_KEYS = ['stage', 'forecast', 'nextStep', 'owner', 'type', 'subject', 'taskStatus', 'se', 'presalesStage', 'techStatus', 'products', 'scm', 'ide', 'bugTracking', 'dashboard', 'build', 'languages', 'successMet', 'primarySolution', 'secondarySolution', 'painPoints', 'compelling', 'painMetrics', 'priorities', 'champion', 'useCases', 'ciso', 'dtChampion', 'economicBuyer'];
+const TEXT_KEYS = ['trialStatus', 'ownerRole', 'leadSource', 'stage', 'forecast', 'nextStep', 'owner', 'type', 'subject', 'taskStatus', 'se', 'presalesStage', 'techStatus', 'products', 'scm', 'ide', 'bugTracking', 'dashboard', 'build', 'languages', 'successMet', 'primarySolution', 'secondarySolution', 'painPoints', 'compelling', 'painMetrics', 'priorities', 'champion', 'useCases', 'ciso', 'dtChampion', 'economicBuyer'];
 
 // What each MEDDIC field must hold to count. People: a name (one or more words, letters, not "TBD"); the rest: real
 // detail, so a word or two, a placeholder or a copy of another field does not count.
@@ -194,6 +199,9 @@ export function techStatusFlags(sf, { stage = '', hasApma = false, now = Date.no
   if (bad.length) out.push({ key: 'tech-flags', level: 'warn', text: `Technical status flags: ${bad.join('; ')}`, action: fix, tab: 'sfdc' });
   return out;
 }
+
+/** A trial Salesforce has as running ("In Process", "In Progress", "Started", "Active"). */
+export const trialRunning = (status) => /^(in\s*process|in\s*progress|started|active|running)/i.test(String(status ?? '').trim());
 
 /** What a POV's Salesforce data says needs attention (POV report and MEDDIC report). */
 export function sfFlagsOf(sf, { running = false, ownerName = '', now = Date.now(), tenant = null, stage = null, hasApma = false } = {}) {
@@ -474,6 +482,7 @@ export function recordsOf(rows) {
     for (const k of ['closeDate', 'lastActivity', 'startDate', 'endDate', 'createdDate']) if (get(k)) rec[k] = isoDate(get(k));
     else if (m.cols[k] !== undefined && ['startDate', 'endDate'].includes(k)) rec[k] = '';
     if (get('amount')) rec.amount = amountOf(get('amount'));
+    if (m.cols.acv !== undefined) rec.acv = amountOf(get('acv'))?.value ?? 0;
     for (const k of ['acvNew', 'acvUpsell', 'acvRenewal']) if (m.cols[k] !== undefined) rec[k] = amountOf(get(k))?.value ?? 0;
     if (m.cols.demos !== undefined) rec.demos = /^(1|true|yes|checked|x|✓|✔)$/i.test(get('demos'));
     if (get('closeQuarter')) rec.closeQuarter = quarterOf(get('closeQuarter'));

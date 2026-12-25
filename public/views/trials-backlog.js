@@ -1,0 +1,106 @@
+// Trials not in Kendra, on the Portfolio of Admins and managers: the opportunities the trials report (read first at
+// every Salesforce read) has with a trial, that no POV in Kendra holds. Each is added in one click, for its SE, with
+// everything Salesforce gave filled in; a running trial with no POC task in Salesforce is shown red.
+import { esc, api, attempt, ask, table, state, peopleOptions, toast } from '../core.js';
+
+let cache = null;
+let cacheAt = 0;
+let showSet = false;
+
+const load = async (fresh = false) => {
+  if (!fresh && cache && Date.now() - cacheAt < 60_000) return cache;
+  try {
+    cache = await api('/salesforce/trials');
+  } catch {
+    cache = { rows: [], denied: true };
+  }
+  cacheAt = Date.now();
+  return cache;
+};
+
+const money = (n) => (Number.isFinite(n) && n !== null ? `$${Math.round(n).toLocaleString()}` : '—');
+const TASK = {
+  no: ['bad-t', 'None in Salesforce'],
+  yes: ['ok-t', 'Yes'],
+  unknown: ['muted', 'Not read yet'],
+};
+
+/** The panel's HTML into `box` (nothing for someone who does not bring Salesforce in, or with no backlog). */
+export async function trialsBacklog(box) {
+  if (!box) return;
+  const role = state.session?.user?.role;
+  if (!['team_lead', 'leader', 'vp', 'admin'].includes(role)) return;
+  const d = await load();
+  if (d.denied || !box.isConnected) return;
+  const open = d.rows.filter((r) => !r.pov && !r.dismissed);
+  const setAside = d.rows.filter((r) => !r.pov && r.dismissed);
+  if (!open.length && !setAside.length) {
+    box.innerHTML = '';
+    return;
+  }
+  const noTask = open.filter((r) => r.running && r.taskState === 'no').length;
+  const shown = showSet ? setAside : open;
+  const cols = [
+    { label: 'Customer', key: (r) => r.account, html: (r) => `<b>${esc(r.account)}</b><div class="small muted">${esc(r.name)}</div>` },
+    { label: 'SE', key: (r) => r.seUser?.name ?? r.se, html: (r) => (r.seUser ? esc(r.seUser.name) : `${esc(r.se || '—')}${r.se ? '<div class="small warn-t">not in Kendra by that name</div>' : ''}`) },
+    { label: 'Account manager', key: (r) => r.owner, html: (r) => esc(r.owner || '—') },
+    { label: 'Stage', key: (r) => r.stage, html: (r) => esc(r.stage || '—') },
+    { label: 'Closing', key: (r) => r.closeQuarter, html: (r) => esc(r.closeQuarter ? r.closeQuarter.replace(/^(\d{4})-(Q\d)$/, '$2 $1') : '—') },
+    { label: 'ACV', n: true, key: (r) => r.acv ?? -1, html: (r) => money(r.acv) },
+    { label: 'Trial', key: (r) => r.trialStatus, html: (r) => esc(r.trialStatus || '—') },
+    { label: 'POC task', key: (r) => r.taskState, html: (r) => { const [c, l] = TASK[r.taskState] ?? TASK.unknown; return `<span class="${c}">${r.running && r.taskState === 'no' ? '<b>' : ''}${l}${r.running && r.taskState === 'no' ? '</b>' : ''}</span>`; } },
+    {
+      label: '',
+      html: (r) =>
+        r.dismissed
+          ? `<span class="small muted">Set aside by ${esc(r.dismissed.by)}${r.dismissed.why ? `: ${esc(r.dismissed.why)}` : ''}</span> <button class="btn sm" data-trial="restore" data-id="${esc(r.id)}">Put back</button>`
+          : `<div class="row" style="gap:6px;flex-wrap:nowrap">${r.seUser?.mine ? '' : `<select data-trial-se="${esc(r.id)}" aria-label="SE of the POV"><option value="">Choose the SE…</option>${peopleOptions('')}</select>`}<button class="btn sm primary" data-trial="add" data-id="${esc(r.id)}">Add to Kendra</button><button class="btn sm ghost" data-trial="dismiss" data-id="${esc(r.id)}" title="Not a POV (an NFR licence, a duplicate…)">Set aside</button>${r.link ? `<a class="btn sm ghost" href="${esc(r.link)}" target="_blank" rel="noopener">Salesforce</a>` : ''}</div>`,
+    },
+  ];
+  box.innerHTML = `<section class="panel trials-backlog ${noTask ? 'bad-edge' : ''}" style="margin:0 0 12px"><div class="head"><h3>Trials not in Kendra <span class="muted">(${open.length})</span></h3>
+      ${noTask ? `<span class="small bad-t"><b>${noTask} running without a POC task in Salesforce</b></span>` : ''}
+      <span class="small muted" style="margin-left:auto">From the trials report${d.at ? `, read ${esc(new Date(d.at).toLocaleString())}` : ''}</span></div>
+    <div class="body stack" style="gap:8px">
+      <p class="small muted" style="margin:0">Opportunities with a trial in Salesforce that no POV in Kendra holds. <b>Add to Kendra</b> makes the POV for its SE with what Salesforce has (customer, opportunity, account manager, closing quarter, ACV, the POC task if there is one); the next Salesforce read brings the rest (POV and MEDDIC reports). A running trial with no POC task goes on its SE’s to-do list as urgent.</p>
+      ${table('trials-backlog', cols, shown, { rowAttrs: (r) => (r.running && r.taskState === 'no' && !r.dismissed ? 'class="row-bad"' : ''), empty: showSet ? 'Nothing set aside.' : 'Every trial is in Kendra.' })}
+      ${setAside.length || showSet ? `<div><button class="btn sm ghost" data-trial="toggle">${showSet ? `Back to the trials not in Kendra (${open.length})` : `Set aside (${setAside.length})`}</button></div>` : ''}
+    </div></section>`;
+  box.querySelectorAll('[data-trial]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      const act = b.dataset.trial;
+      if (act === 'toggle') {
+        showSet = !showSet;
+        return trialsBacklog(box);
+      }
+      const row = d.rows.find((r) => r.id === b.dataset.id);
+      if (act === 'dismiss') {
+        const why = await ask(`Set aside the trial of ${row.account}? It stays out of this list until you put it back.`, { title: 'Not a POV', ok: 'Set aside', input: '', placeholder: 'Why (an NFR licence, a duplicate…)' });
+        if (why === null) return;
+        return attempt(async () => {
+          await api('/salesforce/trials', { method: 'POST', body: { id: row.id, act, why } });
+          await load(true);
+          await trialsBacklog(box);
+        }, 'Set aside');
+      }
+      if (act === 'restore')
+        return attempt(async () => {
+          await api('/salesforce/trials', { method: 'POST', body: { id: row.id, act } });
+          await load(true);
+          await trialsBacklog(box);
+        }, 'Put back');
+      const ownerId = box.querySelector(`[data-trial-se="${CSS.escape(row.id)}"]`)?.value || row.seUser?.id || '';
+      if (!ownerId) {
+        toast(`Choose the SE of ${row.account}’s POV first${row.se ? ` (${row.se} is not in Kendra by that name)` : ''}.`);
+        box.querySelector(`[data-trial-se="${CSS.escape(row.id)}"]`)?.focus();
+        return;
+      }
+      attempt(async () => {
+        const r = await api('/salesforce/trials', { method: 'POST', body: { id: row.id, act: 'add', ownerId } });
+        await load(true);
+        await trialsBacklog(box);
+        if (r.noTask) toast(`${row.account} is in Kendra. No POC task in Salesforce yet: its SE is asked to create it at their next sign-in.`);
+        document.dispatchEvent(new CustomEvent('cc:rerender'));
+      }, `${row.account} added to Kendra`);
+    }),
+  );
+}

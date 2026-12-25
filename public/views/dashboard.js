@@ -1,6 +1,7 @@
 // The portfolio: every opportunity the viewer can see, most urgent first, each saying in one line what is going on.
 // Three numbers to narrow it, a search, and the rest of the filters in one sheet.
 import { reportCardHtml, wireReportCard } from './report-card.js';
+import { trialsBacklog } from './trials-backlog.js';
 import { esc, fmt, api, state, local, openDialog, closeDialog, download, attempt, ago, when, day, KIND, scanTypeBadge, stageBadge, daysBadge, peopleOptions, can, quarterLabel, quarterOf, acvText, acvInput, quarterSelect, nameChip, typeahead, toast } from '../core.js';
 
 // Whole calendar days from today (UTC) to a date: 27 Nov → 18 Dec is 21, whatever the hour.
@@ -127,6 +128,7 @@ function paint(main, owner) {
   main.innerHTML = `
     ${can('opps.create') ? '<div class="page-head pf-head"><div class="grow"></div><div class="actions desk-only"><button class="btn primary" data-action="new-opp">New opportunity</button></div></div>' : ''}
     ${reportCardHtml(o.reportCard, { open: ui.rcOpen })}
+    <div id="trialsBacklog"></div>
     <div class="headline" role="group" aria-label="Show">
       ${Object.entries(FOCUS).map(([k, f]) => `<button data-focus="${k}" aria-pressed="${ui.focus === k}" class="${counts[k] ? f.tone : ''}"><b>${counts[k]}</b><span>${f.label}</span></button>`).join('')}
     </div>
@@ -146,6 +148,7 @@ function paint(main, owner) {
   wire(main, { owner, regions });
   wireReportCard(main, o.reportCard, { rows: o.rows, onSe: (id, open) => { if (id) ui.owner = id; else ui.rcOpen = open; save(); if (id) redraw(); } });
   if (table) wireTable(main, all);
+  trialsBacklog(main.querySelector('#trialsBacklog'));
 }
 
 // The three numbers, each a question with a list behind it.
