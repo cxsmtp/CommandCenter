@@ -24,3 +24,10 @@ test('POV, Demo and APMA turn green from Kendra and Salesforce; the SE’s own t
 test('the same tags written with other spacing ask for nothing', () => {
   assert.equal(tech({ stage: 'pov', sessions: [], salesforce: { techStatus: 'Demo🕓POV🕓APMA🕓 CONF✅ T&R 🕓AI🕓 DA 🕓Fusion🕓\n24Dec26AB: x' } }), undefined);
 });
+
+test('T&R and Fusion turn green once proven in the POV (their criteria met)', () => {
+  const base = { stage: 'pov', salesforce: { techStatus: '' } };
+  const crit = (capabilityId, status) => ({ id: capabilityId, capabilityId, status });
+  assert.match(techTagLine({ ...base, criteria: [crit('ai-triage', 'met'), crit('ai-remediation', 'in_progress'), crit('fusion', 'met')] }), /T&R🕓 .*Fusion✅/);
+  assert.match(techTagLine({ ...base, criteria: [crit('ai-triage', 'met'), crit('ai-remediation', 'met')] }), /T&R✅ .*Fusion🕓/);
+});

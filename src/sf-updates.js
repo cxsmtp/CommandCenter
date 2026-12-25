@@ -32,7 +32,8 @@ const TAG_MARK = { done: '✅', progress: '🕓', no: '❌', na: 'N/A' };
 /**
  * The tag line for a POV: the tags as the SE last set them in Salesforce (the default ones where none is set), with
  * what Kendra knows put right: POV ✅ once the POV is completed, won or lost (🕓 before); Demo ✅ once Solution Demos is
- * ticked in Salesforce; APMA ✅ once Kendra has the APMA. Tags the SE added of their own are kept, after the default ones.
+ * ticked in Salesforce; APMA ✅ once Kendra has the APMA; T&R ✅ once Triage and Remediation Assist are proven in the POV
+ * (their criteria met), Fusion ✅ once Fusion SAST is. Tags the SE added of their own are kept, after the default ones.
  */
 export function techTagLine(opp, sf = opp?.salesforce ?? {}) {
   const had = techFlagsOf(sf.techStatus) ?? {};
@@ -41,6 +42,13 @@ export function techTagLine(opp, sf = opp?.salesforce ?? {}) {
   state.set('POV', ['completed', 'won', 'lost'].includes(opp?.stage) ? 'done' : 'progress');
   if (sf.demos === true) state.set('Demo', 'done');
   if (hasApma(opp)) state.set('APMA', 'done');
+  // Proven in the POV: every success criterion of those capabilities met (at least one on the POV).
+  const proven = (ids) => {
+    const cs = (opp?.criteria ?? []).filter((c) => ids.includes(c.capabilityId || c.capRef) && c.status !== 'na');
+    return cs.length > 0 && cs.every((c) => c.status === 'met');
+  };
+  if (proven(['ai-triage', 'ai-remediation'])) state.set('T&R', 'done');
+  if (proven(['fusion'])) state.set('Fusion', 'done');
   return [...state].map(([n, v]) => `${n}${TAG_MARK[v] ?? '🕓'}`).join(' ');
 }
 /** The text without its tag line (the first line, when it holds two tags or more). */

@@ -2,6 +2,14 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.219 · 2026-12-25
+
+- **T&R and Fusion tags complete themselves when proven in the POV.** In the suggested "Technical status and next steps":
+  - T&R turns ✅ once Triage Assist and Remediation Assist are proven (every success criterion for them on the POV met);
+  - Fusion turns ✅ once Fusion SAST is.
+
+  Until then the tag stays as the SE set it.
+
 ## 1.0.218 · 2026-12-25
 
 - **Smoother pages, no freezes.**
