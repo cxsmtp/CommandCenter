@@ -23,7 +23,7 @@ export const SF_FIELDS = {
   name: ['opportunity name', 'opportunity: opportunity name', 'opportunity'],
   account: ['account name', 'account: account name', 'account'],
   stage: ['stage', 'opportunity stage', 'stage name'],
-  amount: ['amount', 'amount (converted)', 'total contract value', 'acv', 'arr', 'annual recurring revenue', 'expected revenue'],
+  amount: ['amount', 'amount (converted)'],
   closeDate: ['close date', 'expected close date'],
   probability: ['probability (%)', 'probability'],
   forecast: ['forecast category', 'forecast'],
@@ -42,9 +42,10 @@ export const SF_FIELDS = {
   presalesStage: ['presales stage'],
   techStatus: ['technical status and next steps', 'technical status'],
   products: ['product/s interested in', 'products interested in'],
-  acvNew: ['acv new business (converted)', 'acv new business'],
-  acvUpsell: ['acv upsell (converted)', 'acv upsell'],
-  acvRenewal: ['acv renewal (converted)', 'acv renewal'],
+  // ACV only as Salesforce converts it to US dollars: a column in the deal's own currency is never taken.
+  acvNew: ['acv new business (converted)'],
+  acvUpsell: ['acv upsell (converted)'],
+  acvRenewal: ['acv renewal (converted)'],
   scm: ['source repository'],
   ide: ['ide'],
   bugTracking: ['bug tracking'],
@@ -194,6 +195,7 @@ export function techStatusFlags(sf, { stage = '', hasApma = false, now = Date.no
   else if (stage === 'pov' && f.POV !== 'progress') bad.push('the POV flag is not 🕓 (in progress) while the POV is running');
   else if (ended && f.POV === 'progress') bad.push('POV 🕓 (in progress) though the POV is completed');
   else if (planned && f.POV === 'progress') bad.push('POV 🕓 (in progress) though the POV has not started in Kendra');
+  if (sf.demos === true && f.DEMO && f.DEMO !== 'done') bad.push('Solution Demos is ticked in Salesforce but Demo is not ✅');
   if (f.APMA === 'done' && !hasApma) bad.push('APMA ✅ but no APMA in Kendra (POV plan & APMA)');
   else if (f.APMA && f.APMA !== 'done' && hasApma) bad.push('Kendra has the APMA but its flag is not ✅');
   if (bad.length) out.push({ key: 'tech-flags', level: 'warn', text: `Technical status flags: ${bad.join('; ')}`, action: fix, tab: 'sfdc' });
@@ -429,9 +431,14 @@ const norm = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9%()]+/g, ' ')
 export function mapColumns(rows) {
   for (let i = 0; i < Math.min(rows.length, 15); i += 1) {
     const heads = rows[i].map(norm);
+    // A header with its object in front ("Trial: Trial Status", "Opportunity: Stage") is also read by its last part,
+    // after the exact names ("Opportunity Owner: Full Name" stays what it is).
+    const tails = rows[i].map((h) => (String(h ?? '').includes(':') ? norm(String(h).split(':').pop()) : null));
     const cols = {};
     for (const [key, names] of Object.entries(SF_FIELDS)) {
-      const idx = heads.findIndex((h) => names.map(norm).includes(h));
+      const want = names.map(norm);
+      let idx = heads.findIndex((h) => want.includes(h));
+      if (idx < 0) idx = tails.findIndex((h, j) => h && want.includes(h) && !Object.values(cols).includes(j));
       if (idx >= 0) cols[key] = idx;
     }
     if (cols.id !== undefined || cols.name !== undefined) return { header: i, cols };

@@ -16,7 +16,7 @@ import { Db, fail, text, email as cleanEmail } from './db.js';
 import { Backups } from './backups.js';
 import { Trail } from './trail.js';
 import { Watchdog, healthChecks } from './health.js';
-import { sfUpdatesOf } from './sf-updates.js';
+import { sfUpdatesOf, hasApma } from './sf-updates.js';
 import { readTable, readCsv, recordsOf, matchRecords, logMessage, opportunityIdOf, meddicOf, sfFlagsOf, taskTenantFlags, techStatusFlags, taskUrlOf, isPartnerPov, sameId, trialRunning, SF_LABELS } from './salesforce.js';
 import { MeddicGate, OVERRIDE_DAYS } from './meddic-gate.js';
 import { SfMailbox } from './sf-mailbox.js';
@@ -31,7 +31,7 @@ import { Library } from './library.js';
 import { Users, ROLES, PERMISSIONS, DEFAULT_MATRIX, THEMES, validZone } from './users.js';
 import { Catalog, CATEGORIES, tenantFacts, evaluate, provingScans } from './catalog.js';
 import { HELPER_RULES, HELPER_VERSION, HELPER_MIN } from './sf-helper-rules.js';
-import { Opportunities, SF_CLOSED, STAGES, CRITERION_STATUS, SESSION_TYPES, ftrOf, sfOppIdOf, sfLockedKeys, publicOpp, keepProof, track, criterionTimeline, progressOf, wordsOf, isMuted, povTeam, customerText } from './opportunities.js';
+import { Opportunities, SF_CLOSED, sfHeld, sfStageClosed, STAGES, CRITERION_STATUS, SESSION_TYPES, ftrOf, sfOppIdOf, sfLockedKeys, publicOpp, keepProof, track, criterionTimeline, progressOf, wordsOf, isMuted, povTeam, customerText } from './opportunities.js';
 import { Monitor } from './monitor.js';
 import { Mailer, TEMPLATES, draft, cleanMessage, toEml } from './mail.js';
 import { notesPdf, notesPdfName, notesMail } from './notes-pdf.js';
@@ -1535,7 +1535,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         return { id: o.id, customer: o.customer, owner: users.get(o.ownerId)?.name ?? '', stage: STAGES[o.stage], state: d.state, why: d.why, disabled: (gate.pov(o.id).disabled ?? []).length, override: d.override, meddic: { known: d.meddic.known, filled: d.meddic.filled, total: d.meddic.total, at: d.meddic.at }, sfId, links: { pov: reportLink(sfReports().pov, sfId), meddic: reportLink(sfReports().meddic, sfId) } };
       });
       // A POV that is over and already read once after it closed is not asked again (Salesforce would not change it).
-      const held = new Set(scope.filter((o) => SF_CLOSED.includes(o.stage) && o.sfHeldAt).map((o) => o.id));
+      const held = new Set(scope.filter((o) => sfHeld(o)).map((o) => o.id));
       for (const p of povs) p.held = held.has(p.id);
       const ids = povs.filter((p) => !p.held).map((p) => p.sfId);
       // The trials not in Kendra are asked of the POV report too: it says whether each has its POC task.
@@ -2732,7 +2732,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       }).sort((a, b) => a.name.localeCompare(b.name));
       // The open POVs by the closing quarter the SEs gave (as in Salesforce).
       const quarters = new Map();
-      for (const r of rows.filter((x) => !['won', 'lost', 'cancelled'].includes(x.stage))) {
+      for (const r of rows.filter((x) => !['won', 'lost', 'cancelled'].includes(x.stage) && !sfStageClosed(x.sf?.stage))) {
         const k = r.closeQuarter || '';
         if (!quarters.has(k)) quarters.set(k, { quarter: k, povs: 0, running: 0, amount: 0, acv: 0, acvProven: 0, late: 0, status: {}, list: [] });
         const g = quarters.get(k);
@@ -4065,7 +4065,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
    * The SE's name not found in Kendra is an Admin's to fix, not the SE's.
    */
   const SF_TODO_ACTION = 'Put it right in Salesforce (SFDC data shows what Salesforce has)';
-  const sfTodos = (opp, se, now) => [...hygieneOf(opp, now), ...sfTodosOf(opp, se, now)];
+  // A deal closed in Salesforce (won or lost) asks for nothing more than putting Kendra right (hygiene).
+  const sfTodos = (opp, se, now) => [...hygieneOf(opp, now), ...(sfStageClosed(opp.salesforce?.stage) ? [] : sfTodosOf(opp, se, now))];
   const sfTodosOf = (opp, se, now) => {
     if (!opp.salesforce || ['won', 'lost', 'cancelled'].includes(opp.stage)) return [];
     return sfFlagsOf(opp.salesforce, { running: opp.stage === 'pov', ownerName: se.name, now, tenant: opp.tenant ? monitor.tenantLife(opp.id) : null, stage: opp.stage, hasApma: hasApmaOf(opp) })
@@ -4091,7 +4092,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     return out;
   };
   /** The POV has its APMA in Kendra (POV plan & APMA). */
-  const hasApmaOf = (opp) => Boolean(opp.apma && (opp.apma.overall || opp.apma.date || opp.apma.file || (opp.apma.dimensions ?? []).some((x) => x.current || x.desired)));
+  const hasApmaOf = hasApma;
   const sharedSfOf = (opp) => {
     const id = sfOppIdOf(opp);
     return id ? opps.raw().filter((o) => o.id !== opp.id && sfOppIdOf(o) === id).map((o) => o.customer) : [];
@@ -4110,7 +4111,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       link: linkTo(`opp/${opp.id}`),
       late: Boolean(opp.stage === 'pov' && opp.endDate && r.daysLeft !== null && r.daysLeft < 0),
       items: [...(closing.has(opp.id) ? [closing.get(opp.id)] : []), ...(() => {
-        const u = opp.stage === 'cancelled' ? [] : sfUpdatesOf(opp, { ownerName: se.name, now });
+        const u = opp.stage === 'cancelled' || sfStageClosed(opp.salesforce?.stage) ? [] : sfUpdatesOf(opp, { ownerName: se.name, now });
         return u.length ? [{ level: 'warn', key: 'sf-update', text: `Update Salesforce: ${u.map((x) => x.field).join(', ')}`, action: 'Kendra has the values ready to copy (SFDC data → Update in Salesforce)', tab: 'sfdc' }] : [];
       })(), ...trialTodos(opp), ...sfTodos(opp, se, now), ...complianceOf(opp, r, { now, sharedWith: sharedSfOf(opp) })].map((i) => ({ ...i, link: linkTo(`opp/${opp.id}/${i.tab}`) })),
     }));

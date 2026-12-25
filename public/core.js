@@ -243,7 +243,20 @@ export function ago(iso) {
   return `${Math.floor(s / 86400)} d ago`;
 }
 export const when = (iso) => (iso ? new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '—');
-export const day = (d) => (d ? new Date(d.length === 10 ? `${d}T12:00:00` : d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+// One formatter for every date on a page (toLocaleDateString builds a new one each call: slow over hundreds of rows).
+const DAY_FMT = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+const dayMemo = new Map();
+export const day = (d) => {
+  if (!d) return '—';
+  let v = dayMemo.get(d);
+  if (v === undefined) {
+    const t = new Date(d.length === 10 ? `${d}T12:00:00` : d);
+    v = Number.isNaN(t.getTime()) ? 'Invalid Date' : DAY_FMT.format(t);
+    if (dayMemo.size > 5000) dayMemo.clear();
+    dayMemo.set(d, v);
+  }
+  return v;
+};
 
 let toastTimer;
 export function toast(message, { bad = false } = {}) {

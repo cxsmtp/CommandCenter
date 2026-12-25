@@ -287,9 +287,9 @@ test('what the SE should update in Salesforce: toolchain, success criteria, tech
   assert.equal(u['tool-ide'], undefined, 'VS Code is Visual Studio Code: already there');
   assert.equal(u['tool-languages'].kendra, 'Java; Go');
   assert.equal(u.success.kendra, 'Yes');
-  assert.match(u.tech.kendra, /^15Dec26JM: Scanned 12 repositories, triaged the top findings with the team\. Next: Show the SCA results; Send the API guide\.\n8Dec26JM: POV started$/);
+  assert.match(u.tech.kendra, /^Demo🕓 POV🕓 APMA🕓 CONF✅ T&R🕓 AI🕓 DA🕓 Fusion🕓\n15Dec26JM: Scanned 12 repositories, triaged the top findings with the team\. Next: Show the SCA results; Send the API guide\.\n8Dec26JM: POV started$/);
   // Salesforce up to date: nothing to do.
-  const done = { ...opp, salesforce: { scm: 'GitHub; GitLab', ide: 'Visual Studio Code', languages: 'Java; Go', successMet: 'Yes', techStatus: '16Dec26JM: all good' } };
+  const done = { ...opp, salesforce: { scm: 'GitHub; GitLab', ide: 'Visual Studio Code', languages: 'Java; Go', successMet: 'Yes', techStatus: 'Demo🕓 POV🕓 APMA🕓 CONF✅ T&R🕓 AI🕓 DA🕓 Fusion🕓\n16Dec26JM: all good' } };
   assert.deepEqual(sfUpdatesOf(done, { ownerName: 'Jordan Mills', now }), []);
 });
 
@@ -597,4 +597,28 @@ test('account manager from Salesforce everywhere; won or lost with the POV open 
   assert.ok(row.hygiene.some((h) => h.key === 'won-lost-open' && /^Won in Salesforce, but the POV is still/.test(h.text)), JSON.stringify(row.hygiene));
   const todo = (await call('/todo')).body.povs.find((p) => p.id === id);
   assert.ok(todo.items.some((i) => i.key === 'won-lost-open'));
+});
+
+test('review fixes: a sponsor is not renamed; completed POVs still see Closed Won; closed deals ask for nothing but hygiene; ACV follows Salesforce to 0', async () => {
+  const ID = '006AB000007REVXYA4';
+  const made = await call('/opportunities', 'POST', { customer: 'Northwind Review', salesforceUrl: `https://northwind.lightning.force.com/lightning/r/Opportunity/${ID}/view`, stage: 'technical' });
+  const id = made.body.opportunity.id;
+  await call(`/opportunities/${id}/stakeholders`, 'POST', { name: 'Sam Sponsor', side: 'internal', povRole: 'Checkmarx sponsor', email: 'sam@northwind.example' });
+  const read = (o) => upload('POV report.csv', csv([POV_HEAD, povRow({ 'Opp ID': ID, 'Account name': 'Northwind Review', 'Opportunity Owner: Full Name': 'Ada Account', 'ACV Upsell (converted)': '0', ...o })]));
+  await read({ Stage: 'Technical Validation', 'ACV New Business (converted)': '50000' });
+  let opp = (await call(`/opportunities/${id}`)).body.opportunity;
+  assert.ok(opp.stakeholders.some((p) => p.name === 'Sam Sponsor' && p.email), 'the sponsor stays');
+  assert.ok(opp.stakeholders.some((p) => p.name === 'Ada Account' && p.povRole === 'Account manager'));
+  assert.equal(opp.acv, 50000);
+  await read({ Stage: 'Technical Validation', 'ACV New Business (converted)': '0' });
+  assert.equal((await call(`/opportunities/${id}`)).body.opportunity.acv, 0, 'ACV follows Salesforce to 0');
+  // Completed in Kendra, still open in Salesforce: read again, so a later Closed Won is seen.
+  await call(`/opportunities/${id}`, 'PATCH', { stage: 'completed' });
+  await read({ Stage: 'Technical Validation' });
+  await read({ Stage: 'Closed Won' });
+  opp = (await call(`/opportunities/${id}`)).body.opportunity;
+  assert.equal(opp.salesforce.stage, 'Closed Won');
+  const todo = (await call('/todo')).body.povs.find((p) => p.id === id);
+  assert.ok(todo, 'on the to-do list');
+  assert.ok(todo.items.every((i) => i.key.startsWith('won-lost') || i.key === 'closing' || !/^(tech|meddic|report-gaps|sf-update)/.test(i.key)), JSON.stringify(todo.items.map((i) => i.key)));
 });

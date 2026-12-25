@@ -78,7 +78,7 @@
 
 /* Glass instruments */
 [data-look="orbit"] .panel, [data-look="orbit"] .kpi, [data-look="orbit"] .card, [data-look="orbit"] .mission, [data-look="orbit"] .pipeline button, [data-look="orbit"] .item, [data-look="orbit"] .hero-empty {
-  background: var(--panel); border: 1px solid var(--line); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); box-shadow: var(--shadow);
+  background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow);
 }
 [data-look="orbit"] .panel > .head { border-bottom-color: var(--line); }
 
@@ -192,7 +192,7 @@
 [data-look="orbit"] .ms-label { letter-spacing: 0.08em; }
 @media (max-width: 820px) { [data-look="orbit"] .kpi { border-bottom: 1px solid var(--line); } [data-look="orbit"] .pipeline { flex-wrap: nowrap; overflow-x: auto; } [data-look="orbit"] .pipeline button { flex: none; min-width: 118px; } }
 @media (min-width: 1200px) { [data-look="orbit"] .kpis { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); } }
-[data-look="orbit"] .ins-group { background: var(--panel); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border-radius: 16px; }
+[data-look="orbit"] .ins-group { background: var(--panel); border-radius: 16px; }
 [data-look="orbit"] .ins-group::before { left: 18px; right: 18px; height: 1px; box-shadow: 0 0 14px var(--g); }
 [data-look="orbit"] .ins-label { font-family: var(--mono); font-weight: 400; letter-spacing: 0.14em; }
 [data-look="orbit"] .ins-figs b { font-family: var(--mono); font-weight: 300; font-size: 26px; }

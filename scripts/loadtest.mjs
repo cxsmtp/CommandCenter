@@ -28,7 +28,7 @@ const pw = 'load-password-123';
 const vp = users.add(admin, { email: 'vp@load.local', name: 'VP', role: 'vp', password: pw });
 const leaders = [0, 1, 2, 3].map((i) => users.add(admin, { email: `l${i}@load.local`, name: `Leader ${i}`, role: 'leader', managerId: vp.id, password: pw }));
 const leads = leaders.flatMap((l, i) => [0, 1].map((j) => users.add(admin, { email: `tl${i}${j}@load.local`, name: `Lead ${i}${j}`, role: 'team_lead', managerId: l.id, password: pw })));
-const ses = Array.from({ length: 40 }, (_, i) => users.add(admin, { email: `se${i}@load.local`, name: `SE ${i}`, role: 'associate', managerId: leads[i % leads.length].id, password: pw }));
+const ses = Array.from({ length: Math.max(40, PEOPLE) }, (_, i) => users.add(admin, { email: `se${i}@load.local`, name: `SE ${i}`, role: 'associate', managerId: leads[i % leads.length].id, password: pw }));
 const list = app.db.read('users', []);
 list.forEach((u) => (u.mustChangePassword = false));
 app.db.write('users', list);
@@ -55,7 +55,9 @@ for (let r = 0; r < ROUNDS; r += 1) {
   await Promise.all(
     cookies.map(async (c) => {
       const s = Date.now();
-      const res = await fetch(`${base}/api/overview`, { headers: { Cookie: c } });
+      // What a person's page asks: the Portfolio, then their to-dos and Insights (each round one of them).
+      const path = ['/api/overview', '/api/todo', '/api/insights'][r % 3];
+      const res = await fetch(`${base}${path}`, { headers: { Cookie: c, 'X-Requested-With': 'Kendra' } });
       if (!res.ok) errors += 1;
       await res.arrayBuffer();
       times.push(Date.now() - s);

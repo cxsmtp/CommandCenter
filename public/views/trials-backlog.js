@@ -42,7 +42,9 @@ export async function trialsBacklog(box, { always = false } = {}) {
             ? `<p style="margin:0"><b>The trials report is not set yet.</b> An Admin pastes its Salesforce link under Get Salesforce data → The Salesforce reports; every read then brings in the trials, and those not in Kendra are listed here.</p><div><a class="btn primary" href="#/settings/meddic">Set the trials report</a></div>`
             : !d.at
               ? `<p style="margin:0"><b>The trials report has not been read yet.</b> Read Salesforce: the trials come in first, and those not in Kendra are listed here.</p><div><a class="btn primary" href="#/settings/meddic">Read everything from Salesforce</a></div>`
-              : `<p style="margin:0"><b>Every trial is in Kendra.</b> <span class="muted">From the trials report, read ${esc(new Date(d.at).toLocaleString())}.</span></p>`
+              : !d.rows.length
+                ? `<p style="margin:0" class="warn-t"><b>The trials report came back with no opportunities</b> (read ${esc(new Date(d.at).toLocaleString())}). Open it in Salesforce and check its filters (Trial Status, owner scope "All opportunities"), then read Salesforce again.</p>`
+                : `<p style="margin:0"><b>Every trial is in Kendra.</b> <span class="muted">From the trials report, read ${esc(new Date(d.at).toLocaleString())}.</span></p>`
         }</div></section>`
       : '';
     return;
@@ -121,6 +123,14 @@ export async function trialsCount(el) {
   if (d.denied || !el.isConnected) return;
   const open = d.rows.filter((r) => !r.pov && !r.dismissed);
   const bad = open.filter((r) => r.running && r.taskState === 'no').length;
+  // Never a 0 that only means "not read": the report not set, or never brought in, says so.
+  if (!d.configured || !d.at) {
+    el.textContent = d.configured ? 'not read yet' : 'not set';
+    el.className = 'warn-t small';
+    el.title = d.configured ? 'The trials report has not been brought in yet: read Salesforce (Get Salesforce data)' : 'Set the trials report link under Get Salesforce data → The Salesforce reports';
+    return;
+  }
   el.textContent = String(open.length);
+  el.title = `From the trials report read ${new Date(d.at).toLocaleString()}: ${d.rows.length} opportunities with a trial`;
   if (bad) el.insertAdjacentHTML('afterend', ` <span class="bad-t small" title="Running without a POC task in Salesforce">· ${bad} no POC task</span>`);
 }

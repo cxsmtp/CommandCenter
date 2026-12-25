@@ -5,7 +5,7 @@
  * when someone asks.
  *
  * Built for hundreds of tenants at once:
- *   - at most CC_READ_CONCURRENCY tenants (10) are read at the same time; the rest queue, a person's
+ *   - at most CC_READ_CONCURRENCY tenants (3) are read at the same time, in short bursts; the rest queue, a person's
  *     "Refresh now" ahead of the clock
  *   - the first reads after a start are spread over the whole interval, never all at once
  *   - each tenant keeps its client, so its sign-in token is reused until it expires
@@ -73,7 +73,7 @@ export class Monitor extends EventEmitter {
    * @param {object} o
    * @param {{ ids(): string[], polled(id): boolean, connection(id): object }} o.source
    */
-  constructor({ source, dataDir, intervalMinutes = 10, collectFn = collect, concurrency = Number(process.env.CC_READ_CONCURRENCY) || 10 }) {
+  constructor({ source, dataDir, intervalMinutes = 10, collectFn = collect, concurrency = Number(process.env.CC_READ_CONCURRENCY) || 3 }) {
     super();
     this.setMaxListeners(0);
     this.#lanes = new Lanes(Math.max(1, concurrency));

@@ -45,6 +45,8 @@ const redraw = () => {
   reuse = true;
   document.dispatchEvent(new CustomEvent('cc:rerender'));
 };
+/** The Portfolio drawn again from the list it holds (app.js: a live read that changed what it shows). */
+export const redrawPortfolio = redraw;
 const reread = () => {
   state.overview = null;
   document.dispatchEvent(new CustomEvent('cc:rerender'));
@@ -222,7 +224,9 @@ function why(r) {
 
 const wide = () => matchMedia('(min-width: 1100px)').matches;
 /** The dates that matter beside a POV in the list: the tenant's licence end and the Salesforce close date. */
-const shortDay = (d) => { const t = new Date(`${String(d).slice(0, 10)}T12:00:00Z`); return t.toLocaleDateString('en-GB', { month: 'short', day: 'numeric', timeZone: 'UTC', ...(t.getUTCFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) }); };
+const SHORT_FMT = new Intl.DateTimeFormat('en-GB', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+const SHORT_FMT_Y = new Intl.DateTimeFormat('en-GB', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+const shortDay = (d) => { const t = new Date(`${String(d).slice(0, 10)}T12:00:00Z`); if (Number.isNaN(t.getTime())) return 'Invalid Date'; return (t.getUTCFullYear() !== new Date().getFullYear() ? SHORT_FMT_Y : SHORT_FMT).format(t); };
 function datesLine(r) {
   const lic = r.live?.summary?.license;
   const bits = [];

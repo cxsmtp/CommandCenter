@@ -2,6 +2,24 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.218 · 2026-12-25
+
+- **Smoother pages, no freezes.**
+  - **Redraws:** a tenant read no longer redraws the Portfolio unless something on it changed (most reads change nothing on screen). A redraw never happens while the mouse is moving, and a new version never reloads a page in use (it waits until the tab is out of sight).
+  - **Blur:** no blur or glass effects behind panels and the top bar (the browser repainted everything under them at each scroll).
+  - **Dates:** dates are formatted once per page, not again for every row.
+- **Tenants read in short bursts:** 3 at a time instead of 10, still spread over the interval, so no read weighs on the server. The load test now covers 100 people loading the Portfolio, their to-dos and Insights at the same moment: 0 errors, half the answers within 0.1 s, nearly all within 0.5 s.
+- **Technical status tags.** Every suggested "Technical status and next steps" starts with the team's tag line: Demo🕓 POV🕓 APMA🕓 CONF✅ T&R🕓 AI🕓 DA🕓 Fusion🕓.
+  - Tags the SE set by hand are kept.
+  - POV turns ✅ once the POV is completed, won or lost; Demo once Solution Demos is ticked in Salesforce; APMA once Kendra has the APMA.
+  - The same tags written with other spacing ask for nothing.
+- **Trials not in Kendra** never shows a 0 that only means "not read". It says "not set" or "not read yet". When the report comes back empty, it says so and what to check. A column labelled with its object in front ("Trial: Trial Status") is now recognised.
+- **Data fixes from a full review:**
+  - **ACV:** only from the "(converted)" US-dollar columns, never one in the deal's own currency. It follows Salesforce down to 0 when that is where it came from.
+  - **Completed POVs:** still read until Salesforce closes the deal, so a later Closed Won or Lost is seen and flagged. Won, lost and cancelled POVs are still left alone after their one read.
+  - **Closed deals:** a deal closed won or lost in Salesforce no longer asks for technical status, MEDDIC or other updates, only to be closed in Kendra. It no longer counts as open pipeline in Insights.
+  - **Checkmarx sponsor:** no longer renamed to the opportunity owner. Only the account manager comes from Salesforce.
+
 ## 1.0.217 · 2026-12-25
 
 - **Every amount is in US dollars, as Salesforce converts it (ACV converted).** Salesforce's Amount is in each deal's own currency, and Insights showed it as dollars (₹28,992,464 read as $29.0M). It is no longer shown anywhere.

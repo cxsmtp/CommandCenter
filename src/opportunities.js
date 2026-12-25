@@ -371,8 +371,8 @@ export class Opportunities {
       if (!opp) continue;
       // A POV that is over (completed, won, lost or cancelled) takes one Salesforce read after it closed, then is left
       // as it is; back in action (an active stage again in Kendra), it is read as any other.
-      if (SF_CLOSED.includes(opp.stage)) {
-        if (opp.sfHeldAt) {
+      if (sfHolds(opp, rec.stage)) {
+        if (sfHeld(opp)) {
           out.set(id, []);
           continue;
         }
@@ -400,13 +400,16 @@ export class Opportunities {
       put('closeQuarter', /^\d{4}-Q[1-4]$/.test(rec.closeQuarter ?? '') ? rec.closeQuarter : '', 'Closing quarter');
       if ('acvNew' in rec || 'acvUpsell' in rec) {
         const acv = Math.round((rec.acvNew || 0) + (rec.acvUpsell || 0));
-        if (acv > 0) put('acv', acv, 'ACV (USD)');
+        // Down to 0 too, when the ACV Kendra had came from Salesforce (so the POV page and Salesforce never disagree).
+        const hadSf = Math.round((before?.acvNew || 0) + (before?.acvUpsell || 0));
+        if (acv > 0 || (hadSf > 0 && opp.acv === hadSf)) put('acv', acv, 'ACV (USD)');
       }
       // The account manager always comes from Salesforce: the opportunity's owner. A different name replaces the one
       // on the POV team (its email too, as it was the other person's); the SE does not change it in Kendra.
       const am = String(rec.owner ?? '').trim();
       if (am) {
-        const ex = (opp.stakeholders ?? []).find((p) => p.side === 'internal' && ['Account manager', 'Checkmarx sponsor'].includes(p.povRole));
+        // Only the account manager: a Checkmarx sponsor is another person, never renamed to the owner.
+        const ex = (opp.stakeholders ?? []).find((p) => p.side === 'internal' && p.povRole === 'Account manager');
         if (!ex) {
           (opp.stakeholders ??= []).push({ id: randomUUID(), ...CLEANERS.stakeholders({ name: am, side: 'internal', povRole: 'Account manager', title: 'Account Manager', notify: false, invite: false }), fromSf: true });
           kendra.push(`Account manager: ${am}`);
@@ -1124,6 +1127,12 @@ export function publicOpp(opp) {
  */
 /** The stages of a POV that is over: Salesforce reads it once after it closed, then leaves it be. */
 export const SF_CLOSED = ['completed', 'won', 'lost', 'cancelled'];
+/** Salesforce's stage says the deal is closed (Closed Won, Closed Lost, Won, Lost). */
+export const sfStageClosed = (stage) => /closed|^\s*(won|lost)\b/i.test(String(stage ?? ''));
+/** Whether a POV is left as it is by Salesforce reads: won, lost or cancelled; a completed one only once Salesforce has
+ *  closed its deal too (until then its stage is still read, so a later Closed Won or Lost is seen). */
+export const sfHolds = (opp, sfStage = opp?.salesforce?.stage) => ['won', 'lost', 'cancelled'].includes(opp?.stage) || (opp?.stage === 'completed' && sfStageClosed(sfStage));
+export const sfHeld = (opp) => Boolean(opp?.sfHeldAt) && sfHolds(opp);
 export const SF_LOCK_LABELS = { accountManager: 'The account manager', name: 'The opportunity name', sfTaskUrl: 'The SFDC task link', startDate: 'POV start', endDate: 'POV end', closeQuarter: 'Closing quarter', acv: 'ACV' };
 export function sfLockedKeys(opp) {
   const sf = opp?.salesforce;

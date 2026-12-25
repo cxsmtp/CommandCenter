@@ -15,9 +15,8 @@ summary { cursor: pointer; }
 summary::-webkit-details-marker { display: none; }
 img, svg, video { max-width: 100%; }
 .shell { min-height: 100vh; min-height: 100dvh; }
-.nav { height: 100vh; height: 100dvh; -webkit-backdrop-filter: blur(18px); }
+.nav { height: 100vh; height: 100dvh; }
 .login { min-height: 100vh; min-height: 100dvh; }
-.topbar { -webkit-backdrop-filter: blur(8px); }
 .dialog { max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px); overscroll-behavior: contain; }
 input[type="search"] { -webkit-appearance: textfield; appearance: textfield; }
 input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; }

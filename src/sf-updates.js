@@ -7,7 +7,7 @@
  *     ("8Dec26HG: …"), when Salesforce's is empty or older than Kendra's latest notes
  */
 import { TOOLCHAIN, toolchainFromSalesforce } from './toolchain.js';
-import { techNoteDate } from './salesforce.js';
+import { techNoteDate, techFlagsOf } from './salesforce.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const SF_FIELD = { scm: 'Source Repository', ide: 'IDE', feedback: 'Bug tracking', cicd: 'Build management' };
@@ -21,6 +21,33 @@ const short = (s, n) => {
 export const techStamp = (day, name) => {
   const [y, m, d] = String(day).split('-').map(Number);
   return `${d}${MON[m - 1]}${String(y).slice(2)}${initials(name)}`;
+};
+
+/** The POV has its APMA in Kendra (POV plan & APMA). */
+export const hasApma = (opp) => Boolean(opp?.apma && (opp.apma.overall || opp.apma.date || opp.apma.file || (opp.apma.dimensions ?? []).some((x) => x.current || x.desired)));
+
+// The tag line every "Technical status and next steps" starts with, as the team writes it by default.
+export const TECH_TAGS = [['Demo', 'progress'], ['POV', 'progress'], ['APMA', 'progress'], ['CONF', 'done'], ['T&R', 'progress'], ['AI', 'progress'], ['DA', 'progress'], ['Fusion', 'progress']];
+const TAG_MARK = { done: '✅', progress: '🕓', no: '❌', na: 'N/A' };
+/**
+ * The tag line for a POV: the tags as the SE last set them in Salesforce (the default ones where none is set), with
+ * what Kendra knows put right: POV ✅ once the POV is completed, won or lost (🕓 before); Demo ✅ once Solution Demos is
+ * ticked in Salesforce; APMA ✅ once Kendra has the APMA. Tags the SE added of their own are kept, after the default ones.
+ */
+export function techTagLine(opp, sf = opp?.salesforce ?? {}) {
+  const had = techFlagsOf(sf.techStatus) ?? {};
+  const state = new Map(TECH_TAGS.map(([name, def]) => [name, had[name.toUpperCase()] ?? def]));
+  for (const [k, v] of Object.entries(had)) if (!TECH_TAGS.some(([n]) => n.toUpperCase() === k)) state.set(k, v);
+  state.set('POV', ['completed', 'won', 'lost'].includes(opp?.stage) ? 'done' : 'progress');
+  if (sf.demos === true) state.set('Demo', 'done');
+  if (hasApma(opp)) state.set('APMA', 'done');
+  return [...state].map(([n, v]) => `${n}${TAG_MARK[v] ?? '🕓'}`).join(' ');
+}
+/** The text without its tag line (the first line, when it holds two tags or more). */
+const withoutTags = (text) => {
+  const lines = String(text ?? '').split(/\n/);
+  const first = lines.findIndex((l) => l.trim());
+  return first >= 0 && techFlagsOf(lines[first]) ? lines.slice(first + 1).join('\n').replace(/^\s*\n/, '') : String(text ?? '');
 };
 
 export function sfUpdatesOf(opp, { ownerName = '', now = Date.now() } = {}) {
@@ -57,11 +84,23 @@ export function sfUpdatesOf(opp, { ownerName = '', now = Date.now() } = {}) {
     const today = new Date(now).toISOString().slice(0, 10);
     const met = (opp.sessions ?? []).filter((s) => s.date && s.date <= today && (s.did || s.notes)).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
     const sfAt = techNoteDate(sf.techStatus);
-    if (met && (!sfAt || sfAt < met.date)) {
-      const open = (opp.tasks ?? []).filter((t) => !t.done).slice(0, 3).map((t) => t.title);
-      const next = [met.ourNext, ...open].filter(Boolean).map((x) => short(x, 120));
-      const line = `${techStamp(met.date, ownerName)}: ${short(met.did || met.notes, 300)}${next.length ? ` Next: ${next.join('; ')}.` : ''}`;
-      out.push({ key: 'tech', field: 'Technical status and next steps', salesforce: sf.techStatus ?? '', kendra: `${line}${sf.techStatus ? `\n${sf.techStatus}` : ''}`, why: `${sfAt ? `Salesforce’s latest note is from ${sfAt}` : 'Salesforce has no dated note'}; Kendra has the ${met.title || 'meeting'} of ${met.date}` });
+    // Always starting with the tag line (Demo🕓 POV🕓 APMA🕓 CONF✅ T&R🕓 AI🕓 DA🕓 Fusion🕓), put right from what Kendra knows.
+    const tags = techTagLine(opp, sf);
+    const body = withoutTags(sf.techStatus);
+    const newNote = met && (!sfAt || sfAt < met.date);
+    // Wrong when a tag is missing or in another state (the spacing the SE writes it with does not matter).
+    const want = techFlagsOf(tags) ?? {};
+    const has = techFlagsOf(String(sf.techStatus ?? '').split(/\n/).find((l) => l.trim()) ?? '') ?? {};
+    const tagsWrong = Object.entries(want).some(([k, v]) => has[k] !== v);
+    if (newNote || tagsWrong) {
+      let line = '';
+      if (newNote) {
+        const open = (opp.tasks ?? []).filter((t) => !t.done).slice(0, 3).map((t) => t.title);
+        const next = [met.ourNext, ...open].filter(Boolean).map((x) => short(x, 120));
+        line = `${techStamp(met.date, ownerName)}: ${short(met.did || met.notes, 300)}${next.length ? ` Next: ${next.join('; ')}.` : ''}`;
+      }
+      const why = [newNote ? `${sfAt ? `Salesforce’s latest note is from ${sfAt}` : 'Salesforce has no dated note'}; Kendra has the ${met.title || 'meeting'} of ${met.date}` : '', tagsWrong ? `the tag line should read ${tags}` : ''].filter(Boolean).join('; ');
+      out.push({ key: 'tech', field: 'Technical status and next steps', salesforce: sf.techStatus ?? '', kendra: [tags, line, body].filter((x) => String(x).trim()).join('\n'), why });
     }
   }
   return out;

@@ -1,5 +1,5 @@
 import { $, esc, api, state, can, local, toast, ago, attempt, openDialog, closeDialog, sheetsSettled, purgeDrafts } from './core.js';
-import { renderDashboard } from './views/dashboard.js';
+import { renderDashboard, redrawPortfolio } from './views/dashboard.js';
 import { renderOpportunity } from './views/opportunity.js';
 import { renderSettings, placeFields } from './views/settings.js';
 import { openNewOpportunity } from './views/new-opportunity.js';
@@ -325,7 +325,11 @@ setInterval(() => {
 // New reads are drawn at most every 30 s, and only once the person has left the page alone for a few seconds.
 const QUIET_MS = 30_000;
 let lastTouch = 0;
-for (const ev of ['pointerdown', 'keydown', 'wheel', 'touchstart', 'scroll']) addEventListener(ev, () => (lastTouch = Date.now()), { passive: true, capture: true });
+// Moving the mouse counts too: the page is never drawn again under a pointer that is on its way somewhere.
+for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'scroll']) addEventListener(ev, () => (lastTouch = Date.now()), { passive: true, capture: true });
+/** What the Portfolio shows, without the read times that change at every tenant read: equal means nothing to draw. */
+const TIMES = new Set(['at', 'nextAt', 'readAt', 'refreshing', 'checkedAt', 'lastAt', 'since']);
+const shown = (o) => JSON.stringify(o, (k, v) => (TIMES.has(k) ? undefined : v));
 function busy() {
   if (Date.now() - wanted < 120_000) return $('#dialog').open || document.activeElement?.matches('input, textarea, select');
   return Boolean(
@@ -356,6 +360,21 @@ function connectStream() {
     wanted = 0;
     dirty = false;
     lastDraw = Date.now();
+    // On the Portfolio: the list is fetched first and the page drawn again only when something it shows changed (most
+    // tenant reads change nothing on screen, and a full redraw is what made the page stutter).
+    if (route().view === 'dashboard' && state.overview && !route().open) {
+      const key = state.overviewKey ?? '';
+      api(`/overview${key ? `?owner=${encodeURIComponent(key)}` : ''}`)
+        .then((fresh) => {
+          if ((state.overviewKey ?? '') !== key || route().view !== 'dashboard') return;
+          const same = shown(fresh) === shown(state.overview);
+          state.overview = fresh;
+          refreshNote();
+          if (!same) redrawPortfolio();
+        })
+        .catch(() => {});
+      return;
+    }
     state.overview = null;
     render();
   };
@@ -431,9 +450,11 @@ let versionBar = null;
 function newVersion(s) {
   const v = s?.version;
   if (!v || !loadedVersion || v === loadedVersion) return;
-  const busy = document.querySelector('dialog[open]') || (document.activeElement?.matches?.('input, textarea, select, [contenteditable]') && document.activeElement.value);
-  if (!busy || document.hidden) return void location.reload();
+  // Never reloaded under someone at work: only while the tab is out of sight. On screen, a bar offers it, and the tab
+  // moves to the new version by itself the next time it is out of sight.
+  if (document.hidden) return void location.reload();
   if (versionBar) return;
+  document.addEventListener('visibilitychange', () => document.hidden && location.reload(), { once: true });
   versionBar = Object.assign(document.createElement('div'), { id: 'sessionWarn', role: 'status' });
   versionBar.innerHTML = `Kendra ${esc(v)} is ready. <button class="btn sm primary" type="button">Reload</button>`;
   versionBar.querySelector('button').addEventListener('click', () => location.reload());

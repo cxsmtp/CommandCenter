@@ -112,6 +112,9 @@ export function gaps(opp, row, { facts = null, people = null, catalog = null, no
 const YEAR = 365 * DAY;
 const recent = (r, now) => r.status?.since && now - Date.parse(r.status.since) <= YEAR;
 
+// A deal Salesforce has closed (won or lost) is not open pipeline, whatever stage its POV still has in Kendra.
+const sfClosed = (r) => /closed|^\s*(won|lost)\b/i.test(String(r.sf?.stage ?? ''));
+
 export function rollups(rows, { teamOf, regionOf, now = Date.now() } = {}) {
   const live = rows.filter((r) => !['won', 'lost', 'cancelled'].includes(r.stage));
   const running = live.filter((r) => r.stage === 'pov');
@@ -134,14 +137,14 @@ export function rollups(rows, { teamOf, regionOf, now = Date.now() } = {}) {
       }
       if (r.stage === 'won') g.won += 1;
       if (r.stage === 'lost') g.lost += 1;
-      if (Number.isFinite(r.acv) && r.acv > 0 && !['won', 'lost', 'cancelled'].includes(r.stage)) g.pipeline += r.acv;
+      if (Number.isFinite(r.acv) && r.acv > 0 && !['won', 'lost', 'cancelled'].includes(r.stage) && !sfClosed(r)) g.pipeline += r.acv;
     }
     return [...m.values()].filter((g) => g.running || g.awaiting || g.decided || g.won || g.lost).sort((a, b) => b.running - a.running || a.name.localeCompare(b.name));
   };
   const ending30 = running.filter((r) => r.daysLeft !== null && r.daysLeft >= 0 && r.daysLeft <= 30);
   // Money is the ACV, in US dollars as Salesforce converts it (ACV converted), never the Amount, which is in each deal's
   // own currency. Never weighted by anything Kendra works out.
-  const withAcv = live.filter((r) => Number.isFinite(r.acv) && r.acv > 0);
+  const withAcv = live.filter((r) => Number.isFinite(r.acv) && r.acv > 0 && !sfClosed(r));
   const revenue = {
     currency: 'USD',
     pipeline: Math.round(withAcv.reduce((t, r) => t + r.acv, 0)),
