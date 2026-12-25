@@ -1,7 +1,7 @@
 // The portfolio: every opportunity the viewer can see, most urgent first, each saying in one line what is going on.
 // Three numbers to narrow it, a search, and the rest of the filters in one sheet.
 import { reportCardHtml, wireReportCard } from './report-card.js';
-import { trialsBacklog } from './trials-backlog.js';
+import { trialsBacklog, trialsCount } from './trials-backlog.js';
 import { esc, fmt, api, state, local, openDialog, closeDialog, download, attempt, ago, when, day, KIND, scanTypeBadge, stageBadge, daysBadge, peopleOptions, can, quarterLabel, quarterOf, acvText, acvInput, quarterSelect, nameChip, typeahead, toast } from '../core.js';
 
 // Whole calendar days from today (UTC) to a date: 27 Nov → 18 Dec is 21, whatever the hour.
@@ -116,11 +116,13 @@ function paint(main, owner) {
     (!ui.focus || FOCUS[ui.focus].test(r)) &&
     (!q || [r.customer, r.name, r.owner.name, r.accountManager?.name, r.tenant?.tenant, ...r.managers.map((m) => m.name)].join(' ').toLowerCase().includes(q));
   const everyRow = o.rows.filter(matches).sort(byUrgency);
-  const tabs = PTABS.filter(([k]) => k !== 'gated' || everyRow.some((r) => r.gate));
+  const tabs = PTABS.filter(([k]) => (k !== 'gated' || everyRow.some((r) => r.gate)) && (k !== 'hygiene' || everyRow.some((r) => (r.hygiene ?? []).length)));
   const tabCounts = Object.fromEntries(tabs.map(([k, , t]) => [k, everyRow.filter(t).length]));
   // Until a tab is picked: managers (anyone with people under them) start on All, SEs on In progress.
-  const ptab = tabs.some(([k]) => k === ui.ptab) ? ui.ptab : isManager() ? 'all' : 'progress';
-  const all = sortRows(everyRow.filter(tabs.find(([k]) => k === ptab)[2]));
+  // Admins and managers also have Trials not in Kendra: the trials report's opportunities no POV holds yet.
+  const onTrials = isManager() && ui.ptab === 'trials';
+  const ptab = onTrials ? 'trials' : tabs.some(([k]) => k === ui.ptab) ? ui.ptab : isManager() ? 'all' : 'progress';
+  const all = onTrials ? [] : sortRows(everyRow.filter(tabs.find(([k]) => k === ptab)[2]));
   const counts = Object.fromEntries(Object.entries(FOCUS).map(([k, f]) => [k, o.rows.filter((r) => !isClosed(r) && f.test(r)).length]));
   const filters = activeFilters(owner, regions);
   const table = (ui.view ?? defaultView()) === 'table';
@@ -128,11 +130,10 @@ function paint(main, owner) {
   main.innerHTML = `
     ${can('opps.create') ? '<div class="page-head pf-head"><div class="grow"></div><div class="actions desk-only"><button class="btn primary" data-action="new-opp">New opportunity</button></div></div>' : ''}
     ${reportCardHtml(o.reportCard, { open: ui.rcOpen })}
-    <div id="trialsBacklog"></div>
     <div class="headline" role="group" aria-label="Show">
       ${Object.entries(FOCUS).map(([k, f]) => `<button data-focus="${k}" aria-pressed="${ui.focus === k}" class="${counts[k] ? f.tone : ''}"><b>${counts[k]}</b><span>${f.label}</span></button>`).join('')}
     </div>
-    <div class="ptabs" role="tablist" aria-label="POVs">${tabs.map(([k, l, t]) => { const lateN = everyRow.filter(t).filter(late).length; return `<button role="tab" data-ptab="${k}" aria-selected="${ptab === k}">${esc(l)} <span class="muted">${tabCounts[k]}</span>${lateN && !['done', 'gated'].includes(k) ? ` <span class="bad-t small" title="End date passed">· ${lateN} late</span>` : ''}</button>`; }).join('')}</div>
+    <div class="ptabs" role="tablist" aria-label="POVs">${tabs.map(([k, l, t]) => { const lateN = everyRow.filter(t).filter(late).length; return `<button role="tab" data-ptab="${k}" aria-selected="${ptab === k}">${esc(l)} <span class="muted">${tabCounts[k]}</span>${lateN && !['done', 'gated', 'hygiene'].includes(k) ? ` <span class="bad-t small" title="End date passed">· ${lateN} late</span>` : ''}</button>`; }).join('')}${isManager() ? `<button role="tab" data-ptab="trials" aria-selected="${onTrials}">Trials not in Kendra <span class="muted" id="trialsCount"></span></button>` : ''}</div>
     <div class="findbar">
       <input type="search" id="fQ" placeholder="Find a customer, SE or tenant" value="${esc(ui.q ?? '')}" aria-label="Find">
       <div class="seg-toggle" role="group" aria-label="View"><button type="button" data-view="cards" aria-pressed="${!table}">List</button><button type="button" data-view="table" aria-pressed="${table}">Table</button></div>
@@ -144,16 +145,17 @@ function paint(main, owner) {
       <button class="btn ghost" data-act="tools" aria-label="More actions">•••</button>
     </div>
     ${filters.length ? `<div class="chips">${filters.map(([k, label]) => `<button class="chip-x" data-clear="${k}" aria-label="Remove filter ${esc(label)}">${esc(label)}</button>`).join('')}</div>` : ''}
-    ${table ? tableHtml(all, everyRow.length) : `<div class="list-scroll">${all.length ? groupedRows(all) : `<div class="panel empty-line" style="padding:16px">${ui.focus || filters.length || q ? 'Nothing matches. <button class="btn sm" data-act="reset">Show everything</button>' : `Nothing ${ptab === 'progress' ? 'in progress' : ptab === 'planned' ? 'planned or on hold' : ptab === 'all' ? 'yet' : ptab === 'gated' ? 'held by the MEDDIC gate: every POV it covers has MEDDIC acceptable' : 'completed or cancelled'}.`}</div>`}</div>`}`;
+    ${onTrials ? '<div id="trialsBacklog"></div>' : table ? tableHtml(all, everyRow.length) : `<div class="list-scroll">${all.length ? groupedRows(all) : `<div class="panel empty-line" style="padding:16px">${ui.focus || filters.length || q ? 'Nothing matches. <button class="btn sm" data-act="reset">Show everything</button>' : `Nothing ${ptab === 'progress' ? 'in progress' : ptab === 'planned' ? 'planned or on hold' : ptab === 'all' ? 'yet' : ptab === 'gated' ? 'held by the MEDDIC gate: every POV it covers has MEDDIC acceptable' : 'completed or cancelled'}.`}</div>`}</div>`}`;
   wire(main, { owner, regions });
   wireReportCard(main, o.reportCard, { rows: o.rows, onSe: (id, open) => { if (id) ui.owner = id; else ui.rcOpen = open; save(); if (id) redraw(); } });
-  if (table) wireTable(main, all);
-  trialsBacklog(main.querySelector('#trialsBacklog'));
+  if (onTrials) trialsBacklog(main.querySelector('#trialsBacklog'), { always: true });
+  else if (table) wireTable(main, all);
+  trialsCount(main.querySelector('#trialsCount'));
 }
 
 // The three numbers, each a question with a list behind it.
 const FOCUS = {
-  needs: { label: 'need you', tone: 'bad', test: (r) => !r.muted && (r.alerts.some((a) => a.level === 'bad') || (r.gaps ?? []).some((g) => g.level === 'bad')) },
+  needs: { label: 'need you', tone: 'bad', test: (r) => (r.hygiene ?? []).length > 0 || !r.muted && (r.alerts.some((a) => a.level === 'bad') || (r.gaps ?? []).some((g) => g.level === 'bad')) },
   ending: { label: 'end within 7 days', tone: 'warn', test: (r) => r.stage === 'pov' && r.daysLeft !== null && r.daysLeft <= 7 },
   proven: { label: 'proven', tone: 'ok', test: (r) => r.status?.key === 'proven' },
 };
@@ -165,6 +167,8 @@ const PTABS = [
   ['done', 'Completed & cancelled', (r) => ['completed', 'won', 'lost', 'cancelled'].includes(r.stage)],
   // Once an Admin or a manager turns the MEDDIC gate on: the POVs it holds (MEDDIC not acceptable, customers disabled).
   ['gated', 'MEDDIC gate', (r) => ['block', 'stale', 'override'].includes(r.gate?.state)],
+  // Hygiene, for managers to discuss: won or lost, yet the POV is still open or its tenant still active.
+  ['hygiene', 'Won/lost, still open', (r) => (r.hygiene ?? []).length > 0],
   // Every opportunity the person can see at their level (their own, their team's, everyone's), whatever its stage.
   ['all', 'All', () => true],
 ];
@@ -173,7 +177,8 @@ const today = () => new Date().toISOString().slice(0, 10);
 const late = (r) => !['completed', 'won', 'lost', 'cancelled'].includes(r.stage) && Boolean(r.endDate) && String(r.endDate).slice(0, 10) < today();
 const startLate = (r) => ['first_call', 'discovery', 'technical', 'on_hold'].includes(r.stage) && Boolean(r.startDate) && String(r.startDate).slice(0, 10) < today();
 const lateText = (r) => (late(r) ? (r.stage === 'pov' ? `End date passed (${day(r.endDate)}): overran` : `End date passed (${day(r.endDate)}): the POV was not started in time`) : startLate(r) ? `Start date passed (${day(r.startDate)}): not started yet` : '');
-const lateBadge = (r) => (late(r) ? `<div class="small bad-t late-note">${esc(lateText(r))}</div>` : startLate(r) ? `<div class="small warn-t late-note">${esc(lateText(r))}</div>` : '');
+const hygieneLines = (r) => (r.hygiene ?? []).map((h) => `<div class="small bad-t late-note" title="${esc(h.action)}"><b>${esc(h.text)}</b></div>`).join('');
+const lateBadge = (r) => hygieneLines(r) + (late(r) ? `<div class="small bad-t late-note">${esc(lateText(r))}</div>` : startLate(r) ? `<div class="small warn-t late-note">${esc(lateText(r))}</div>` : '');
 const urgency = (r) => (r.muted ? 6 : FOCUS.needs.test(r) ? 0 : r.alerts.length || (r.gaps ?? []).some((g) => g.level === 'warn') ? 1 : r.stage === 'pov' ? 2 : r.stage === 'completed' ? 3 : 4);
 const byUrgency = (a, b) => urgency(a) - urgency(b) || (a.daysLeft ?? 999) - (b.daysLeft ?? 999) || a.customer.localeCompare(b.customer);
 
@@ -360,7 +365,7 @@ const oppName = (r) => (r.salesforceUrl ? `<b class="opp-link" role="link" tabin
 const taskLink = (r) => (r.sfTaskUrl ? `<span class="small task-link" role="link" tabindex="0" data-task="${esc(r.sfTaskUrl)}" title="Open the POV's task in Salesforce">task ↗</span>${pen(r, 'task', 'the SFDC task link')}` : ['won', 'lost', 'cancelled'].includes(r.stage) ? '' : state.editable?.has(r.id) ? `<button type="button" class="ie-add" data-ie="task" data-id="${esc(r.id)}" title="No SFDC task link yet: add it here">+ task link</button>` : '<span class="small warn-t" title="No SFDC task link yet">no task link</span>');
 /** A pencil beside what can be changed right here, for those who may change the POV. */
 // What Salesforce gives a POV is not changed here: a small mark in place of the pencil says where it comes from.
-const SF_KIND = { dates: ['startDate', 'endDate'], acv: ['acv'], quarter: ['closeQuarter'], task: ['sfTaskUrl'] };
+const SF_KIND = { dates: ['startDate', 'endDate'], acv: ['acv'], quarter: ['closeQuarter'], task: ['sfTaskUrl'], am: ['accountManager'] };
 const pen = (r, kind, what) => ((SF_KIND[kind] ?? []).some((k) => (r.sfLocked ?? []).includes(k)) ? `<span class="sf-lock" title="${esc(what)} comes from Salesforce: change it there; Get Salesforce data brings it here">SF</span>` : state.editable?.has(r.id) ? `<button type="button" class="ie-pen" data-ie="${kind}" data-id="${esc(r.id)}" title="Change ${esc(what)}" aria-label="Change ${esc(what)}"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.5 3.5l4 4L8 20H4v-4z"/><path d="M14 6l4 4"/></svg></button>` : '');
 document.addEventListener('click', (e) => {
   const t = e.target.closest('[data-task^="http"]');
@@ -383,8 +388,8 @@ const COLS = [
   { key: 'licence', label: 'Tenant dates', short: 'Tenant', on: true, filter: 'text', v: (r) => r.live?.summary?.license?.end ?? (r.tenant ? '' : 'none'), html: licenceCell },
   { key: 'customer', label: 'Customer', on: false, filter: 'text', v: (r) => r.customer, html: (r) => `<b>${esc(r.customer)}</b>${partnerTag(r)}${r.name && r.name !== r.customer ? `<div class="small muted">${esc(r.name)}</div>` : ''}` },
   { key: 'se', label: 'SE', on: false, filter: 'select', v: (r) => r.owner.name, html: (r) => nameChip(r.owner.name) },
-  { key: 'am', label: 'Account manager', short: 'AM', tip: 'Account manager: as on the POV team (Customer tab), else as picked in the FTR command center, else the opportunity owner in the Salesforce report', on: true, filter: 'select', v: (r) => r.accountManager?.name ?? '', html: (r) => `${r.accountManager ? nameChip(r.accountManager.name, { email: r.accountManager.email, note: { report: 'from Salesforce', ftr: 'from the FTR command center' }[r.accountManager.from] ?? 'account manager' }) : '<span class="muted">—</span>'}${pen(r, 'am', 'the account manager')}` },
-  { key: 'amFrom', label: 'Account manager from', short: 'AM from', tip: 'Where the account manager comes from: the POV team, the FTR command center or the Salesforce report', on: false, filter: 'select', v: (r) => (r.accountManager ? ({ report: 'Salesforce', ftr: 'FTR command center', team: 'POV team' })[r.accountManager.from] ?? 'POV team' : '') },
+  { key: 'am', label: 'Account manager', short: 'AM', tip: 'Account manager: the opportunity owner in Salesforce; until Salesforce is read, as on the POV team (Customer tab), else as picked in the FTR command center', on: true, filter: 'select', v: (r) => r.accountManager?.name ?? '', html: (r) => `${r.accountManager ? nameChip(r.accountManager.name, { email: r.accountManager.email, note: { salesforce: 'from Salesforce', report: 'from Salesforce', ftr: 'from the FTR command center' }[r.accountManager.from] ?? 'account manager' }) : '<span class="muted">—</span>'}${pen(r, 'am', 'the account manager')}` },
+  { key: 'amFrom', label: 'Account manager from', short: 'AM from', tip: 'Where the account manager comes from: Salesforce (the opportunity owner), else the POV team or the FTR command center', on: false, filter: 'select', v: (r) => (r.accountManager ? ({ salesforce: 'Salesforce', report: 'Salesforce', ftr: 'FTR command center', team: 'POV team' })[r.accountManager.from] ?? 'POV team' : '') },
   { key: 'manager', label: 'Manager', on: false, filter: 'select', v: (r) => r.managers?.[0]?.name ?? '', html: (r) => nameChip(r.managers?.[0]?.name ?? '') || '—' },
   { key: 'region', label: 'Sales region', short: 'Region', tip: 'The sales region the SE’s team counts in (as on Insights)', on: true, filter: 'select', v: (r) => r.region || '' },
   { key: 'stage', label: 'Stage', on: false, filter: 'select', v: (r) => state.meta.stages[r.stage] ?? r.stage, html: (r) => stageBadge(r.stage) },

@@ -2,6 +2,18 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.216 · 2026-12-25
+
+- **The opportunity name and the account manager come from Salesforce everywhere.** The account manager is the opportunity's owner in Salesforce, wherever Kendra shows it: Portfolio, POV page, search, wizard. Until Salesforce is read, the POV team or the FTR command center still gives it.
+  - Once Salesforce gives it, it can't be renamed, removed or doubled in Kendra (change the owner in Salesforce). Its email and title can still be added.
+  - The opportunity name was already taken from Salesforce and locked.
+- **Won or lost, yet still open: flagged for managers.** When an opportunity is won or lost (in Salesforce or in Kendra), Kendra flags its POV if:
+  - the POV is still open in Kendra, or
+  - its tenant is still active.
+
+  Each case shows a red line on the POV, counts under "need you", has its own Portfolio tab (**Won/lost, still open**) and is on the to-do list of the SE and their manager, until it is put right.
+- **Trials not in Kendra is a Portfolio tab** for Admins and managers, with its count, and red when a trial has no POC task. Before the trials report is set or read, it says what to do.
+
 ## 1.0.215 · 2026-12-25
 
 - **The Salesforce helper from the Chrome Web Store updates itself (helper 1.10.0).** An Admin publishes it once, unlisted. The steps are under Get Salesforce data → The helper in the Chrome Web Store: the package built for this Kendra's address (icons included), the listing texts ready to copy, and a field for the store link.

@@ -295,7 +295,7 @@ test('what the SE should update in Salesforce: toolchain, success criteria, tech
 
 test('what Salesforce gives a POV is not changed in Kendra', async () => {
   const opp = (await call(`/opportunities/${oppId}`)).body.opportunity;
-  assert.deepEqual(opp.sfLocked.sort(), ['acv', 'closeQuarter', 'endDate', 'name', 'startDate']);
+  assert.deepEqual(opp.sfLocked.sort(), ['accountManager', 'acv', 'closeQuarter', 'endDate', 'name', 'startDate']);
   const r = await call(`/opportunities/${oppId}`, 'PATCH', { endDate: '2027-03-01' });
   assert.equal(r.status, 409);
   assert.match(r.body.error, /POV end comes from Salesforce/);
@@ -576,4 +576,25 @@ test('the Chrome Web Store helper: an Admin downloads the package, sets the stor
   assert.equal((await call('/meddic-gate', 'PUT', { helperStore: 'https://evil.example.com/x' })).status, 400);
   const link = 'https://chromewebstore.google.com/detail/kendra-salesforce-helper/abcdefghijklmnopabcdefghijklmnop';
   assert.equal((await call('/meddic-gate', 'PUT', { helperStore: link })).body.helperStore, link);
+});
+
+test('account manager from Salesforce everywhere; won or lost with the POV open or its tenant active is flagged for managers', async () => {
+  const ID = '006AB000006WONXYA4';
+  const made = await call('/opportunities', 'POST', { customer: 'Northwind Won', salesforceUrl: `https://northwind.lightning.force.com/lightning/r/Opportunity/${ID}/view`, stage: 'technical' });
+  const id = made.body.opportunity.id;
+  // Someone typed another account manager before the read.
+  await call(`/opportunities/${id}/stakeholders`, 'POST', { name: 'Typed Person', side: 'internal', povRole: 'Account manager' });
+  await upload('POV report.csv', csv([POV_HEAD, povRow({ 'Opp ID': ID, 'Account name': 'Northwind Won', 'Opportunity Name': 'Northwind Won-2027', 'Opportunity Owner: Full Name': 'Ada Account', Stage: 'Closed Won', Status: 'Completed' })]));
+  const row = (await call('/overview')).body.rows.find((r) => r.id === id);
+  assert.equal(row.name, 'Northwind Won-2027');
+  assert.deepEqual([row.accountManager.name, row.accountManager.from], ['Ada Account', 'salesforce']);
+  assert.ok(row.sfLocked.includes('accountManager'));
+  assert.equal((await call(`/opportunities/${id}/stakeholders`, 'POST', { name: 'Second Person', side: 'internal', povRole: 'Account manager' })).status, 409, 'no second account manager');
+  const am = (await call(`/opportunities/${id}`)).body.opportunity.stakeholders.find((p) => p.povRole === 'Account manager');
+  assert.equal((await call(`/opportunities/${id}/stakeholders/${am.id}`, 'POST', { name: 'Renamed' })).status, 409);
+  assert.equal((await call(`/opportunities/${id}/stakeholders/${am.id}`, 'POST', { email: 'ada@northwind.example' })).status, 200, 'email can be added');
+  // Won in Salesforce while the POV is still open in Kendra.
+  assert.ok(row.hygiene.some((h) => h.key === 'won-lost-open' && /^Won in Salesforce, but the POV is still/.test(h.text)), JSON.stringify(row.hygiene));
+  const todo = (await call('/todo')).body.povs.find((p) => p.id === id);
+  assert.ok(todo.items.some((i) => i.key === 'won-lost-open'));
 });

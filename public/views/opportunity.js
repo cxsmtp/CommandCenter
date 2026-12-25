@@ -2341,6 +2341,10 @@ function addFromTenant(d) {
 /** The POV team: an account manager or another SE, picked from Kendra's people (or, for an account manager, from
  * those already on an opportunity), or typed in. */
 async function addTeamMember(kind) {
+  if (kind === 'am' && (current.opportunity.sfLocked ?? []).includes('accountManager')) {
+    toast(`The account manager comes from Salesforce (the opportunity owner${current.opportunity.salesforce?.owner ? `, ${current.opportunity.salesforce.owner}` : ''}): change the owner in Salesforce.`);
+    return;
+  }
   await reloadPeople().catch(() => {});
   // Account managers already on any opportunity (or picked in the FTR command center), not on this one yet.
   const here = new Set((current.opportunity.stakeholders ?? []).map((p) => String(p.email || p.name || '').toLowerCase()));

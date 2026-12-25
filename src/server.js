@@ -1001,10 +1001,16 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       salesforceUrl: opp.salesforceUrl,
       sfTaskUrl: opp.sfTaskUrl ?? '',
       closeQuarter: opp.closeQuarter ?? '',
-      // The account manager: as on the POV team (Customer tab), else as picked in the FTR command center (from its Sales
-      // people), else the opportunity's owner in the Salesforce report.
+      // The account manager: the opportunity's owner in Salesforce; until Salesforce is read, as on the POV team (Customer
+      // tab), else as picked in the FTR command center (from its Sales people).
       accountManager: (() => {
         const am = (opp.stakeholders ?? []).find((p) => p.side === 'internal' && AM_ROLES.includes(p.povRole) && p.name);
+        // Salesforce's opportunity owner first, everywhere: the POV team's entry only adds its email and title.
+        const sfOwner = String(opp.salesforce?.owner ?? '').trim();
+        if (sfOwner) {
+          const same = am && String(am.name).toLowerCase().replace(/[^a-z]/g, '') === sfOwner.toLowerCase().replace(/[^a-z]/g, '');
+          return { name: sfOwner, email: same ? am.email ?? '' : '', title: same ? am.title ?? '' : '', id: same ? am.id : undefined, from: 'salesforce' };
+        }
         if (am) return { name: am.name, email: am.email ?? '', title: am.title ?? '', id: am.id, from: 'team' };
         const ftrAm = ftrAccountManagerOf(opp);
         if (ftrAm) return { name: ftrAm, from: 'ftr' };
@@ -1021,6 +1027,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       progress: progressOf(opp),
       live,
       alerts: alertsOf(opp, live, now),
+      hygiene: hygieneOf(opp, now),
       sfLocked: sfLockedKeys(opp),
       partner: isPartnerPov(opp.salesforce),
       pocTask: opp.salesforce?.subject ?? null,
@@ -4058,11 +4065,30 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
    * The SE's name not found in Kendra is an Admin's to fix, not the SE's.
    */
   const SF_TODO_ACTION = 'Put it right in Salesforce (SFDC data shows what Salesforce has)';
-  const sfTodos = (opp, se, now) => {
+  const sfTodos = (opp, se, now) => [...hygieneOf(opp, now), ...sfTodosOf(opp, se, now)];
+  const sfTodosOf = (opp, se, now) => {
     if (!opp.salesforce || ['won', 'lost', 'cancelled'].includes(opp.stage)) return [];
     return sfFlagsOf(opp.salesforce, { running: opp.stage === 'pov', ownerName: se.name, now, tenant: opp.tenant ? monitor.tenantLife(opp.id) : null, stage: opp.stage, hasApma: hasApmaOf(opp) })
       .filter((f) => f.key !== 'se')
       .map((f) => ({ ...f, action: f.action ?? SF_TODO_ACTION, tab: 'sfdc' }));
+  };
+  /**
+   * Hygiene for managers: the opportunity is won or lost (in Salesforce, or in Kendra) but the POV is still open in
+   * Kendra, or its tenant is still active. Shown even on a closed POV: the tenant is what is left running.
+   */
+  const hygieneOf = (opp, now = Date.now()) => {
+    if (opp.stage === 'cancelled') return [];
+    const st = String(opp.salesforce?.stage ?? '');
+    const won = /closed\s*won|^won\b/i.test(st) || opp.stage === 'won';
+    const lost = !won && (/closed\s*lost|^lost\b/i.test(st) || opp.stage === 'lost');
+    if (!won && !lost) return [];
+    const label = won ? 'Won' : 'Lost';
+    const out = [];
+    if (!['completed', 'won', 'lost', 'cancelled'].includes(opp.stage)) out.push({ level: 'bad', key: 'won-lost-open', text: `${label} in Salesforce, but the POV is still ${STAGES[opp.stage] ?? opp.stage} in Kendra`, action: 'Close the POV in Kendra (close-out), or tell your manager why it stays open', tab: 'overview' });
+    const life = opp.tenant ? monitor.tenantLife(opp.id) : null;
+    const today = new Date(now).toISOString().slice(0, 10);
+    if (life?.answering && (!life.end || life.end >= today)) out.push({ level: 'bad', key: 'won-lost-tenant', text: `${label}, but the POV tenant is still active${life.end ? ` (licence to ${life.end})` : ''}`, action: won ? 'Move the customer to their production tenant and have the POV tenant closed, or tell your manager why it stays' : 'Have the POV tenant closed (support case), or tell your manager why it stays', tab: 'tenant' });
+    return out;
   };
   /** The POV has its APMA in Kendra (POV plan & APMA). */
   const hasApmaOf = (opp) => Boolean(opp.apma && (opp.apma.overall || opp.apma.date || opp.apma.file || (opp.apma.dimensions ?? []).some((x) => x.current || x.desired)));
@@ -4075,7 +4101,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     const list = owned.map((o) => ({ opp: o, row: row(o, now) }));
     // A finished POV comes back only for its tenant: still working near or after its licence end.
     const closing = new Map(list.filter(({ opp }) => opp.tenant && ['completed', 'won', 'lost', 'cancelled'].includes(opp.stage)).map(({ opp }) => [opp.id, tenantCloseItem(opp, monitor.tenantLife(opp.id), { now })]).filter(([, it]) => it));
-    const open = list.filter(({ opp }) => ['first_call', 'discovery', 'technical', 'on_hold', 'pov', 'completed'].includes(opp.stage) || closing.has(opp.id));
+    // A won or lost POV still holding a live tenant stays on the list until it is put right (hygiene).
+    const open = list.filter(({ opp }) => ['first_call', 'discovery', 'technical', 'on_hold', 'pov', 'completed'].includes(opp.stage) || closing.has(opp.id) || hygieneOf(opp).length);
     const povs = open.map(({ opp, row: r }) => ({
       id: opp.id,
       customer: opp.customer,

@@ -591,6 +591,11 @@ export class Opportunities {
       const list = (opp[kind] ??= []);
       const existing = item.id ? list.find((x) => x.id === item.id) : null;
       if (kind === 'stakeholders' && existing?.fromSf && opp.salesforce?.owner && 'name' in item && looseName(item.name) !== looseName(existing.name)) throw fail(409, 'The account manager comes from Salesforce (the opportunity owner): change the owner in Salesforce, and the next Get Salesforce data brings it here.');
+      // Salesforce gives the one account manager (the opportunity's owner): no second one added beside it, and the one
+      // from Salesforce keeps its role.
+      const AMR = ['Account manager', 'Checkmarx sponsor'];
+      if (kind === 'stakeholders' && opp.salesforce?.owner && !existing && (item.side ?? 'internal') === 'internal' && AMR.includes(item.povRole)) throw fail(409, `The account manager comes from Salesforce (the opportunity owner, ${opp.salesforce.owner}): change the owner in Salesforce.`);
+      if (kind === 'stakeholders' && existing?.fromSf && opp.salesforce?.owner && 'povRole' in item && !AMR.includes(item.povRole)) throw fail(409, 'The account manager comes from Salesforce (the opportunity owner): its role stays Account manager.');
       if (kind === 'criteria' && !existing) return this.#addCriterion(opp, item, actor);
       const next = clean({ ...(existing ?? {}), ...item }, actor, existing);
       const what = describe(kind, next, existing);
@@ -1119,7 +1124,7 @@ export function publicOpp(opp) {
  */
 /** The stages of a POV that is over: Salesforce reads it once after it closed, then leaves it be. */
 export const SF_CLOSED = ['completed', 'won', 'lost', 'cancelled'];
-export const SF_LOCK_LABELS = { name: 'The opportunity name', sfTaskUrl: 'The SFDC task link', startDate: 'POV start', endDate: 'POV end', closeQuarter: 'Closing quarter', acv: 'ACV' };
+export const SF_LOCK_LABELS = { accountManager: 'The account manager', name: 'The opportunity name', sfTaskUrl: 'The SFDC task link', startDate: 'POV start', endDate: 'POV end', closeQuarter: 'Closing quarter', acv: 'ACV' };
 export function sfLockedKeys(opp) {
   const sf = opp?.salesforce;
   if (!sf) return [];
@@ -1130,6 +1135,8 @@ export function sfLockedKeys(opp) {
   if (/^\d{4}-\d{2}-\d{2}$/.test(sf.endDate ?? '')) out.push('endDate');
   if (/^\d{4}-Q[1-4]$/.test(sf.closeQuarter ?? '')) out.push('closeQuarter');
   if ((sf.acvNew || 0) + (sf.acvUpsell || 0) > 0) out.push('acv');
+  // The account manager: the opportunity's owner (on the POV team, not a field of the POV).
+  if (String(sf.owner ?? '').trim()) out.push('accountManager');
   return out;
 }
 

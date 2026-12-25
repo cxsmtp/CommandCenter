@@ -26,7 +26,7 @@ const TASK = {
 };
 
 /** The panel's HTML into `box` (nothing for someone who does not bring Salesforce in, or with no backlog). */
-export async function trialsBacklog(box) {
+export async function trialsBacklog(box, { always = false } = {}) {
   if (!box) return;
   const role = state.session?.user?.role;
   if (!['team_lead', 'leader', 'vp', 'admin'].includes(role)) return;
@@ -35,7 +35,16 @@ export async function trialsBacklog(box) {
   const open = d.rows.filter((r) => !r.pov && !r.dismissed);
   const setAside = d.rows.filter((r) => !r.pov && r.dismissed);
   if (!open.length && !setAside.length) {
-    box.innerHTML = '';
+    // As a tab: what to do to fill it, never a blank page.
+    box.innerHTML = always
+      ? `<section class="panel" style="margin:0 0 12px"><div class="body stack" style="gap:8px">${
+          !d.configured
+            ? `<p style="margin:0"><b>The trials report is not set yet.</b> An Admin pastes its Salesforce link under Get Salesforce data → The Salesforce reports; every read then brings in the trials, and those not in Kendra are listed here.</p><div><a class="btn primary" href="#/settings/meddic">Set the trials report</a></div>`
+            : !d.at
+              ? `<p style="margin:0"><b>The trials report has not been read yet.</b> Read Salesforce: the trials come in first, and those not in Kendra are listed here.</p><div><a class="btn primary" href="#/settings/meddic">Read everything from Salesforce</a></div>`
+              : `<p style="margin:0"><b>Every trial is in Kendra.</b> <span class="muted">From the trials report, read ${esc(new Date(d.at).toLocaleString())}.</span></p>`
+        }</div></section>`
+      : '';
     return;
   }
   const noTask = open.filter((r) => r.running && r.taskState === 'no').length;
@@ -103,4 +112,15 @@ export async function trialsBacklog(box) {
       }, `${row.account} added to Kendra`);
     }),
   );
+}
+
+/** The tab's count: trials not in Kendra, in red when one runs without a POC task. */
+export async function trialsCount(el) {
+  if (!el || !['team_lead', 'leader', 'vp', 'admin'].includes(state.session?.user?.role)) return;
+  const d = await load();
+  if (d.denied || !el.isConnected) return;
+  const open = d.rows.filter((r) => !r.pov && !r.dismissed);
+  const bad = open.filter((r) => r.running && r.taskState === 'no').length;
+  el.textContent = String(open.length);
+  if (bad) el.insertAdjacentHTML('afterend', ` <span class="bad-t small" title="Running without a POC task in Salesforce">· ${bad} no POC task</span>`);
 }
