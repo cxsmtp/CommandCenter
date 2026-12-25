@@ -373,3 +373,32 @@ test('the POC task: its link from an Activity ID column, and a partner POV when 
   const [bad] = recordsOf([head, [...povRow(), 'not an id']]).records;
   assert.equal(bad.taskId, undefined);
 });
+
+test('a new POV from its Salesforce link: lookup, preview, and created with what Salesforce says', async () => {
+  const NEW = '006AB000007NEWWYA4';
+  const link = `https://northwind.lightning.force.com/lightning/r/Opportunity/${NEW}/view`;
+  assert.equal((await call(`/salesforce/lookup?url=${encodeURIComponent('https://northwind.lightning.force.com/lightning/r/Account/001AB000001AAAAAAA/view')}`)).status, 400);
+  await call('/meddic-gate', 'PUT', { reports: { pov: { url: 'https://northwind.lightning.force.com/lightning/r/Report/00OAB000000AAAAAAA/view', param: 'fv1' }, meddic: { url: 'https://northwind.lightning.force.com/lightning/r/Report/00OAB000000BBBBBBB/view', param: 'fv0' } } });
+  const look = (await call(`/salesforce/lookup?url=${encodeURIComponent(link)}`)).body;
+  assert.equal(look.id, NEW);
+  assert.deepEqual(look.usedBy, []);
+  assert.match(look.pov, new RegExp(`export=1.*pv1=${NEW}$`));
+  assert.match(look.meddic, new RegExp(`pv0=${NEW}$`));
+  const pov = csv([POV_HEAD, povRow({ 'Opp ID': NEW, 'Account name': 'Northwind Retail', 'Opportunity Name': 'Northwind Retail-2027', Subject: 'POC partner', Status: 'In Progress', 'Assigned To: Full Name': 'Nobody Here' })]);
+  const pv = (await call('/salesforce/preview', 'POST', { id: NEW, url: link, pov, meddic: '' })).body;
+  assert.equal(pv.found, true);
+  assert.equal(pv.rec.account, 'Northwind Retail');
+  assert.equal(pv.stage, 'pov');
+  assert.equal(pv.partner, true);
+  assert.equal(pv.se, null);
+  const made = await call('/opportunities', 'POST', { customer: pv.rec.account, name: pv.rec.name, salesforceUrl: link, stage: pv.stage, sfFiles: { pov } });
+  assert.equal(made.status, 201);
+  const opp = made.body.opportunity;
+  assert.equal(opp.customer, 'Northwind Retail');
+  assert.equal(opp.closeQuarter, '2027-Q1');
+  assert.equal(opp.acv, 125000);
+  assert.ok(opp.stakeholders.some((s) => s.povRole === 'Account manager' && s.name === 'Ada Account'));
+  assert.ok(opp.sfLocked.includes('acv'));
+  const again = (await call(`/salesforce/lookup?url=${encodeURIComponent(link)}`)).body;
+  assert.equal(again.usedBy[0].customer, 'Northwind Retail');
+});

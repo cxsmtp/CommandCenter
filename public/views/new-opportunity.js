@@ -20,8 +20,19 @@ export function capabilityPicker({ catalog, categories }, { chosen = [], disable
     .join('')}</div>`;
 }
 
-/** A new opportunity: the step-by-step wizard (criteria-wizard.js). Returns its id, or null when cancelled. */
+/**
+ * A new opportunity: from its Salesforce link (quick-pov.js), then, when asked, goals and criteria in the wizard; or
+ * the full step-by-step wizard (criteria-wizard.js). Returns its id, or null when cancelled.
+ */
 export async function openNewOpportunity() {
+  const { quickPov } = await import('./quick-pov.js');
   const { criteriaWizard } = await import('./criteria-wizard.js');
-  return criteriaWizard({ mode: 'new' });
+  const q = await quickPov();
+  if (q?.full) return criteriaWizard({ mode: 'new' });
+  if (!q?.id) return null;
+  if (q.more) {
+    const { opportunity } = await api(`/opportunities/${q.id}`);
+    await criteriaWizard({ mode: 'edit', opp: opportunity, section: 'goals' });
+  }
+  return q.id;
 }

@@ -2,6 +2,19 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.205 · 2026-12-25
+
+**A new POV from its Salesforce link**
+
+- New starts with one field: the opportunity's Salesforce link. Kendra checks it (an opportunity link, and not the
+  link of another POV), reads that opportunity's POV (POC task) and MEDDIC reports through the Kendra Salesforce
+  helper with your own Salesforce sign-in, and shows what Salesforce says: customer, opportunity, account manager,
+  SE, POC task (partner or not, and its link), dates, the stage it starts in, closing quarter, ACV, solutions,
+  toolchain and MEDDIC. Create the POV, or create it and go on to goals and criteria; the full wizard is still there
+- Without the helper, or with no POC task in Salesforce yet: give the customer and create; the next read fills the rest
+- Everyone who creates POVs can download the helper (reading Salesforce for every POV stays an Admin's)
+- A read with the Activity ID column fills a POV's empty SFDC task link
+
 ## 1.0.204 · 2026-12-25
 
 **Helper 1.7.0: carries on after the code by itself; the POC task link; partner POVs**

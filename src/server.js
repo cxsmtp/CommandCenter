@@ -17,7 +17,7 @@ import { Backups } from './backups.js';
 import { Trail } from './trail.js';
 import { Watchdog, healthChecks } from './health.js';
 import { sfUpdatesOf } from './sf-updates.js';
-import { readTable, readCsv, recordsOf, matchRecords, logMessage, opportunityIdOf, meddicOf, sfFlagsOf, taskTenantFlags, taskUrlOf, isPartnerPov, SF_LABELS } from './salesforce.js';
+import { readTable, readCsv, recordsOf, matchRecords, logMessage, opportunityIdOf, meddicOf, sfFlagsOf, taskTenantFlags, taskUrlOf, isPartnerPov, sameId, SF_LABELS } from './salesforce.js';
 import { MeddicGate, OVERRIDE_DAYS } from './meddic-gate.js';
 import { SfMailbox } from './sf-mailbox.js';
 import { Templates } from './templates.js';
@@ -525,14 +525,14 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     };
   }
   /** Bring a Salesforce report in: match its rows to POVs and keep their fields. */
-  async function importReport(buf, meta, actor = null) {
+  async function importReport(buf, meta, actor = null, only = null) {
     const rows = await readTable(buf, meta);
     const { records, columns } = recordsOf(rows);
-    return applySfRecords(records, columns, meta, actor);
+    return applySfRecords(records, columns, meta, actor, only);
   }
   /** Salesforce opportunities (from a report, the report mailbox or the API) onto the POVs they belong to. */
-  function applySfRecords(records, columns, meta, actor = null) {
-    const pool = actor ? opps.visible(actor).filter((o) => opps.canEdit(actor, o, fullSettings())) : opps.raw();
+  function applySfRecords(records, columns, meta, actor = null, only = null) {
+    const pool = only ? opps.raw().filter((o) => o.id === only) : actor ? opps.visible(actor).filter((o) => opps.canEdit(actor, o, fullSettings())) : opps.raw();
     const { matched, unmatched } = matchRecords(records, pool);
     const changed = opps.setSalesforce(matched.map((x) => ({ id: x.opp.id, rec: x.rec })), { ...meta, columns }, actor?.name ?? 'Salesforce report');
     const summary = {
@@ -1429,8 +1429,38 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     }
     // ——— The Kendra Salesforce helper (a browser extension): Kendra reads the Salesforce exports with the person's own
     // signed-in Salesforce, with no file to drop. Built for this server's address, so it runs on this Kendra only. ———
+    // ——— A new POV from its Salesforce opportunity link (anyone who creates opportunities) ———
+    // The link checked (an opportunity, not on another POV) and the two report exports for that one opportunity, read
+    // in the person's own browser by the helper with their own Salesforce sign-in.
+    if (route === 'GET /salesforce/lookup') {
+      if (!users.can(user, 'opps.create', fullSettings())) throw fail(403, 'Your role may not create opportunities.');
+      const link = String(url.searchParams.get('url') ?? '').trim();
+      const id = opportunityIdOf(link);
+      if (!id) throw fail(400, 'This is not a Salesforce opportunity link: open the opportunity in Salesforce and copy its address (it has /Opportunity/006… in it).');
+      const usedBy = opps.raw().filter((o) => sameId(opportunityIdOf(o.salesforceUrl), id)).map((o) => ({ customer: o.customer, owner: users.get(o.ownerId)?.name ?? '', id: opps.visible(user).some((v) => v.id === o.id) ? o.id : null }));
+      const r = sfReports();
+      return send(res, 200, { id, usedBy, pov: r.pov?.url ? exportLink(r.pov, id) : '', meddic: r.meddic?.url ? exportLink(r.meddic, id) : '' });
+    }
+    // What Salesforce says about that one opportunity (from the exports the helper read), nothing saved.
+    if (route === 'POST /salesforce/preview') {
+      if (!users.can(user, 'opps.create', fullSettings())) throw fail(403, 'Your role may not create opportunities.');
+      const b = await readBody(req);
+      const id = String(b.id ?? '');
+      const rec = recordsOf(readCsv(String(b.pov ?? ''))).records.find((x) => sameId(x.id, id)) ?? null;
+      if (!rec) return send(res, 200, { found: false });
+      let meddic = null;
+      try {
+        const loose = (v) => String(v ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
+        meddic = b.meddic ? recordsOf(readCsv(String(b.meddic))).records.find((x) => sameId(x.id, id) || (loose(x.name) === loose(rec.name) && (!x.account || loose(x.account) === loose(rec.account)))) ?? null : null;
+      } catch {}
+      const se = opps.sfSeOf({ salesforce: rec });
+      const status = String(rec.taskStatus ?? '');
+      const stage = /^in\s*progress/i.test(status) ? 'pov' : /^(completed|closed|done)/i.test(status) ? 'completed' : 'technical';
+      return send(res, 200, { found: true, rec, meddic, se: se ? { id: se.id, name: se.name } : null, stage, partner: isPartnerPov(rec), taskUrl: taskUrlOf(String(b.url ?? ''), rec.taskId), meddicCheck: meddic ? meddicOf({ ...meddic, meddicAt: new Date().toISOString() }) : null });
+    }
     if (route === 'GET /salesforce/helper.zip') {
-      if (user.role !== 'admin') throw fail(403, 'Only an Admin reads Salesforce for all POVs.');
+      // Reading one's own opportunity (the new-POV wizard) needs the helper too; reading every POV stays an Admin's.
+      if (!users.can(user, 'opps.create', fullSettings())) throw fail(403, 'Your role may not create opportunities.');
       const host = String(req.headers.host ?? '').replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
       if (!/^[A-Za-z0-9.-]+$/.test(host)) throw fail(400, 'This address cannot be used for the helper.');
       const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'sf-helper');
@@ -2847,6 +2877,19 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
           try {
             opps.upsertItem(user, opp.id, kind, item, fullSettings());
           } catch {}
+        }
+      }
+      // From Salesforce (the wizard read the opportunity's two reports): applied to this POV only, as a read would.
+      if (b.sfFiles && typeof b.sfFiles === 'object') {
+        for (const [k, name] of [['pov', 'POV report.csv'], ['meddic', 'MEDDIC report.csv']]) {
+          const t = String(b.sfFiles[k] ?? '');
+          if (!t) continue;
+          try {
+            const r = await importReport(Buffer.from(t, 'utf8'), { source: 'wizard', name, type: 'text/csv' }, user, opp.id);
+            sfTrail([{ text: `server: new POV ${opp.customer}: ${name} ${r.matched ? 'applied' : 'not matched'} (by ${user.name})` }]);
+          } catch (e) {
+            sfTrail([{ level: 'warn', text: `server: new POV ${opp.customer}: ${name} not read: ${e.message}` }]);
+          }
         }
       }
       opp = opps.get(opp.id);

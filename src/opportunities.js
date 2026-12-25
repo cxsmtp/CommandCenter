@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { fail, text, dateOnly, httpUrl, email as cleanEmail, isoOrNull } from './db.js';
 import { deriveConnection } from './cxone/endpoints.js';
 import { cleanRates } from './value.js';
-import { changesOf, checkOpportunityUrl, checkTaskUrl, opportunityIdOf, MEDDIC_KEYS } from './salesforce.js';
+import { changesOf, checkOpportunityUrl, checkTaskUrl, opportunityIdOf, taskUrlOf, MEDDIC_KEYS } from './salesforce.js';
 
 export const STAGES = {
   first_call: 'First call',
@@ -411,6 +411,12 @@ export class Opportunities {
       if (se && se.id !== opp.ownerId) {
         kendra.push(`SE: ${this.#users.get(opp.ownerId)?.name ?? '—'} → ${se.name}`);
         opp.ownerId = se.id;
+      }
+      // The POC task's link, from the report's Activity ID, while the POV has none.
+      const taskLink = taskUrlOf(opp.salesforceUrl, rec.taskId);
+      if (taskLink && !opp.sfTaskUrl) {
+        kendra.push('SFDC task link: from Salesforce');
+        opp.sfTaskUrl = taskLink;
       }
       // The POV task In Progress in Salesforce: the POV is running (a planned or on-hold POV moves to POV).
       if (/^in\s*progress/i.test(String(rec.taskStatus ?? '')) && ['first_call', 'discovery', 'technical', 'on_hold'].includes(opp.stage)) {

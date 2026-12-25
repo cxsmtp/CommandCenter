@@ -262,7 +262,7 @@ export function checkOpportunityUrl(value) {
   url.hash = '';
   return url.toString().slice(0, 600);
 }
-const sameId = (a, b) => Boolean(a && b) && a.slice(0, 15) === b.slice(0, 15);
+export const sameId = (a, b) => Boolean(a && b) && a.slice(0, 15) === b.slice(0, 15);
 
 // ——— Reading a report ———
 
