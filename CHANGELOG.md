@@ -2,6 +2,10 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.213 · 2026-12-25
+
+- **A working Salesforce helper is never stopped or asked to update.** Reads run with helper 1.8.0 as before. A read stops only for a helper too old to read Salesforce safely (older than 1.8.0). A newer helper is no longer asked for after every release. Helper 1.9.0 stays available under Get Salesforce data → Other ways, for whoever wants Kendra's rules.
+
 ## 1.0.212 · 2026-12-25
 
 - **The Salesforce helper takes its rules from Kendra (helper 1.9.0).** Kendra sends the rules with every read: how each Salesforce page is recognised (verification code, sign-in, Salesforce's code limit, no access), how many codes a read may ask for, and how long the helper waits. A fix to any of these now reaches every installed helper without downloading it again. Helper 1.9.0 is needed once, and Get Salesforce data offers the download.

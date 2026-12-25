@@ -543,7 +543,8 @@ test('a completed or cancelled POV takes one Salesforce read after it closed, th
 test('the helper takes its rules from Kendra with every read: served with the read, 1.9.0 needed, built-in copy in step', async () => {
   const { HELPER_RULES, HELPER_VERSION } = await import('../src/sf-helper-rules.js');
   const g = (await call('/meddic-gate')).body;
-  assert.equal(g.helperNeed, HELPER_VERSION);
+  assert.equal(g.helperLatest, HELPER_VERSION);
+  assert.equal(g.helperNeed, '1.8.0', 'a working older helper is never stopped');
   assert.deepEqual(g.helperRules, HELPER_RULES);
   const bg = fs.readFileSync(new URL('../src/sf-helper/background.js', import.meta.url), 'utf8');
   for (const [, src] of HELPER_RULES.pages) assert.ok(bg.includes(`'${src}'`), `built-in copy has ${src}`);

@@ -24,5 +24,10 @@ export const HELPER_RULES = {
   peekDelayMs: 800,
 };
 
-/** The helper version that takes rules from Kendra: older ones are asked to update once. */
+/** The helper Kendra builds (the download): 1.9.0 and later take these rules. */
 export const HELPER_VERSION = '1.9.0';
+/**
+ * The oldest helper a read still runs with. An older helper that works is never stopped or nagged: it reads as it
+ * always did, with its own built-in rules. Raised only when a change to the helper's own code is truly needed.
+ */
+export const HELPER_MIN = '1.8.0';

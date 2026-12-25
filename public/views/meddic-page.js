@@ -141,7 +141,7 @@ export async function meddicPage(body) {
     }
   };
   const hv = body.querySelector('#sfLast');
-  if (hv) setTimeout(() => (hv.textContent = [hv.textContent, helper() ? `Helper ${helper()}${older(helper(), NEED) ? ` (${NEED} needed)` : ' · updates itself from Kendra'}` : 'Helper not added'].filter(Boolean).join(' · ')), 300);
+  if (hv) setTimeout(() => (hv.textContent = [hv.textContent, helper() ? `Helper ${helper()}${older(helper(), NEED) ? ` (${NEED} needed)` : older(helper(), LATEST) ? '' : ' · takes its rules from Kendra'}` : 'Helper not added'].filter(Boolean).join(' · ')), 300);
   body.querySelector('#sfLogBox')?.addEventListener('toggle', (e) => e.target.open && showLog());
   body.querySelector('[data-log="copy"]')?.addEventListener('click', async () => {
     try {
@@ -158,9 +158,10 @@ export async function meddicPage(body) {
     showLog();
   });
   const helper = () => document.documentElement.dataset.kendraSfHelper;
-  // Versions compared as numbers (1.10.0 is after 1.9.0). From 1.9.0 the helper takes its rules from Kendra with each
-  // read, so it is asked to update only when its own code has to change.
-  const NEED = d.helperNeed || '1.9.0';
+  // Versions compared as numbers (1.10.0 is after 1.9.0). A read is stopped only for a helper older than the oldest
+  // that works (helperNeed); a newer download is mentioned once, quietly, never asked for.
+  const NEED = d.helperNeed || '1.8.0';
+  const LATEST = d.helperLatest || NEED;
   const older = (a, b) => {
     const x = String(a).split('.').map(Number);
     const y = String(b).split('.').map(Number);
@@ -205,7 +206,7 @@ export async function meddicPage(body) {
       return;
     }
     if (older(helper(), NEED)) {
-      box.innerHTML = `<p class="small bad-t" style="margin:0"><b>Your Kendra Salesforce helper is ${esc(helper())}; ${esc(NEED)} is needed</b> (from 1.9.0 it takes its rules from Kendra with every read, so most fixes reach it without downloading it again): <a href="/api/salesforce/helper.zip" download>download it</a>, unzip it over the old folder, press the reload arrow on it in <code>chrome://extensions</code>, then reload this page.</p>`;
+      box.innerHTML = `<p class="small bad-t" style="margin:0"><b>Your Kendra Salesforce helper is ${esc(helper())}; ${esc(NEED)} is needed</b> (an older helper cannot read Salesforce safely): <a href="/api/salesforce/helper.zip" download>download it</a>, unzip it over the old folder, press the reload arrow on it in <code>chrome://extensions</code>, then reload this page.</p>`;
       api('/salesforce/log', { method: 'POST', body: { lines: [{ level: 'error', text: `read not started: the helper is ${helper()}, ${NEED} is needed` }] } }).catch(() => {});
       return;
     }
