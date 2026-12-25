@@ -539,3 +539,18 @@ test('a completed or cancelled POV takes one Salesforce read after it closed, th
   opp = (await call(`/opportunities/${id}`)).body.opportunity;
   assert.equal(opp.name, 'Northwind Done-RENAMED');
 });
+
+test('the helper takes its rules from Kendra with every read: served with the read, 1.9.0 needed, built-in copy in step', async () => {
+  const { HELPER_RULES, HELPER_VERSION } = await import('../src/sf-helper-rules.js');
+  const g = (await call('/meddic-gate')).body;
+  assert.equal(g.helperNeed, HELPER_VERSION);
+  assert.deepEqual(g.helperRules, HELPER_RULES);
+  const bg = fs.readFileSync(new URL('../src/sf-helper/background.js', import.meta.url), 'utf8');
+  for (const [, src] of HELPER_RULES.pages) assert.ok(bg.includes(`'${src}'`), `built-in copy has ${src}`);
+  assert.ok(bg.includes(`verify: '${HELPER_RULES.verify}'`));
+  for (const k of ['maxCodes', 'waitMinutes', 'tabPollMs', 'quietPollSeconds', 'peekDelayMs']) assert.ok(bg.includes(`${k}: ${HELPER_RULES[k]},`), k);
+  // What it may fetch is never a rule: report exports on Salesforce hosts only.
+  assert.match(bg, /x\.protocol === 'https:' && SF_HOST\.test\(x\.hostname\) && x\.searchParams\.get\('export'\) === '1'/);
+  const cs = fs.readFileSync(new URL('../src/sf-helper/content.js', import.meta.url), 'utf8');
+  assert.match(cs, /rules: e\.data\.rules/);
+});

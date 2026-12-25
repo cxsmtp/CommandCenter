@@ -4,5 +4,5 @@ window.addEventListener('message', (e) => {
   if (e.source !== window || e.data?.kendraSf !== 'fetch' || !Array.isArray(e.data.urls)) return;
   const port = chrome.runtime.connect({ name: 'kendra-sf' });
   port.onMessage.addListener((m) => window.postMessage({ kendraSf: 'reply', id: e.data.id, ...m }, window.location.origin));
-  port.postMessage({ urls: e.data.urls });
+  port.postMessage({ urls: e.data.urls, rules: e.data.rules ?? null });
 });

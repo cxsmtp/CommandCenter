@@ -141,7 +141,7 @@ export async function meddicPage(body) {
     }
   };
   const hv = body.querySelector('#sfLast');
-  if (hv) setTimeout(() => (hv.textContent = [hv.textContent, helper() ? `Helper ${helper()}${helper() < '1.8.0' ? ' (1.8.0 needed)' : ''}` : 'Helper not added'].filter(Boolean).join(' · ')), 300);
+  if (hv) setTimeout(() => (hv.textContent = [hv.textContent, helper() ? `Helper ${helper()}${older(helper(), NEED) ? ` (${NEED} needed)` : ' · updates itself from Kendra'}` : 'Helper not added'].filter(Boolean).join(' · ')), 300);
   body.querySelector('#sfLogBox')?.addEventListener('toggle', (e) => e.target.open && showLog());
   body.querySelector('[data-log="copy"]')?.addEventListener('click', async () => {
     try {
@@ -158,6 +158,15 @@ export async function meddicPage(body) {
     showLog();
   });
   const helper = () => document.documentElement.dataset.kendraSfHelper;
+  // Versions compared as numbers (1.10.0 is after 1.9.0). From 1.9.0 the helper takes its rules from Kendra with each
+  // read, so it is asked to update only when its own code has to change.
+  const NEED = d.helperNeed || '1.9.0';
+  const older = (a, b) => {
+    const x = String(a).split('.').map(Number);
+    const y = String(b).split('.').map(Number);
+    for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0);
+    return false;
+  };
   const installHtml = () => `<div class="panel" style="padding:12px;border:1px solid var(--line);border-radius:10px">
       <b>Add the Kendra Salesforce helper, once</b>
       <p class="small" style="margin:6px 0">A web page cannot read another site with your sign-in; this small helper for Chrome or Edge does it for Kendra. It reads only Salesforce report exports, and only for this Kendra.</p>
@@ -180,7 +189,7 @@ export async function meddicPage(body) {
       }
     };
     window.addEventListener('message', on);
-    window.postMessage({ kendraSf: 'fetch', id, urls }, window.location.origin);
+    window.postMessage({ kendraSf: 'fetch', id, urls, rules: d.helperRules ?? null }, window.location.origin);
   });
   body.querySelector('[data-unpause]')?.addEventListener('click', async (e) => {
     e.preventDefault();
@@ -195,9 +204,9 @@ export async function meddicPage(body) {
       box.innerHTML = installHtml();
       return;
     }
-    if (helper() < '1.8.0') {
-      box.innerHTML = `<p class="small bad-t" style="margin:0"><b>Your Kendra Salesforce helper is ${esc(helper())}; 1.8.0 is needed</b> (it opens the export, where Salesforce asks for its verification code, makes Salesforce send one code only, and sees when Salesforce has stopped sending codes): <a href="/api/salesforce/helper.zip" download>download it</a>, unzip it over the old folder, press the reload arrow on it in <code>chrome://extensions</code>, then reload this page.</p>`;
-      api('/salesforce/log', { method: 'POST', body: { lines: [{ level: 'error', text: `read not started: the helper is ${helper()}, 1.8.0 is needed` }] } }).catch(() => {});
+    if (older(helper(), NEED)) {
+      box.innerHTML = `<p class="small bad-t" style="margin:0"><b>Your Kendra Salesforce helper is ${esc(helper())}; ${esc(NEED)} is needed</b> (from 1.9.0 it takes its rules from Kendra with every read, so most fixes reach it without downloading it again): <a href="/api/salesforce/helper.zip" download>download it</a>, unzip it over the old folder, press the reload arrow on it in <code>chrome://extensions</code>, then reload this page.</p>`;
+      api('/salesforce/log', { method: 'POST', body: { lines: [{ level: 'error', text: `read not started: the helper is ${helper()}, ${NEED} is needed` }] } }).catch(() => {});
       return;
     }
     const btn = ev.currentTarget;

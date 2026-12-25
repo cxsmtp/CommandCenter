@@ -7,6 +7,7 @@
 //   - then only the Salesforce tab the helper opens loads the verification page (the one code), and the helper waits
 //     for that tab to leave the sign-in and verification pages, without asking Salesforce anything meanwhile;
 //   - the files are then fetched; if Salesforce wants a code again, the read stops there.
+// How pages are recognised and how long it waits come from Kendra with each read (the rules): no new zip for those.
 const SF_HOST = /^[a-z0-9-]+(\.[a-z0-9-]+)*\.(my\.salesforce\.com|lightning\.force\.com)$/;
 const allowed = (u) => {
   try {
@@ -17,7 +18,52 @@ const allowed = (u) => {
   }
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const VERIFY = /\/_ui\/identity\/verification|\/login|\/secur\/|identity\/verification|\/saml|okta/i;
+
+// The rules: how each Salesforce page is recognised and how long to wait. Kendra sends its own with every read (so a fix
+// reaches this helper without a new zip); these are used for whatever Kendra does not send or sends wrong. Data only:
+// patterns are compiled here, numbers kept within bounds, and what may be fetched (above) is never a rule.
+const DEFAULT_RULES = {
+  version: 0,
+  verify: '/_ui/identity/verification|/login|/secur/|identity/verification|/saml|okta',
+  pages: [
+    ['limit', 'can.?t send you a verification code|too many verifications|try again later'],
+    ['denied', 'insufficient privileges|do(?:n.?t| not) have (?:the )?(?:access|permission)|data not available|report (?:was )?not found|can.?t (?:view|access) (?:this|the) report'],
+    ['code', 'verification code|verify your identity|enter (the )?code'],
+    ['signin', 'log ?in|sign ?in|password|okta'],
+  ],
+  maxCodes: 2,
+  waitMinutes: 10,
+  tabPollMs: 2000,
+  quietPollSeconds: 10,
+  peekDelayMs: 800,
+};
+const STATES = ['limit', 'denied', 'code', 'signin'];
+const pattern = (src, fallback) => {
+  try {
+    if (typeof src === 'string' && src.length > 0 && src.length <= 1000) return new RegExp(src, 'i');
+  } catch {}
+  return new RegExp(fallback, 'i');
+};
+const within = (v, lo, hi, d) => (Number.isFinite(Number(v)) ? Math.min(hi, Math.max(lo, Number(v))) : d);
+function compileRules(raw) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const D = DEFAULT_RULES;
+  const pages = (Array.isArray(r.pages) ? r.pages : D.pages)
+    .filter((p) => Array.isArray(p) && STATES.includes(p[0]))
+    .slice(0, 12)
+    .map(([state, src]) => [state, pattern(src, D.pages.find(([s]) => s === state)[1])]);
+  return {
+    version: Number.isFinite(Number(r.version)) ? Number(r.version) : 0,
+    verify: pattern(r.verify, D.verify),
+    pages: pages.length ? pages : D.pages.map(([s, src]) => [s, new RegExp(src, 'i')]),
+    maxCodes: within(r.maxCodes, 1, 3, D.maxCodes),
+    waitMs: within(r.waitMinutes, 1, 30, D.waitMinutes) * 60_000,
+    tabPollMs: within(r.tabPollMs, 500, 10_000, D.tabPollMs),
+    quietPollMs: within(r.quietPollSeconds, 5, 120, D.quietPollSeconds) * 1000,
+    peekDelayMs: within(r.peekDelayMs, 0, 5000, D.peekDelayMs),
+  };
+}
+let RULES = compileRules(DEFAULT_RULES);
 const say = (port, text) => port.postMessage({ log: text });
 
 // What Salesforce answered, for Kendra's log: status, type, size, where it ended up and a page's title. Never the
@@ -42,11 +88,7 @@ async function peek(tabId) {
   try {
     const [res] = await chrome.scripting.executeScript({ target: { tabId }, func: () => ({ title: document.title, text: (document.body?.innerText || '').slice(0, 3000) }) });
     const t = `${res?.result?.title ?? ''} ${res?.result?.text ?? ''}`;
-    if (/can.?t send you a verification code|too many verifications|try again later/i.test(t)) return 'limit';
-    if (/insufficient privileges|do(?:n.?t| not) have (?:the )?(?:access|permission)|data not available|report (?:was )?not found|can.?t (?:view|access) (?:this|the) report/i.test(t)) return 'denied';
-    if (/verification code|verify your identity|enter (the )?code/i.test(t)) return 'code';
-    if (/log ?in|sign ?in|password|okta/i.test(t)) return 'signin';
-    return 'other';
+    return RULES.pages.find(([, re]) => re.test(t))?.[0] ?? 'other';
   } catch {
     return 'unknown';
   }
@@ -57,14 +99,14 @@ async function peek(tabId) {
  * (Salesforce will not send a code now: no use waiting) or 'timeout'.
  */
 async function waitForTab(tabId, port, url) {
-  const until = Date.now() + 10 * 60_000;
+  const until = Date.now() + RULES.waitMs;
   let last = '';
   let saidAt = 0;
   let lastShows = '';
   let peekedFor = '';
   let checkedAt = Date.now();
   while (Date.now() < until) {
-    await sleep(2000);
+    await sleep(RULES.tabPollMs);
     let tab;
     try {
       tab = await chrome.tabs.get(tabId);
@@ -79,11 +121,11 @@ async function waitForTab(tabId, port, url) {
       last = where;
       saidAt = Date.now();
     }
-    if (tabUrl && SF_HOST.test(new URL(tabUrl).hostname) && !VERIFY.test(tabUrl) && tab.status === 'complete') return { how: 'through' };
+    if (tabUrl && SF_HOST.test(new URL(tabUrl).hostname) && !RULES.verify.test(tabUrl) && tab.status === 'complete') return { how: 'through' };
     // Once the code is accepted, Salesforce sends the tab the file itself: a download, so the tab stays on the
     // verification page. Every 10 seconds the helper asks for the file quietly (without following a redirect, so no
     // code is sent): when it comes, the sign-in is done.
-    if (Date.now() - checkedAt > 10_000) {
+    if (Date.now() - checkedAt > RULES.quietPollMs) {
       checkedAt = Date.now();
       const r = await fetchOne(url, { follow: false }).catch(() => null);
       if (r?.ok) {
@@ -95,7 +137,7 @@ async function waitForTab(tabId, port, url) {
     const key = `${tabUrl}|${tab.status}`;
     if (tab.status === 'complete' && key !== peekedFor) {
       peekedFor = key;
-      await sleep(800);
+      await sleep(RULES.peekDelayMs);
       const shows = await peek(tabId);
       if (shows !== lastShows) {
         port.postMessage({ tabState: shows });
@@ -121,7 +163,6 @@ chrome.downloads?.onCreated.addListener((item) => {
 });
 
 let loginTab = null;
-const MAX_CODES = 2;
 async function run(urls, port) {
   const out = [];
   let codes = 0;
@@ -142,7 +183,7 @@ async function run(urls, port) {
     say(port, line(i, r));
     // A sign-in or code: Salesforce usually trusts the session for some minutes after one code, so this is rare after
     // the first file. Each one opens the Salesforce tab (where the one code is sent); at most 2 per read.
-    if (r.login && codes >= MAX_CODES) {
+    if (r.login && codes >= RULES.maxCodes) {
       say(port, `Salesforce asked for a sign-in or code again on file ${i + 1}, after ${codes} already: stopped, so that it sends no more codes`);
       out.push({ url, ...r, why: 'Salesforce asked again for a sign-in or its code: stopped (see the Salesforce log)' });
       stopRest(i + 1, 'Not asked: the read stopped');
@@ -161,7 +202,7 @@ async function run(urls, port) {
       }
       port.postMessage({ login: false });
       if (how !== 'through') {
-        const why = how === 'limit' ? "Salesforce's limit: it cannot send a verification code now (too many in the last hour)" : how === 'denied' ? 'Your Salesforce user cannot open this report: it has to be shared with you (a report folder you can view)' : 'No sign-in or code within 10 minutes';
+        const why = how === 'limit' ? "Salesforce's limit: it cannot send a verification code now (too many in the last hour)" : how === 'denied' ? 'Your Salesforce user cannot open this report: it has to be shared with you (a report folder you can view)' : `No sign-in or code within ${Math.round(RULES.waitMs / 60_000)} minutes`;
         say(port, `${why}: the read stopped`);
         out.push({ url, ...r, limit: how === 'limit', denied: how === 'denied', why });
         stopRest(i + 1, 'Not asked: the read stopped');
@@ -184,6 +225,9 @@ async function run(urls, port) {
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== 'kendra-sf') return;
   port.onMessage.addListener((m) => {
-    if (Array.isArray(m?.urls)) run(m.urls.slice(0, 200), port);
+    if (!Array.isArray(m?.urls)) return;
+    RULES = compileRules(m.rules ?? DEFAULT_RULES);
+    say(port, `helper ${chrome.runtime.getManifest().version} · rules ${m.rules ? `v${RULES.version} from Kendra` : 'built in'}`);
+    run(m.urls.slice(0, 200), port);
   });
 });
