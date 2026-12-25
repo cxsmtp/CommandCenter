@@ -1467,7 +1467,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const manifest = {
         manifest_version: 3,
         name: 'Kendra Salesforce helper',
-        version: '1.7.0',
+        version: '1.8.0',
         description: `Lets Kendra (${host}) read Salesforce report exports with your own Salesforce sign-in. It reads nothing else.`,
         background: { service_worker: 'background.js' },
         host_permissions: ['https://*.my.salesforce.com/*', 'https://*.lightning.force.com/*'],

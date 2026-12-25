@@ -3,7 +3,7 @@
 // says, and creates the POV with it. Goals, criteria and the plan come after, in the wizard, when wanted.
 import { esc, api, state, openDialog, closeDialog, toast } from '../core.js';
 
-const NEED = '1.7.0';
+const NEED = '1.8.0';
 const helper = () => document.documentElement.dataset.kendraSfHelper || '';
 
 /** The helper fetches the export links in this browser; `onMsg` gets its progress and sign-in messages. */
@@ -99,7 +99,8 @@ export async function quickPov() {
         status('<span class="muted">Reading the opportunity from Salesforce…</span>');
         const urls = [st.look.pov, st.look.meddic].filter(Boolean);
         const got = await viaHelper(urls, (m) => {
-          if (m.tabState === 'limit') status('<span class="bad-t"><b>Salesforce cannot send a verification code now</b> (too many in the last hour): try again later, or give the customer below.</span>');
+          if (m.tabState === 'denied') status('<span class="bad-t"><b>Your Salesforce user cannot open the POV report</b>: ask your Admin to share its folder with you. Meanwhile give the customer below; the next read fills the rest.</span>');
+          else if (m.tabState === 'limit') status('<span class="bad-t"><b>Salesforce cannot send a verification code now</b> (too many in the last hour): try again later, or give the customer below.</span>');
           else if (m.tabState === 'code' || m.login) status('<span class="warn-t"><b>Salesforce wants its verification code</b>: enter it in the Salesforce tab that opened (never into Kendra), then come back: Kendra carries on by itself.</span>');
           else if (m.login === false) status('<span class="muted">Reading the opportunity from Salesforce…</span>');
         });
@@ -146,9 +147,11 @@ export async function quickPov() {
         st.timer = setTimeout(check, 500);
       });
       url.addEventListener('paste', () => setTimeout(check, 50));
-      d.addEventListener('click', async (e) => {
+      // On this dialog's own form, not on the shared dialog element: that one is reused by the next dialog (the wizard),
+      // and a listener left on it would swallow that dialog's clicks.
+      $('form.qp').addEventListener('click', async (e) => {
         const act = e.target.closest('[data-act]')?.dataset.act;
-        if (!act) return;
+        if (!['open', 'cancel', 'full', 'create', 'more'].includes(act)) return;
         if (act === 'open') return closeDialog('');
         e.preventDefault();
         if (act === 'cancel') return closeDialog('');

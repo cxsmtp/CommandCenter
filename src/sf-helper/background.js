@@ -43,6 +43,7 @@ async function peek(tabId) {
     const [res] = await chrome.scripting.executeScript({ target: { tabId }, func: () => ({ title: document.title, text: (document.body?.innerText || '').slice(0, 3000) }) });
     const t = `${res?.result?.title ?? ''} ${res?.result?.text ?? ''}`;
     if (/can.?t send you a verification code|too many verifications|try again later/i.test(t)) return 'limit';
+    if (/insufficient privileges|do(?:n.?t| not) have (?:the )?(?:access|permission)|data not available|report (?:was )?not found|can.?t (?:view|access) (?:this|the) report/i.test(t)) return 'denied';
     if (/verification code|verify your identity|enter (the )?code/i.test(t)) return 'code';
     if (/log ?in|sign ?in|password|okta/i.test(t)) return 'signin';
     return 'other';
@@ -98,10 +99,11 @@ async function waitForTab(tabId, port, url) {
       const shows = await peek(tabId);
       if (shows !== lastShows) {
         port.postMessage({ tabState: shows });
-        if (shows !== 'unknown') say(port, `the Salesforce tab shows: ${{ limit: "Salesforce's limit: it cannot send a code now (too many in the last hour)", code: 'the verification code is asked', signin: 'the sign-in', other: 'another page' }[shows]}`);
+        if (shows !== 'unknown') say(port, `the Salesforce tab shows: ${{ limit: "Salesforce's limit: it cannot send a code now (too many in the last hour)", code: 'the verification code is asked', signin: 'the sign-in', denied: 'no access: your Salesforce user cannot open this report', other: 'another page' }[shows]}`);
         lastShows = shows;
       }
       if (shows === 'limit') return { how: 'limit' };
+      if (shows === 'denied') return { how: 'denied' };
     }
   }
   return { how: 'timeout' };
@@ -159,9 +161,9 @@ async function run(urls, port) {
       }
       port.postMessage({ login: false });
       if (how !== 'through') {
-        const why = how === 'limit' ? "Salesforce's limit: it cannot send a verification code now (too many in the last hour)" : 'No sign-in or code within 10 minutes';
+        const why = how === 'limit' ? "Salesforce's limit: it cannot send a verification code now (too many in the last hour)" : how === 'denied' ? 'Your Salesforce user cannot open this report: it has to be shared with you (a report folder you can view)' : 'No sign-in or code within 10 minutes';
         say(port, `${why}: the read stopped`);
-        out.push({ url, ...r, limit: how === 'limit', why });
+        out.push({ url, ...r, limit: how === 'limit', denied: how === 'denied', why });
         stopRest(i + 1, 'Not asked: the read stopped');
         break;
       }

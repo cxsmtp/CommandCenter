@@ -135,7 +135,7 @@ export async function meddicPage(body) {
     }
   };
   const hv = body.querySelector('#sfLast');
-  if (hv) setTimeout(() => (hv.textContent = [hv.textContent, helper() ? `Helper ${helper()}${helper() < '1.7.0' ? ' (1.7.0 needed)' : ''}` : 'Helper not added'].filter(Boolean).join(' · ')), 300);
+  if (hv) setTimeout(() => (hv.textContent = [hv.textContent, helper() ? `Helper ${helper()}${helper() < '1.8.0' ? ' (1.8.0 needed)' : ''}` : 'Helper not added'].filter(Boolean).join(' · ')), 300);
   body.querySelector('#sfLogBox')?.addEventListener('toggle', (e) => e.target.open && showLog());
   body.querySelector('[data-log="copy"]')?.addEventListener('click', async () => {
     try {
@@ -189,9 +189,9 @@ export async function meddicPage(body) {
       box.innerHTML = installHtml();
       return;
     }
-    if (helper() < '1.7.0') {
-      box.innerHTML = `<p class="small bad-t" style="margin:0"><b>Your Kendra Salesforce helper is ${esc(helper())}; 1.7.0 is needed</b> (it opens the export, where Salesforce asks for its verification code, makes Salesforce send one code only, and sees when Salesforce has stopped sending codes): <a href="/api/salesforce/helper.zip" download>download it</a>, unzip it over the old folder, press the reload arrow on it in <code>chrome://extensions</code>, then reload this page.</p>`;
-      api('/salesforce/log', { method: 'POST', body: { lines: [{ level: 'error', text: `read not started: the helper is ${helper()}, 1.7.0 is needed` }] } }).catch(() => {});
+    if (helper() < '1.8.0') {
+      box.innerHTML = `<p class="small bad-t" style="margin:0"><b>Your Kendra Salesforce helper is ${esc(helper())}; 1.8.0 is needed</b> (it opens the export, where Salesforce asks for its verification code, makes Salesforce send one code only, and sees when Salesforce has stopped sending codes): <a href="/api/salesforce/helper.zip" download>download it</a>, unzip it over the old folder, press the reload arrow on it in <code>chrome://extensions</code>, then reload this page.</p>`;
+      api('/salesforce/log', { method: 'POST', body: { lines: [{ level: 'error', text: `read not started: the helper is ${helper()}, 1.8.0 is needed` }] } }).catch(() => {});
       return;
     }
     const btn = ev.currentTarget;
@@ -216,7 +216,8 @@ export async function meddicPage(body) {
     plan.forEach((p, i) => note(`asking ${i + 1}/${plan.length} ${p.name}: ${p.url}`));
     const got = await viaHelper(plan.map((p) => p.url), (m) => {
       if (m.log) note(m.log, /no file|gave up|could not|needed|stopped|redirects/.test(m.log) ? 'warn' : 'info');
-      if (m.tabState === 'limit') box.innerHTML = '<span class="small bad-t"><b>Salesforce cannot send a verification code now</b> (too many in the last hour): the read stops, and Kendra holds reads for an hour so no more are used up.</span>';
+      if (m.tabState === 'denied') box.innerHTML = '<span class="small bad-t"><b>Your Salesforce user cannot open this report</b>: share the report’s folder with the people who read it (a folder they can view).</span>';
+      else if (m.tabState === 'limit') box.innerHTML = '<span class="small bad-t"><b>Salesforce cannot send a verification code now</b> (too many in the last hour): the read stops, and Kendra holds reads for an hour so no more are used up.</span>';
       else if (m.tabState === 'code') box.innerHTML = '<span class="small warn-t"><b>Salesforce has sent its verification code</b>: enter it in the Salesforce tab (never into Kendra). Kendra carries on by itself as soon as Salesforce lets you in.</span>';
       else if (m.tabState === 'signin') box.innerHTML = '<span class="small warn-t"><b>Salesforce wants you to sign in</b>: do it in the Salesforce tab. Kendra carries on by itself afterwards.</span>';
       else if (m.tabState) {

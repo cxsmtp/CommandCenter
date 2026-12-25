@@ -2,6 +2,15 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.206 · 2026-12-25
+
+**Next works again in the wizard; helper 1.8.0 sees "no access"**
+
+- Fixed: after New POV, the wizard's Next button (and other dialogs' main buttons) did nothing until the page was
+  reloaded: the New POV dialog left its click handler on the shared dialog
+- Helper 1.8.0: when Salesforce shows "Insufficient Privileges" (the person's Salesforce user cannot open the report),
+  the read stops at once and says to share the report's folder, instead of waiting 10 minutes for a sign-in
+
 ## 1.0.205 · 2026-12-25
 
 **A new POV from its Salesforce link**
