@@ -494,6 +494,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   const stageTodos = (opp) => {
     const st = povStageOf(opp);
     // Lost, cancelled or disqualified in Salesforce: the POV is to be closed.
+    // Closed Won / Closed Lost already ask for it (hygieneOf: won-lost-open); cancelled or disqualified only here.
+    if (st?.state === 'negative' && /closed\s*lost/i.test(st.stage)) return [];
     if (st?.state === 'negative') return [{ level: 'bad', key: 'sf-stage-closed', tab: 'overview', text: `The opportunity is "${st.stage}" in Salesforce, but the POV is still running`, action: 'Close the POV: complete or cancel it with the reason, then raise a support case to disable the tenant', how: 'A lost, cancelled or disqualified opportunity has no POV going on.' }];
     if (st?.state !== 'early') return [];
     const am = String(opp.salesforce?.owner ?? '').trim() || (opp.stakeholders ?? []).find((p) => p.side === 'internal' && AM_ROLES.includes(p.povRole) && p.name)?.name || 'the account manager';

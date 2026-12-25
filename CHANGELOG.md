@@ -2,6 +2,10 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.227 · 2026-12-25
+
+- **A running POV whose opportunity is Closed Won or Closed Lost gets one task to close it, not two.** Closed Won and Closed Lost come from the won/lost check ("Won in Salesforce, but the POV is still running"). Cancelled and Stage zero Disqualified come from the stage check.
+
 ## 1.0.226 · 2026-12-25
 
 - **A running POV follows the opportunity's stage in Salesforce.** The order is Qualification → Requirements Definition → Technical Validation, and a POV runs in Technical Validation.
