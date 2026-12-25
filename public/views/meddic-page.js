@@ -118,7 +118,7 @@ export async function meddicPage(body) {
     const povFiles = results.filter((x) => /^POV report/i.test(x.name));
     if (!povFiles.length) return '';
     const found = new Set(povFiles.flatMap((x) => (x.r.detail?.matched ?? []).map((m) => m.id)));
-    const asked = d.povs.filter((p) => p.sfId);
+    const asked = d.povs.filter((p) => p.sfId && !p.held);
     const missed = asked.filter((p) => !found.has(p.id));
     const unlinked = d.batches?.unlinked ?? [];
     const li = (p) => `<li><a href="#/opp/${esc(p.id)}">${esc(p.customer)}</a> <span class="muted">· ${esc(p.owner)}${p.stage ? ` · ${esc(p.stage)}` : ''}${p.sfId ? ` · ${esc(p.sfId)}` : ''}</span></li>`;
@@ -265,7 +265,7 @@ export async function meddicPage(body) {
     btn.disabled = got.some((g) => g.limit);
     let results = [];
     if (files.length) results = await send(files);
-    const asked = d.povs.filter((p) => p.sfId);
+    const asked = d.povs.filter((p) => p.sfId && !p.held);
     const found = new Set(results.filter((x) => /^POV report/i.test(x.name)).flatMap((x) => (x.r.detail?.matched ?? []).map((m) => m.id)));
     if (results.some((x) => /^POV report/i.test(x.name))) {
       const missed = asked.filter((p) => !found.has(p.id));

@@ -2,6 +2,10 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.211 · 2026-12-25
+
+- **POVs that are over are left as they are.** A completed, won, lost or cancelled POV takes one Salesforce read after it closed. After that, reads no longer ask Salesforce about it or change it: its name, dates, closing quarter, ACV, people and criteria stay as they were. When someone moves it back to an active stage in Kendra, it is read like any other POV again. Reads are smaller too.
+
 ## 1.0.210 · 2026-12-25
 
 - **Trials not in Kendra.** A third Salesforce report, the trials report, lists the opportunities with a trial (Opportunity ID, Sales Engineer, Trial Status…). An Admin sets its link under Get Salesforce data → The Salesforce reports.

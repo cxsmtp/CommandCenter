@@ -30,7 +30,7 @@ import { tenantEvidence } from './tenant-evidence.js';
 import { Library } from './library.js';
 import { Users, ROLES, PERMISSIONS, DEFAULT_MATRIX, THEMES, validZone } from './users.js';
 import { Catalog, CATEGORIES, tenantFacts, evaluate, provingScans } from './catalog.js';
-import { Opportunities, STAGES, CRITERION_STATUS, SESSION_TYPES, ftrOf, sfOppIdOf, sfLockedKeys, publicOpp, keepProof, track, criterionTimeline, progressOf, wordsOf, isMuted, povTeam, customerText } from './opportunities.js';
+import { Opportunities, SF_CLOSED, STAGES, CRITERION_STATUS, SESSION_TYPES, ftrOf, sfOppIdOf, sfLockedKeys, publicOpp, keepProof, track, criterionTimeline, progressOf, wordsOf, isMuted, povTeam, customerText } from './opportunities.js';
 import { Monitor } from './monitor.js';
 import { Mailer, TEMPLATES, draft, cleanMessage, toEml } from './mail.js';
 import { notesPdf, notesPdfName, notesMail } from './notes-pdf.js';
@@ -1521,7 +1521,10 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         const sfId = opportunityIdOf(o.salesforceUrl) || o.salesforce?.id || '';
         return { id: o.id, customer: o.customer, owner: users.get(o.ownerId)?.name ?? '', stage: STAGES[o.stage], state: d.state, why: d.why, disabled: (gate.pov(o.id).disabled ?? []).length, override: d.override, meddic: { known: d.meddic.known, filled: d.meddic.filled, total: d.meddic.total, at: d.meddic.at }, sfId, links: { pov: reportLink(sfReports().pov, sfId), meddic: reportLink(sfReports().meddic, sfId) } };
       });
-      const ids = povs.map((p) => p.sfId);
+      // A POV that is over and already read once after it closed is not asked again (Salesforce would not change it).
+      const held = new Set(scope.filter((o) => SF_CLOSED.includes(o.stage) && o.sfHeldAt).map((o) => o.id));
+      for (const p of povs) p.held = held.has(p.id);
+      const ids = povs.filter((p) => !p.held).map((p) => p.sfId);
       // The trials not in Kendra are asked of the POV report too: it says whether each has its POC task.
       const backlogIds = readsSalesforce(user) ? trialsFor(user).filter((r) => !povOfSfId(r.id)).map((r) => r.id) : [];
       const trialsRep = sfReports().trials;

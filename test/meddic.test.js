@@ -518,3 +518,24 @@ test('trials report: trials not in Kendra are a backlog a manager adds; a runnin
   assert.equal((await call('/salesforce/trials', 'POST', { id: OLD, act: 'dismiss', why: 'NFR licence, no POV' })).status, 200);
   assert.equal((await call('/salesforce/trials')).body.rows.find((x) => x.id === OLD).dismissed.why, 'NFR licence, no POV');
 });
+
+test('a completed or cancelled POV takes one Salesforce read after it closed, then is left alone until it is back in action', async () => {
+  const ID = '006AB000006DONEYA4';
+  const made = await call('/opportunities', 'POST', { customer: 'Northwind Done', salesforceUrl: `https://northwind.lightning.force.com/lightning/r/Opportunity/${ID}/view`, stage: 'technical' });
+  const id = made.body.opportunity.id;
+  assert.equal((await call(`/opportunities/${id}`, 'PATCH', { stage: 'cancelled', cancelReason: 'Customer paused the project' })).status, 200);
+  const row = (name, q) => povRow({ 'Opp ID': ID, 'Account name': 'Northwind Done', 'Opportunity Name': name, 'Closed Quarter': q, Status: 'Completed' });
+  await upload('POV report.csv', csv([POV_HEAD, row('Northwind Done-2027', 'Q1-2027')]));
+  let opp = (await call(`/opportunities/${id}`)).body.opportunity;
+  assert.equal(opp.name, 'Northwind Done-2027', 'the first read after it closed');
+  assert.ok(!(await call('/meddic-gate')).body.batches.pov.some((b) => b.download.includes(ID)), 'not asked again');
+  await upload('POV report.csv', csv([POV_HEAD, row('Northwind Done-RENAMED', 'Q3-2027')]));
+  opp = (await call(`/opportunities/${id}`)).body.opportunity;
+  assert.equal(opp.name, 'Northwind Done-2027', 'left alone');
+  assert.equal(opp.closeQuarter, '2027-Q1');
+  // Back in action: read as any other.
+  assert.equal((await call(`/opportunities/${id}`, 'PATCH', { stage: 'technical' })).status, 200);
+  await upload('POV report.csv', csv([POV_HEAD, row('Northwind Done-RENAMED', 'Q3-2027')]));
+  opp = (await call(`/opportunities/${id}`)).body.opportunity;
+  assert.equal(opp.name, 'Northwind Done-RENAMED');
+});

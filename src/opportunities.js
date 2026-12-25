@@ -369,6 +369,15 @@ export class Opportunities {
     for (let { id, rec } of list) {
       const opp = all.find((o) => o.id === id);
       if (!opp) continue;
+      // A POV that is over (completed, won, lost or cancelled) takes one Salesforce read after it closed, then is left
+      // as it is; back in action (an active stage again in Kendra), it is read as any other.
+      if (SF_CLOSED.includes(opp.stage)) {
+        if (opp.sfHeldAt) {
+          out.set(id, []);
+          continue;
+        }
+        opp.sfHeldAt = now;
+      } else if (opp.sfHeldAt) delete opp.sfHeldAt;
       const before = opp.salesforce ?? null;
       // A report changes only the columns it has: a narrower report keeps what an earlier one brought in.
       const merged = { ...rec };
@@ -1108,6 +1117,8 @@ export function publicOpp(opp) {
  * The fields Salesforce gives a POV (from the last Get Salesforce data): kept as Salesforce has them and not edited
  * in Kendra, as the next read would bring Salesforce's value back. Changed in Salesforce.
  */
+/** The stages of a POV that is over: Salesforce reads it once after it closed, then leaves it be. */
+export const SF_CLOSED = ['completed', 'won', 'lost', 'cancelled'];
 export const SF_LOCK_LABELS = { name: 'The opportunity name', sfTaskUrl: 'The SFDC task link', startDate: 'POV start', endDate: 'POV end', closeQuarter: 'Closing quarter', acv: 'ACV' };
 export function sfLockedKeys(opp) {
   const sf = opp?.salesforce;
