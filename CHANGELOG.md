@@ -2,6 +2,13 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.217 · 2026-12-25
+
+- **Every amount is in US dollars, as Salesforce converts it (ACV converted).** Salesforce's Amount is in each deal's own currency, and Insights showed it as dollars (₹28,992,464 read as $29.0M). It is no longer shown anywhere.
+  - Insights' pipeline, the deals closing in the next 30 days, the by-quarter table and the leaders' table all use the ACV in US dollars, the same figure as the Portfolio's ACV column.
+  - The POV page's Salesforce box and the SFDC data tab show the ACV (USD). The Portfolio's Amount column and the typed "Value" field in Edit details are gone.
+  - Nothing already stored is changed.
+
 ## 1.0.216 · 2026-12-25
 
 - **The opportunity name and the account manager come from Salesforce everywhere.** The account manager is the opportunity's owner in Salesforce, wherever Kendra shows it: Portfolio, POV page, search, wizard. Until Salesforce is read, the POV team or the FTR command center still gives it.

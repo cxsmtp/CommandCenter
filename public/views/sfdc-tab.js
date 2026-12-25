@@ -34,7 +34,6 @@ const POV_FIELDS = [
   ['ACV new business', (s) => money(s.acvNew)],
   ['ACV upsell', (s) => money(s.acvUpsell)],
   ['ACV renewal', (s) => money(s.acvRenewal)],
-  ['Amount', (s) => (s.amount ? `${s.amount.currency ?? ''} ${Math.round(s.amount.value).toLocaleString('en')}` : '')],
   ['Close date', (s) => (s.closeDate ? day(s.closeDate) : '')],
   ['Next step', (s) => s.nextStep],
   ['Source repository', (s) => s.scm],

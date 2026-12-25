@@ -134,21 +134,19 @@ export function rollups(rows, { teamOf, regionOf, now = Date.now() } = {}) {
       }
       if (r.stage === 'won') g.won += 1;
       if (r.stage === 'lost') g.lost += 1;
-      if (r.sf?.amount?.value && !['won', 'lost', 'cancelled'].includes(r.stage)) g.pipeline += r.sf.amount.value;
+      if (Number.isFinite(r.acv) && r.acv > 0 && !['won', 'lost', 'cancelled'].includes(r.stage)) g.pipeline += r.acv;
     }
     return [...m.values()].filter((g) => g.running || g.awaiting || g.decided || g.won || g.lost).sort((a, b) => b.running - a.running || a.name.localeCompare(b.name));
   };
   const ending30 = running.filter((r) => r.daysLeft !== null && r.daysLeft >= 0 && r.daysLeft <= 30);
-  // Salesforce amounts, only as the imported report has them: never weighted by anything Kendra works out.
-  const curCount = new Map();
-  for (const r of live) if (r.sf?.amount?.value) curCount.set(r.sf.amount.currency || '', (curCount.get(r.sf.amount.currency || '') ?? 0) + 1);
-  const currency = [...curCount.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
-  const inCur = live.filter((r) => r.sf?.amount?.value && (r.sf.amount.currency || '') === currency);
+  // Money is the ACV, in US dollars as Salesforce converts it (ACV converted), never the Amount, which is in each deal's
+  // own currency. Never weighted by anything Kendra works out.
+  const withAcv = live.filter((r) => Number.isFinite(r.acv) && r.acv > 0);
   const revenue = {
-    currency: currency || 'USD',
-    pipeline: Math.round(inCur.reduce((t, r) => t + r.sf.amount.value, 0)),
-    povs: inCur.length,
-    otherCurrencies: live.filter((r) => r.sf?.amount?.value).length - inCur.length,
+    currency: 'USD',
+    pipeline: Math.round(withAcv.reduce((t, r) => t + r.acv, 0)),
+    povs: withAcv.length,
+    otherCurrencies: 0,
     linked: rows.filter((r) => r.sf).length,
     reportAt: rows.map((r) => r.sf?.reportAt).filter(Boolean).sort().pop() ?? null,
   };
@@ -213,7 +211,8 @@ function lengthOf(opp) {
 export function insightsMore(rows, { oppOf, catalog, history = {}, now = Date.now() } = {}) {
   const live = rows.filter((r) => !['won', 'lost', 'cancelled'].includes(r.stage));
   const running = live.filter((r) => r.stage === 'pov');
-  const amount = (r) => r.sf?.amount?.value ?? 0;
+  // The ACV in US dollars (ACV converted in Salesforce), never the Amount in the deal's own currency.
+  const amount = (r) => (Number.isFinite(r.acv) ? r.acv : 0);
 
   // Outcomes over the last 12 months, by the day each result was recorded.
   const decided = rows.filter((r) => ['successful', 'unsuccessful'].includes(r.status?.key) && recent(r, now));

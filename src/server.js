@@ -1021,7 +1021,6 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       apma: opp.apma ? { file: Boolean(opp.apma.file), at: opp.apma.file?.at ?? null, name: opp.apma.file?.name ?? '' } : null,
       outcome: opp.outcome ? { result: opp.outcome.result, reason: opp.outcome.reason ?? '' } : null,
       sharepointUrl: opp.sharepointUrl,
-      amount: opp.amount,
       sf: opp.salesforce ? { stage: opp.salesforce.stage ?? '', amount: opp.salesforce.amount ?? null, closeDate: opp.salesforce.closeDate ?? '', probability: opp.salesforce.probability ?? null, forecast: opp.salesforce.forecast ?? '', nextStep: opp.salesforce.nextStep ?? '', reportAt: opp.salesforce.reportAt, source: opp.salesforce.source } : null,
       tenant: publicOpp(opp).tenant,
       progress: progressOf(opp),
@@ -2741,7 +2740,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         if (r.stage === 'pov') g.running += 1;
         const st = r.status?.key ?? '';
         g.status[st] = (g.status[st] ?? 0) + 1;
-        g.amount += r.sf?.amount?.value ?? 0;
+        // Money is the ACV in US dollars (ACV converted), never Salesforce's Amount in the deal's own currency.
+        g.amount += r.acv ?? 0;
         g.acv += r.acv ?? 0;
         if (['proven', 'successful'].includes(st)) g.acvProven += r.acv ?? 0;
         if (r.stage === 'pov' && r.daysLeft !== null && r.daysLeft < 0) g.late += 1;

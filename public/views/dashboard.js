@@ -421,7 +421,6 @@ const COLS = [
   { key: 'next', label: 'Next task', short: 'Next', on: false, filter: 'text', v: (r) => (r.nextTask ? `${r.nextTask.title}${r.nextTask.due ? ` (${r.nextTask.due})` : ''}` : '') },
   { key: 'task', label: 'SFDC task link', short: 'Task', tip: 'The POV task in Salesforce, or that none is given yet', on: false, filter: 'select', v: (r) => (r.sfTaskUrl ? 'Given' : 'None'), html: (r) => taskLink(r) || '—' },
   { key: 'sfStage', label: 'Salesforce stage', short: 'SF stage', on: false, filter: 'select', v: (r) => r.sf?.stage ?? '' },
-  { key: 'amount', label: 'Amount', on: false, num: true, filter: 'num', v: (r) => n0(r.sf?.amount ?? r.amount) },
   { key: 'note', label: 'Last note', short: 'Note', on: false, filter: 'text', v: (r) => r.lastNoteAt ?? '', html: (r) => (r.lastNoteAt ? ago(r.lastNoteAt) : '—') },
 ];
 // The table's new layout (1.0.110): everyone starts on it once; their own choice of columns after that is kept.
@@ -704,7 +703,7 @@ function openTools() {
   openDialog(
     `<div class="dbody"><h2>More</h2>
       <nav class="more-list">
-        <button type="button" data-t="sf"><span>Bring in a Salesforce report</span><small class="muted">Stage, amount and close date beside each POV</small></button>
+        <button type="button" data-t="sf"><span>Bring in a Salesforce report</span><small class="muted">Stage, ACV (in US dollars) and close date beside each POV</small></button>
         <button type="button" data-t="results"><span>Results pages</span><small class="muted">One per POV, to share or download</small></button>
         <button type="button" data-action="refresh-all"><span>Read every POV tenant now</span><small class="muted">Otherwise every ${state.overview?.intervalMinutes ?? 10} minutes, by itself</small></button>
       </nav>
@@ -824,7 +823,7 @@ async function openSfImport(file = null) {
   const { imports } = await api('/salesforce/imports');
   await openDialog(
     `<div class="dbody stack"><h2>Salesforce report</h2>
-      <p class="muted" style="margin:0">Bring Salesforce’s stage, amount, close date and next step in beside each POV — no API needed. In Salesforce, run an <b>Opportunities</b> report with the columns <b>Opportunity ID</b>, Opportunity Name, Account Name, Stage, Amount, Close Date, Probability and Next Step, then <b>Export → Details only → .xlsx</b>. Rows match a POV by the ID in its Salesforce link. Nothing is written back to Salesforce.</p>
+      <p class="muted" style="margin:0">Bring Salesforce’s stage, ACV (in US dollars), close date and next step in beside each POV — no API needed. In Salesforce, run an <b>Opportunities</b> report with the columns <b>Opportunity ID</b>, Opportunity Name, Account Name, Stage, Amount, Close Date, Probability and Next Step, then <b>Export → Details only → .xlsx</b>. Rows match a POV by the ID in its Salesforce link. Nothing is written back to Salesforce.</p>
       <label class="drop" id="sfDrop"><input type="file" id="sfFile" accept=".xlsx,.csv" hidden><b>Drop the report here</b> or click to choose it<div class="small">.xlsx or .csv · up to 15 MB · you can also drop it anywhere on the Portfolio</div></label>
       <div id="sfOut"></div>
       ${imports.length ? `<details><summary class="small">Earlier reports (${imports.length})</summary><div class="small stack" style="gap:4px;margin-top:6px">${imports.slice(0, 10).map((x) => `<div>${esc(when(x.at))} · ${esc(x.source === 'mailbox' ? 'from the report mailbox' : x.by)} · ${x.rows} rows, ${x.matched.length} of your POVs</div>`).join('')}</div></details>` : ''}
