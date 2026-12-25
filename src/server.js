@@ -1502,6 +1502,12 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
           gate.setScope({ managerId: user.id, on: Boolean(b.team) }, user);
           audit.record(user, 'settings', `MEDDIC gate ${b.team ? 'on' : 'off'} for ${user.name}’s team`);
         }
+        if (b.helperStore !== undefined && isAdmin) {
+          const u = String(b.helperStore ?? '').trim();
+          if (u && !/^https:\/\/chrome(webstore)?\.google\.com\/(webstore\/)?detail\/[\w%.-]+(\/[a-p]{32})?\/?(\?.*)?$/i.test(u)) throw fail(400, 'Give the helper’s link in the Chrome Web Store (https://chromewebstore.google.com/detail/…).');
+          db.write('sfhelperstore', u.split('?')[0]);
+          audit.record(user, 'settings', u ? 'Set the Chrome Web Store link of the Kendra Salesforce helper' : 'Removed the Chrome Web Store link of the Kendra Salesforce helper');
+        }
         if (b.reports && isAdmin) {
           const clean = (r, def) => {
             const url = String(r?.url ?? '').trim();
@@ -1530,7 +1536,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const backlogIds = readsSalesforce(user) ? trialsFor(user).filter((r) => !povOfSfId(r.id)).map((r) => r.id) : [];
       const trialsRep = sfReports().trials;
       const trialsLink = trialsRep?.url ? [{ count: 0, url: (() => { const u = new URL(trialsRep.url); u.searchParams.set('queryScope', 'userFolders'); return u.toString(); })(), download: exportLink(trialsRep, '') }] : [];
-      return send(res, 200, { all: g.all, team: Boolean(g.managers[user.id]), isAdmin, hasTeam, reads: readsSalesforce(user), helperRules: HELPER_RULES, helperNeed: HELPER_MIN, helperLatest: HELPER_VERSION, reports: sfReports(), povs, sfPausedUntil: db.read('sfpause', null) > new Date().toISOString() ? db.read('sfpause', null) : null, lastRead: db.read('sfimports', []).map((x) => x.at).filter(Boolean).sort().pop() ?? null, batches: { trials: trialsLink, pov: batchLinks(sfReports().pov, [...ids, ...backlogIds]), meddic: batchLinks(sfReports().meddic, ids), povs: ids.filter(Boolean).length, missing: povs.filter((p) => !p.sfId).length, unlinked: povs.filter((p) => !p.sfId).map((p) => ({ id: p.id, customer: p.customer, owner: p.owner })) } });
+      return send(res, 200, { all: g.all, team: Boolean(g.managers[user.id]), isAdmin, hasTeam, reads: readsSalesforce(user), helperRules: HELPER_RULES, helperNeed: HELPER_MIN, helperLatest: HELPER_VERSION, helperStore: db.read('sfhelperstore', ''), reports: sfReports(), povs, sfPausedUntil: db.read('sfpause', null) > new Date().toISOString() ? db.read('sfpause', null) : null, lastRead: db.read('sfimports', []).map((x) => x.at).filter(Boolean).sort().pop() ?? null, batches: { trials: trialsLink, pov: batchLinks(sfReports().pov, [...ids, ...backlogIds]), meddic: batchLinks(sfReports().meddic, ids), povs: ids.filter(Boolean).length, missing: povs.filter((p) => !p.sfId).length, unlinked: povs.filter((p) => !p.sfId).map((p) => ({ id: p.id, customer: p.customer, owner: p.owner })) } });
     }
     // ——— The Kendra Salesforce helper (a browser extension): Kendra reads the Salesforce exports with the person's own
     // signed-in Salesforce, with no file to drop. Built for this server's address, so it runs on this Kendra only. ———
@@ -1589,28 +1595,36 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const usedBy = opps.raw().filter((o) => sameId(opportunityIdOf(o.salesforceUrl), id)).map((o) => ({ customer: o.customer, owner: users.get(o.ownerId)?.name ?? '', id: opps.visible(user).some((v) => v.id === o.id) ? o.id : null }));
       return send(res, 200, { id, usedBy });
     }
-    if (route === 'GET /salesforce/helper.zip') {
+    if (route === 'GET /salesforce/helper.zip' || route === 'GET /salesforce/helper-store.zip') {
+      const store = route.endsWith('helper-store.zip');
       if (!readsSalesforce(user)) throw fail(403, 'The helper is for Admins and managers, who read Salesforce for their POVs.');
-      const host = String(req.headers.host ?? '').replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+      if (store && user.role !== 'admin') throw fail(403, 'The Chrome Web Store package is for Admins (who publish the helper).');
+      // Built for this Kendra's address: the address people open it on (its public address for the store package).
+      let host = String(req.headers.host ?? '').replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+      if (store && publicUrl()) host = new URL(publicUrl()).hostname;
       if (!/^[A-Za-z0-9.-]+$/.test(host)) throw fail(400, 'This address cannot be used for the helper.');
       const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'sf-helper');
       const manifest = {
         manifest_version: 3,
         name: 'Kendra Salesforce helper',
         version: HELPER_VERSION,
-        description: `Lets Kendra (${host}) read Salesforce report exports with your own Salesforce sign-in. It reads nothing else.`,
+        description: `Lets Kendra (${host}) read Salesforce report exports with your own Salesforce sign-in. It reads nothing else.`.slice(0, 132),
+        icons: { 16: 'icons/icon-16.png', 48: 'icons/icon-48.png', 128: 'icons/icon-128.png' },
         background: { service_worker: 'background.js' },
-        host_permissions: ['https://*.my.salesforce.com/*', 'https://*.lightning.force.com/*'],
+        // Kendra's own address too: after an update the helper puts itself back into the Kendra tabs already open.
+        host_permissions: ['https://*.my.salesforce.com/*', 'https://*.lightning.force.com/*', `https://${host}/*`, `http://${host}/*`],
         permissions: ['scripting', 'downloads'],
         content_scripts: [{ matches: [`https://${host}/*`, `http://${host}/*`], js: ['content.js'], run_at: 'document_start' }],
       };
       const { default: JSZip } = await import('jszip');
       const z = new JSZip();
-      const folder = z.folder('kendra-salesforce-helper');
+      // The store takes the files at the zip's root; a folder to load unpacked otherwise.
+      const folder = store ? z : z.folder('kendra-salesforce-helper');
       folder.file('manifest.json', JSON.stringify(manifest, null, 2));
       for (const f of ['background.js', 'content.js']) folder.file(f, fs.readFileSync(path.join(dir, f)));
-      audit.record(user, 'salesforce', 'Downloaded the Kendra Salesforce helper');
-      return file(res, 'kendra-salesforce-helper.zip', 'application/zip', await z.generateAsync({ type: 'nodebuffer' }), { 'Cache-Control': 'no-store' });
+      for (const n of [16, 48, 128]) folder.file(`icons/icon-${n}.png`, fs.readFileSync(path.join(dir, 'icons', `icon-${n}.png`)));
+      audit.record(user, 'salesforce', store ? `Downloaded the Kendra Salesforce helper ${HELPER_VERSION} for the Chrome Web Store` : 'Downloaded the Kendra Salesforce helper');
+      return file(res, store ? `kendra-salesforce-helper-${HELPER_VERSION}-store.zip` : 'kendra-salesforce-helper.zip', 'application/zip', await z.generateAsync({ type: 'nodebuffer' }), { 'Cache-Control': 'no-store' });
     }
     // ——— The Salesforce log (Admins): each Get Salesforce data, line by line, to read, copy or download ———
     if (route === 'GET /salesforce/log') {

@@ -39,6 +39,7 @@ export async function meddicPage(body) {
         <span class="small muted" id="sfLast">${d.lastRead ? `Last read ${esc(new Date(d.lastRead).toLocaleString())}` : ''}</span>
       </div>
       <div id="sfHelper"></div>
+      ${d.helperStore ? `<p class="small muted" id="sfStoreHint" hidden style="margin:0">For automatic updates, <a href="${esc(d.helperStore)}" target="_blank" rel="noopener">add the helper from the Chrome Web Store</a> once, then remove the one loaded from a zip in <code>chrome://extensions</code>.</p>` : ''}
 ` : `<p class="small muted" style="margin:0">An Admin reads Salesforce for all POVs (Read everything from Salesforce). You can still bring in an exported report under Other ways.</p>`}
       <div id="sfResult" class="small"></div>
       ${d.reads ? `<details id="sfLogBox"><summary class="small"><b>Salesforce log</b> <span class="muted">what each read asked Salesforce, what came back, and any problem: copy or download it to share</span></summary>
@@ -56,6 +57,26 @@ export async function meddicPage(body) {
           <b>Drop exported reports here</b> <span class="muted small">or click to choose (.xlsx, .xls, .csv)</span>
         </label>
       </div></details>
+      ${d.isAdmin ? `<details><summary class="small"><b>The helper in the Chrome Web Store</b> (Admins) ${d.helperStore ? '<span class="ok-t">published</span>' : '<span class="muted">not yet</span>'}</summary>
+        <div class="stack" style="gap:8px;margin-top:8px;max-width:820px">
+          <p class="small" style="margin:0">Published once in the Chrome Web Store (unlisted: only people with the link find it), the helper updates itself for everyone, without a download or a browser restart: Chrome takes a new version in the background, and the helper switches to it between reads.</p>
+          <ol class="small" style="margin:0;padding-left:18px">
+            <li><a class="btn sm" href="/api/salesforce/helper-store.zip" download>Download the package for the store</a> (helper ${esc(d.helperLatest || '')}, built for this Kendra’s address).</li>
+            <li>In the <a href="https://chrome.google.com/webstore/devconsole" target="_blank" rel="noopener">Chrome Web Store developer dashboard</a> (a one-time developer registration), add a new item and upload the package.</li>
+            <li>Store listing: copy the texts below; Visibility: <b>Unlisted</b>; submit for review.</li>
+            <li>When it is published, paste its store link here. Everyone is then offered the store helper instead of the zip.</li>
+            <li class="muted">A new helper version later: download the package again and upload it to the same item (Package → Upload new package). Chrome updates everyone by itself.</li>
+          </ol>
+          <details><summary class="small">Texts for the store listing</summary><pre class="small" style="white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;margin:6px 0 0">Single purpose: Lets the Kendra POV command center read Salesforce report exports with the user's own Salesforce sign-in, so POV data in Kendra matches Salesforce.
+
+Description: The Kendra Salesforce helper fetches Salesforce report exports (export=1 links on *.my.salesforce.com and *.lightning.force.com) when the user presses "Read everything from Salesforce" in Kendra, and hands the files to that Kendra page. It reads nothing else. Sign-ins and verification codes are entered only on Salesforce's own page; the helper never sees or stores them.
+
+Permission "scripting": reads the title and text of the Salesforce tab the helper opened, to tell whether Salesforce is asking for a sign-in or a verification code; and puts the helper back into open Kendra tabs after an update.
+Permission "downloads": cancels the copy of the report Salesforce downloads in that tab, so no copy is left in the Downloads folder.
+Host permissions: Salesforce (the report exports) and this Kendra's own address (the page that asks).
+Remote code: none. Data: report files go only to the Kendra page that asked; nothing is collected, sold or shared.</pre></details>
+          <form id="storeForm" class="row" style="gap:8px;align-items:end"><label class="field" style="flex:1">The helper’s store link<input name="store" value="${esc(d.helperStore || '')}" placeholder="https://chromewebstore.google.com/detail/…"></label><button class="btn primary">Save</button></form>
+        </div></details>` : ''}
       ${d.isAdmin ? `<details ${d.reports.pov.url && d.reports.meddic.url ? '' : 'open'}><summary class="small"><b>The Salesforce reports</b> (Admins)</summary>
         <form id="repForm" class="stack" style="gap:8px;margin-top:8px;max-width:820px">
           <p class="small muted" style="margin:0">The report’s link as Salesforce shows it (…/lightning/r/Report/…/view), and which filter holds the Opportunity ID: <code>fv0</code> is the first filter you added, <code>fv1</code> the second.</p>
@@ -142,7 +163,8 @@ export async function meddicPage(body) {
     }
   };
   const hv = body.querySelector('#sfLast');
-  if (hv) setTimeout(() => (hv.textContent = [hv.textContent, helper() ? `Helper ${helper()}${older(helper(), NEED) ? ` (${NEED} needed)` : older(helper(), LATEST) ? '' : ' · takes its rules from Kendra'}` : 'Helper not added'].filter(Boolean).join(' · ')), 300);
+  if (hv) setTimeout(() => (hv.textContent = [hv.textContent, helper() ? `Helper ${helper()}${older(helper(), NEED) ? ` (${NEED} needed)` : fromStore() ? ' · updates itself (Chrome Web Store)' : ''}` : 'Helper not added'].filter(Boolean).join(' · ')), 300);
+  setTimeout(() => { const h = body.querySelector('#sfStoreHint'); if (h && helper() && !fromStore()) h.hidden = false; }, 300);
   body.querySelector('#sfLogBox')?.addEventListener('toggle', (e) => e.target.open && showLog());
   body.querySelector('[data-log="copy"]')?.addEventListener('click', async () => {
     try {
@@ -158,7 +180,10 @@ export async function meddicPage(body) {
     await api('/salesforce/log', { method: 'DELETE' });
     showLog();
   });
-  const helper = () => document.documentElement.dataset.kendraSfHelper;
+  // The helper from the Chrome Web Store (Chrome keeps it up to date by itself) is used when it is there, even with an
+  // older copy loaded from a zip alongside it.
+  const fromStore = () => Boolean(document.documentElement.dataset.kendraSfHelperStore);
+  const helper = () => document.documentElement.dataset.kendraSfHelperStore || document.documentElement.dataset.kendraSfHelper;
   // Versions compared as numbers (1.10.0 is after 1.9.0). A read is stopped only for a helper older than the oldest
   // that works (helperNeed); a newer download is mentioned once, quietly, never asked for.
   const NEED = d.helperNeed || '1.8.0';
@@ -169,7 +194,10 @@ export async function meddicPage(body) {
     for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0);
     return false;
   };
-  const installHtml = () => `<div class="panel" style="padding:12px;border:1px solid var(--line);border-radius:10px">
+  const installHtml = () => d.helperStore ? `<div class="panel" style="padding:12px;border:1px solid var(--line);border-radius:10px">
+      <b>Add the Kendra Salesforce helper, once</b>
+      <p class="small" style="margin:6px 0">A web page cannot read another site with your sign-in; this small helper for Chrome or Edge does it for Kendra. It reads only Salesforce report exports, and only for this Kendra. Chrome keeps it up to date by itself: no download, no restart.</p>
+      <div class="row" style="gap:8px;align-items:center"><a class="btn primary" href="${esc(d.helperStore)}" target="_blank" rel="noopener">Add it from the Chrome Web Store</a><span class="small muted">then reload this page</span></div></div>` : `<div class="panel" style="padding:12px;border:1px solid var(--line);border-radius:10px">
       <b>Add the Kendra Salesforce helper, once</b>
       <p class="small" style="margin:6px 0">A web page cannot read another site with your sign-in; this small helper for Chrome or Edge does it for Kendra. It reads only Salesforce report exports, and only for this Kendra.</p>
       <ol class="small" style="margin:0 0 8px;padding-left:18px">
@@ -191,7 +219,7 @@ export async function meddicPage(body) {
       }
     };
     window.addEventListener('message', on);
-    window.postMessage({ kendraSf: 'fetch', id, urls, rules: d.helperRules ?? null }, window.location.origin);
+    window.postMessage({ kendraSf: fromStore() ? 'fetch-store' : 'fetch', id, urls, rules: d.helperRules ?? null }, window.location.origin);
   });
   body.querySelector('[data-unpause]')?.addEventListener('click', async (e) => {
     e.preventDefault();
@@ -292,6 +320,14 @@ export async function meddicPage(body) {
   drop?.addEventListener('drop', (e) => {
     e.preventDefault();
     if (e.dataTransfer.files.length) send([...e.dataTransfer.files]);
+  });
+  body.querySelector('#storeForm')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const store = new FormData(e.target).get('store');
+    attempt(async () => {
+      await api('/meddic-gate', { method: 'PUT', body: { helperStore: store } });
+      await meddicPage(body);
+    }, 'Saved');
   });
   body.querySelector('#repForm')?.addEventListener('submit', (e) => {
     e.preventDefault();

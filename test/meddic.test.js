@@ -234,7 +234,8 @@ test('the Kendra Salesforce helper: built for this server, fetching only Salesfo
   const manifest = JSON.parse(await z.file('kendra-salesforce-helper/manifest.json').async('string'));
   assert.equal(manifest.manifest_version, 3);
   assert.deepEqual(manifest.content_scripts[0].matches, ['https://127.0.0.1/*', 'http://127.0.0.1/*']);
-  assert.deepEqual(manifest.host_permissions, ['https://*.my.salesforce.com/*', 'https://*.lightning.force.com/*']);
+  // Salesforce, and this Kendra only (to come back into its open tabs after an update); what it fetches stays Salesforce report exports.
+  assert.deepEqual(manifest.host_permissions, ['https://*.my.salesforce.com/*', 'https://*.lightning.force.com/*', 'https://127.0.0.1/*', 'http://127.0.0.1/*']);
   const bg = await z.file('kendra-salesforce-helper/background.js').async('string');
   assert.match(bg, /searchParams\.get\('export'\) === '1'/, 'only report exports');
   assert.ok(z.file('kendra-salesforce-helper/content.js'));
@@ -554,4 +555,25 @@ test('the helper takes its rules from Kendra with every read: served with the re
   assert.match(bg, /x\.protocol === 'https:' && SF_HOST\.test\(x\.hostname\) && x\.searchParams\.get\('export'\) === '1'/);
   const cs = fs.readFileSync(new URL('../src/sf-helper/content.js', import.meta.url), 'utf8');
   assert.match(cs, /rules: e\.data\.rules/);
+});
+
+test('the Chrome Web Store helper: an Admin downloads the package, sets the store link; it updates itself without a restart', async () => {
+  const { default: JSZip } = await import('jszip');
+  const r = await fetch(`${base}/salesforce/helper-store.zip`, { headers: { 'X-Requested-With': 'Kendra', Cookie: cookie } });
+  assert.equal(r.status, 200);
+  const z = await JSZip.loadAsync(Buffer.from(await r.arrayBuffer()));
+  const m = JSON.parse(await z.file('manifest.json').async('string'));
+  assert.equal(m.version, (await import('../src/sf-helper-rules.js')).HELPER_VERSION);
+  assert.ok(m.icons[128] && z.file('icons/icon-128.png'), 'icons for the store');
+  assert.ok(m.host_permissions.includes('https://127.0.0.1/*'), 'its own Kendra, to come back into open tabs after an update');
+  assert.ok(!('update_url' in m), 'the store adds its own');
+  for (const f of ['background.js', 'content.js']) assert.ok(z.file(f), `${f} at the root`);
+  const bg = await z.file('background.js').async('string');
+  assert.match(bg, /onUpdateAvailable/);
+  assert.match(bg, /chrome\.runtime\.reload\(\)/);
+  assert.match(bg, /requestUpdateCheck/);
+  assert.match(await z.file('content.js').async('string'), /'fetch-store'/);
+  assert.equal((await call('/meddic-gate', 'PUT', { helperStore: 'https://evil.example.com/x' })).status, 400);
+  const link = 'https://chromewebstore.google.com/detail/kendra-salesforce-helper/abcdefghijklmnopabcdefghijklmnop';
+  assert.equal((await call('/meddic-gate', 'PUT', { helperStore: link })).body.helperStore, link);
 });

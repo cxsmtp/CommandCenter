@@ -222,12 +222,42 @@ async function run(urls, port) {
   port.postMessage({ done: out });
 }
 
+// ——— Updates (from the Chrome Web Store): never a browser restart. Each read asks Chrome to look for a new version;
+// one found is taken at once when no read is running, or as soon as the read ends. The helper then puts itself back
+// into the Kendra tabs already open, so nobody reloads anything. ———
+let reading = 0;
+let updateWaiting = false;
+const takeUpdate = () => {
+  if (updateWaiting && reading === 0) chrome.runtime.reload();
+};
+chrome.runtime.onUpdateAvailable?.addListener(() => {
+  updateWaiting = true;
+  takeUpdate();
+});
+const lookForUpdate = () => {
+  try {
+    chrome.runtime.requestUpdateCheck?.().catch?.(() => {});
+  } catch {}
+};
+chrome.runtime.onStartup?.addListener(lookForUpdate);
+chrome.runtime.onInstalled?.addListener(async () => {
+  const matches = chrome.runtime.getManifest().content_scripts?.[0]?.matches ?? [];
+  try {
+    for (const tab of await chrome.tabs.query({ url: matches })) chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] }).catch(() => {});
+  } catch {}
+});
+
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== 'kendra-sf') return;
   port.onMessage.addListener((m) => {
     if (!Array.isArray(m?.urls)) return;
+    lookForUpdate();
     RULES = compileRules(m.rules ?? DEFAULT_RULES);
     say(port, `helper ${chrome.runtime.getManifest().version} · rules ${m.rules ? `v${RULES.version} from Kendra` : 'built in'}`);
-    run(m.urls.slice(0, 200), port);
+    reading++;
+    run(m.urls.slice(0, 200), port).finally(() => {
+      reading = Math.max(0, reading - 1);
+      setTimeout(takeUpdate, 1000);
+    });
   });
 });

@@ -2,6 +2,14 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.215 · 2026-12-25
+
+- **The Salesforce helper from the Chrome Web Store updates itself (helper 1.10.0).** An Admin publishes it once, unlisted. The steps are under Get Salesforce data → The helper in the Chrome Web Store: the package built for this Kendra's address (icons included), the listing texts ready to copy, and a field for the store link.
+  - Once the link is saved, everyone is offered "Add it from the Chrome Web Store" instead of the zip.
+  - Chrome takes each new version in the background, with no browser restart. The helper also asks for one at each read, switches to it as soon as no read is running, and puts itself back into the Kendra tabs already open, so nobody reloads anything.
+  - A helper from the store and one from a zip can be installed together during the switch: only the store one answers, so Salesforce is asked once.
+- The zip helper keeps working as before and is never asked to update.
+
 ## 1.0.213 · 2026-12-25
 
 - **A working Salesforce helper is never stopped or asked to update.** Reads run with helper 1.8.0 as before. A read stops only for a helper too old to read Salesforce safely (older than 1.8.0). A newer helper is no longer asked for after every release. Helper 1.9.0 stays available under Get Salesforce data → Other ways, for whoever wants Kendra's rules.
