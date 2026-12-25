@@ -276,6 +276,32 @@ export class Opportunities {
   }
 
   /** The SE marks a note done (or not) and replies; the writer may change its words or date. */
+  /**
+   * The SE says a to-do is done where Kendra cannot see it yet: in Salesforce (gone until the next Salesforce read
+   * checks it again) or a support case raised for the tenant (gone for a week, while support disables it).
+   */
+  markTodoDone(actor, id, { key, kind, text: what = '' }, settings) {
+    const opp = this.get(id);
+    if (!opp || !this.canView(actor, opp)) throw fail(404, 'No such opportunity.');
+    if (actor.id !== opp.ownerId && !this.canDirect(actor, opp)) throw fail(403, 'Only the SE or their manager marks this done.');
+    const k = text(key, 80);
+    if (!k || !['sf', 'case'].includes(kind)) throw fail(400, 'Which to-do, and done where?');
+    return this.mutate({ ...actor, role: 'admin' }, id, settings, (o) => {
+      o.todoDone = { ...(o.todoDone ?? {}), [k]: { at: new Date().toISOString(), by: actor.id, kind } };
+      log(o, actor, `Marked done ${kind === 'sf' ? 'in Salesforce (checked again at the next Salesforce read)' : '(support case raised to disable the tenant)'}: ${text(what, 200) || k}`, this.onHistory);
+    });
+  }
+  /** The one reason a closed POV's tenant goes on: it becomes the customer's production tenant. */
+  setTenantProduction(actor, id, on, settings) {
+    const opp = this.get(id);
+    if (!opp || !this.canView(actor, opp)) throw fail(404, 'No such opportunity.');
+    if (actor.id !== opp.ownerId && !this.canDirect(actor, opp)) throw fail(403, 'Only the SE or their manager says this.');
+    return this.mutate({ ...actor, role: 'admin' }, id, settings, (o) => {
+      if (on) o.tenantProduction = { at: new Date().toISOString(), by: actor.id, byName: actor.name ?? '' };
+      else delete o.tenantProduction;
+      log(o, actor, on ? 'The tenant stays on after the POV: it becomes the customer’s production tenant' : 'The tenant is no longer kept for production: it is to be disabled', this.onHistory);
+    });
+  }
   answerManagerNote(actor, id, noteId, body, settings) {
     const opp = this.get(id);
     if (!opp || !this.canView(actor, opp)) throw fail(404, 'No such opportunity.');

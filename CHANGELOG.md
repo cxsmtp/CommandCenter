@@ -2,6 +2,18 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.223 · 2026-12-25
+
+- **A licence ending during the POV is fine.** The tenant may stop before the POV task ends, because the closure call can be held after the tenant is disabled. The warnings "the tenant stops during the POV", "the licence ends before the POV does" and "the licence ended and the POV is still running" are gone.
+- **After the POV closes, the tenant does not go on.** A completed, won, lost or cancelled POV whose tenant still works is on its SE's to-do list straight away, not only near the licence end: raise a support case to disable it. The only reason the SE can give to keep it is **Keep for production** (the tenant becomes the customer's production tenant), asked with the app's own dialog and recorded on the POV and in the audit log.
+- **My to do is easier to clear.**
+  - **How to clear this list** at the top: start with the red ones. Each step has a chip with its count and how its items are done; a chip shows only that step's items.
+  - **Keep Salesforce up to date** is now its own step instead of "Anything else".
+  - **Done in Salesforce** on every item that is fixed in Salesforce: the item goes at once and the next Salesforce read checks it. If Salesforce still says so, it comes back saying it was marked done.
+  - **Support case raised** on a closed POV's tenant: gone for a week while support disables it.
+  - **Done** on what a manager asked, right on the list; the manager is told.
+  - Every mark is recorded in the POV history and the audit log. Buttons no longer squeeze the text.
+
 ## 1.0.222 · 2026-12-25
 
 - **The opportunity's name is the title everywhere.** The Portfolio, the POV page, Insights, the to-do lists, the report card and search now show the Salesforce opportunity name, with the customer under it when the name doesn't already say it. Until Salesforce is read, it is the name typed in New POV, else the customer. Before this, the Salesforce name was stored but the Portfolio showed only the customer.

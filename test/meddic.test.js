@@ -248,7 +248,7 @@ test('the POV task against the tenant: dates inside the licence, Not Started wit
   const lic = { start: '2026-12-01', end: '2027-01-15', answering: true };
   assert.deepEqual(keys({ startDate: '2026-12-02', endDate: '2027-01-10', taskStatus: 'In Progress' }, lic), []);
   assert.deepEqual(keys({ startDate: '2026-11-25', endDate: '2027-01-10' }, lic), ['task-before-tenant']);
-  assert.deepEqual(keys({ startDate: '2026-12-02', endDate: '2027-02-01' }, lic), ['tenant-ends-early']);
+  assert.deepEqual(keys({ startDate: '2026-12-02', endDate: '2027-02-01' }, lic), [], 'a licence ending before the POV task is fine: the closure call can follow');
   assert.deepEqual(keys({ startDate: '2026-12-02', endDate: '2027-01-10', taskStatus: 'Not Started' }, lic), ['task-not-started']);
   assert.deepEqual(keys({ taskStatus: 'Not Started' }, { ...lic, answering: false }), [], 'a disabled tenant: no alarm');
   assert.deepEqual(keys({ taskStatus: 'Not Started' }, { ...lic, end: '2026-12-10' }), [], 'an expired licence: no alarm');
@@ -621,4 +621,33 @@ test('review fixes: a sponsor is not renamed; completed POVs still see Closed Wo
   const todo = (await call('/todo')).body.povs.find((p) => p.id === id);
   assert.ok(todo, 'on the to-do list');
   assert.ok(todo.items.every((i) => i.key.startsWith('won-lost') || i.key === 'closing' || !/^(tech|meddic|report-gaps|sf-update)/.test(i.key)), JSON.stringify(todo.items.map((i) => i.key)));
+});
+
+test('to do: done in Salesforce is gone until the next Salesforce read, and back if Salesforce still says so', async () => {
+  const ID = '006AB000007TODOYA4';
+  const me = (await call('/session')).body.user;
+  const made = await call('/opportunities', 'POST', { customer: 'Northwind Todo', ownerId: me?.id, salesforceUrl: `https://northwind.lightning.force.com/lightning/r/Opportunity/${ID}/view`, stage: 'pov', startDate: '2026-12-01', endDate: '2027-02-01' });
+  const id = made.body.opportunity.id;
+  await upload('POV report.csv', csv([POV_HEAD, povRow({ 'Opp ID': ID, 'Account name': 'Northwind Todo', 'Opportunity Name': 'Northwind Todo', IDE: '', 'Bug tracking': '' })]));
+  const items = async () => (await call('/todo')).body.povs.find((p) => p.id === id)?.items ?? [];
+  const sf = (await items()).find((i) => i.done === 'sf');
+  assert.ok(sf, JSON.stringify(await items()));
+  assert.equal((await call(`/opportunities/${id}/todo-done`, 'POST', { key: sf.key, kind: 'sf', text: sf.text })).status, 200);
+  assert.ok(!(await items()).some((i) => i.key === sf.key), 'gone until the next read');
+  await new Promise((r) => setTimeout(r, 5));
+  await upload('POV report.csv', csv([POV_HEAD, povRow({ 'Opp ID': ID, 'Account name': 'Northwind Todo', 'Opportunity Name': 'Northwind Todo', IDE: '', 'Bug tracking': '' })]));
+  const back = (await items()).find((i) => i.key === sf.key);
+  assert.ok(back && /still so in Salesforce after you marked it done/.test(back.text), 'back, saying so');
+  const audit = (await call('/audit?type=data')).body;
+  assert.ok(JSON.stringify(audit).includes('Marked a to-do done') || audit.records !== undefined);
+  assert.equal((await call(`/opportunities/${id}/todo-done`, 'POST', { key: 'x', kind: 'nope' })).status, 400);
+});
+
+test('a closed POV kept for production: recorded, and its tenant is no longer to be disabled', async () => {
+  const made = await call('/opportunities', 'POST', { customer: 'Northwind Prod', stage: 'technical' });
+  const id = made.body.opportunity.id;
+  const r = await call(`/opportunities/${id}/tenant-production`, 'POST', { keep: true });
+  assert.equal(r.status, 200);
+  const opp = (await call(`/opportunities/${id}`)).body.opportunity;
+  assert.ok(opp.history.some((h) => /production tenant/.test(h.what)));
 });

@@ -58,16 +58,15 @@ test('tenants: in flight and planned on the clock; on hold and cancelled every 3
   m.stop();
 });
 
-test('a finished POV whose tenant still works near its licence end: the SE raises a support case', () => {
+test('a closed POV whose tenant still works: a support case, or kept only for production', () => {
   const now = Date.parse('2027-03-10T09:00:00Z');
-  const opp = (stage) => ({ stage, tenant: { name: 'northwind' } });
-  assert.equal(tenantCloseItem(opp('completed'), { end: '2027-03-20', answering: true }, { now }), null, 'licence far off');
-  assert.equal(tenantCloseItem(opp('pov'), { end: '2027-03-11', answering: true }, { now }), null, 'still running');
+  const opp = (stage, more = {}) => ({ stage, tenant: { name: 'northwind' }, ...more });
+  assert.equal(tenantCloseItem(opp('pov'), { end: '2027-03-11', answering: true }, { now }), null, 'still running: a licence ending during the POV is fine');
   assert.equal(tenantCloseItem(opp('won'), { end: '2027-03-11', answering: false }, { now }), null, 'already disabled');
-  const soon = tenantCloseItem(opp('won'), { end: '2027-03-12', answering: true }, { now });
-  assert.equal(soon.level, 'warn');
-  assert.match(soon.action, /support case/);
-  const past = tenantCloseItem(opp('cancelled'), { end: '2027-03-01', answering: true }, { now });
-  assert.equal(past.level, 'bad');
-  assert.match(past.text, /northwind still works: its licence ended on 2027-03-01/);
+  const far = tenantCloseItem(opp('completed'), { end: '2027-06-20', answering: true }, { now });
+  assert.equal(far.level, 'bad', 'closed: the tenant does not go on, however far off its licence ends');
+  assert.match(far.text, /closed but the tenant northwind is still active \(licence to 2027-06-20\)/);
+  assert.match(far.action, /support case/);
+  assert.ok(far.production);
+  assert.equal(tenantCloseItem(opp('cancelled', { tenantProduction: { at: '2027-03-01' } }), { end: '2027-06-20', answering: true }, { now }), null, 'kept for production');
 });

@@ -2784,6 +2784,21 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       notify({ id: opp.id });
       return send(res, 201, { note, opportunity: publicOpp(placed(opp)) });
     }
+    // ——— To do: marked done where Kendra cannot see it yet, and the tenant kept for production ———
+    if (route === 'POST /opportunities/:id/todo-done') {
+      const b = await readBody(req);
+      const opp = opps.markTodoDone(user, parts[1], { key: b.key, kind: b.kind, text: b.text }, fullSettings());
+      audit.record(user, 'opportunity', `Marked a to-do done on ${opp.customer} (${b.kind === 'sf' ? 'in Salesforce' : 'support case raised'}): ${String(b.text ?? b.key).slice(0, 200)}`);
+      notify({ id: opp.id });
+      return send(res, 200, { ok: true });
+    }
+    if (route === 'POST /opportunities/:id/tenant-production') {
+      const b = await readBody(req);
+      const opp = opps.setTenantProduction(user, parts[1], b.keep !== false, fullSettings());
+      audit.record(user, 'opportunity', `${b.keep !== false ? 'Kept the tenant for production' : 'No longer keeps the tenant for production'} on ${opp.customer}`);
+      notify({ id: opp.id });
+      return send(res, 200, { ok: true, opportunity: publicOpp(placed(opp)) });
+    }
     if (route === 'PATCH /opportunities/:id/manager-notes/:id') {
       const b = await readBody(req);
       const note = opps.answerManagerNote(user, parts[1], parts[3], b, fullSettings());
@@ -2886,7 +2901,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const shape = (list) =>
         list
           .filter((p) => p.items.length)
-          .map((p) => ({ id: p.id, customer: p.customer, name: p.name ?? '', stage: p.stage, late: p.late, items: p.items.map(({ level, key, text, action, tab }) => ({ level, key, text, action, step: title[guideStepOf(key)] ?? 'Other', href: `#/opp/${encodeURIComponent(p.id)}/${tab}${/\(Edit details\)\s*$/.test(action) ? '?edit=1' : ''}` })) }))
+          .map((p) => ({ id: p.id, customer: p.customer, name: p.name ?? '', stage: p.stage, late: p.late, items: p.items.map(({ level, key, text, action, tab, how, done, production }) => ({ level, key, text, action, how: how ?? '', done: done ?? '', production: Boolean(production), step: title[guideStepOf(key)] ?? 'Other', stepKey: guideStepOf(key), href: `#/opp/${encodeURIComponent(p.id)}/${tab}${/\(Edit details\)\s*$/.test(action) ? '?edit=1' : ''}` })) }))
           .sort((a, b) => b.items.filter((i) => i.level === 'bad').length - a.items.filter((i) => i.level === 'bad').length || b.items.length - a.items.length || String(a.customer).localeCompare(String(b.customer)));
       const povs = shape(t.povs);
       // A manager also sees what each SE under them has to put right: one bucket per SE, most to do first.
@@ -2898,7 +2913,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         })
         .filter((x) => x.open)
         .sort((a, b) => b.bad - a.bad || b.items - a.items || a.name.localeCompare(b.name));
-      return send(res, 200, { povs, open: t.povs.length, upToDate: t.povs.length - povs.length, items: t.items, name: user.name, team });
+      return send(res, 200, { povs, open: t.povs.length, upToDate: t.povs.length - povs.length, items: t.items, name: user.name, team, guide: GUIDE.map(({ key, title: tt, how }) => ({ key, title: tt, how })) });
     }
     if (route === 'GET /daily-mail') {
       const cfg = dailyCfg();
@@ -4092,7 +4107,9 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     if (!['completed', 'won', 'lost', 'cancelled'].includes(opp.stage)) out.push({ level: 'bad', key: 'won-lost-open', text: `${label} in Salesforce, but the POV is still ${STAGES[opp.stage] ?? opp.stage} in Kendra`, action: 'Close the POV in Kendra (close-out), or tell your manager why it stays open', tab: 'overview' });
     const life = opp.tenant ? monitor.tenantLife(opp.id) : null;
     const today = new Date(now).toISOString().slice(0, 10);
-    if (life?.answering && (!life.end || life.end >= today)) out.push({ level: 'bad', key: 'won-lost-tenant', text: `${label}, but the POV tenant is still active${life.end ? ` (licence to ${life.end})` : ''}`, action: won ? 'Move the customer to their production tenant and have the POV tenant closed, or tell your manager why it stays' : 'Have the POV tenant closed (support case), or tell your manager why it stays', tab: 'tenant' });
+    // A closed POV's live tenant is its SE's tenant-close item (support case, or production); here only while open.
+    const closedPov = ['completed', 'won', 'lost', 'cancelled'].includes(opp.stage);
+    if (!closedPov && !opp.tenantProduction && life?.answering && (!life.end || life.end >= today)) out.push({ level: 'bad', key: 'won-lost-tenant', text: `${label}, but the POV tenant is still active${life.end ? ` (licence to ${life.end})` : ''}`, action: won ? 'Move the customer to their production tenant and have the POV tenant closed, or tell your manager why it stays' : 'Have the POV tenant closed (support case), or tell your manager why it stays', tab: 'tenant' });
     return out;
   };
   /** The POV has its APMA in Kendra (POV plan & APMA). */
@@ -4101,10 +4118,25 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     const id = sfOppIdOf(opp);
     return id ? opps.raw().filter((o) => o.id !== opp.id && sfOppIdOf(o) === id).map((o) => o.customer) : [];
   };
+  /**
+   * What the SE can mark done on the to-do list itself: what is done in Salesforce (Kendra sees it at the next
+   * Salesforce read) and the support case for a closed POV's tenant. One marked done is gone until it can be checked
+   * again; one still there after that comes back, saying so.
+   */
+  const todoKind = (i) => (i.key === 'tenant-close' ? 'case' : i.tab === 'sfdc' || i.key === 'sf-update' || i.key.startsWith('trial-') ? 'sf' : '');
+  const todoMarked = (opp, i, now) => {
+    const kind = todoKind(i);
+    if (!kind) return [i];
+    const d = opp.todoDone?.[i.key];
+    if (d && kind === 'sf' && !(String(opp.salesforce?.importedAt ?? '') > d.at)) return [];
+    if (d && kind === 'case' && now - Date.parse(d.at) < 7 * 86_400_000) return [];
+    const back = d ? (kind === 'sf' ? ` — still so in Salesforce after you marked it done on ${d.at.slice(0, 10)}` : ` — support case raised on ${d.at.slice(0, 10)}, and the tenant still works`) : '';
+    return [{ ...i, text: i.text + back, done: kind }];
+  };
   const seToday = (se, now = Date.now()) => {
     const owned = opps.raw().filter((o) => o.ownerId === se.id && !o.insightsOff);
     const list = owned.map((o) => ({ opp: o, row: row(o, now) }));
-    // A finished POV comes back only for its tenant: still working near or after its licence end.
+    // A finished POV comes back only for its tenant: still working after the POV closed.
     const closing = new Map(list.filter(({ opp }) => opp.tenant && ['completed', 'won', 'lost', 'cancelled'].includes(opp.stage)).map(({ opp }) => [opp.id, tenantCloseItem(opp, monitor.tenantLife(opp.id), { now })]).filter(([, it]) => it));
     // A won or lost POV still holding a live tenant stays on the list until it is put right (hygiene).
     const open = list.filter(({ opp }) => ['first_call', 'discovery', 'technical', 'on_hold', 'pov', 'completed'].includes(opp.stage) || closing.has(opp.id) || hygieneOf(opp).length);
@@ -4118,7 +4150,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       items: [...(closing.has(opp.id) ? [closing.get(opp.id)] : []), ...(() => {
         const u = opp.stage === 'cancelled' || sfStageClosed(opp.salesforce?.stage) ? [] : sfUpdatesOf(opp, { ownerName: se.name, now });
         return u.length ? [{ level: 'warn', key: 'sf-update', text: `Update Salesforce: ${u.map((x) => x.field).join(', ')}`, action: 'Kendra has the values ready to copy (SFDC data → Update in Salesforce)', tab: 'sfdc' }] : [];
-      })(), ...trialTodos(opp), ...sfTodos(opp, se, now), ...complianceOf(opp, r, { now, sharedWith: sharedSfOf(opp) })].map((i) => ({ ...i, link: linkTo(`opp/${opp.id}/${i.tab}`) })),
+      })(), ...trialTodos(opp), ...sfTodos(opp, se, now), ...complianceOf(opp, r, { now, sharedWith: sharedSfOf(opp) })].map((i) => ({ ...i, link: linkTo(`opp/${opp.id}/${i.tab}`) })).flatMap((i) => todoMarked(opp, i, now)),
     }));
     const eff = effectivenessOf(list, { now });
     return { se, povs, items: povs.reduce((t, p) => t + p.items.length, 0), ok: povs.every((p) => !p.items.length), eff, running: open.filter(({ opp }) => opp.stage === 'pov').length, late: povs.filter((p) => p.late).length };

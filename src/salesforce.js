@@ -263,7 +263,7 @@ export function taskTenantFlags(sf, tenant, { now = Date.now() } = {}) {
   const ls = day(tenant?.start);
   const le = day(tenant?.end);
   if (ts && ls && ts < ls) out.push({ key: 'task-before-tenant', level: 'bad', text: `The POV task starts on ${ts}, before the tenant’s licence (from ${ls})`, action: 'Correct the POV task’s start date in Salesforce, or have the tenant’s licence start earlier' });
-  if (te && le && le < te) out.push({ key: 'tenant-ends-early', level: 'bad', text: `The tenant’s licence ends on ${le}, before the POV task (${te}): the tenant stops during the POV`, action: 'Extend the tenant’s licence (support case), or correct the POV task’s end date in Salesforce' });
+  // A licence ending before the POV task does is fine: the closure call can be held after the tenant is disabled.
   const live = tenant?.answering && (!le || le >= new Date(now).toISOString().slice(0, 10));
   if (/^not\s*started/i.test(status) && live) out.push({ key: 'task-not-started', level: 'bad', text: 'Urgent: the tenant is enabled but the POV task is Not Started in Salesforce', action: 'Set the POV task to In Progress in Salesforce with its real start date, or have the tenant disabled until the POV starts' });
   return out;

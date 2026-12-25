@@ -1,7 +1,9 @@
 // To do: where an SE lands when they sign in. Every POV of theirs with something to put right, most urgent first, each
 // thing with one button that opens the very place it is done. The same checks as the daily email (GET /todo), so
 // what is done here is gone from the list (and from the email) as soon as it is saved.
-import { oppTitle, esc, api, state, stageBadge, download, toast, attempt } from '../core.js';
+import { oppTitle, esc, api, state, stageBadge, download, toast, attempt, ask } from '../core.js';
+
+let step = '';
 
 let last = null;
 const ARROW = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
@@ -24,12 +26,39 @@ function itemHtml(i, first, oppId, other = false) {
   const notes = i.key.startsWith('send-notes-') ? i.key.slice('send-notes-'.length) : '';
   const acts = notes
     ? `<span class="td-acts"><button type="button" class="btn ${first ? 'primary' : ''} td-go" data-eml="${esc(notes)}" data-opp="${esc(oppId)}" title="Opens in Outlook or your mail app with the notes PDF attached: check it and press Send there">Download the email (.eml)</button><button type="button" class="btn ghost td-go" data-sent="${esc(notes)}" data-opp="${esc(oppId)}">Already sent</button><a class="btn ghost td-go" href="${esc(i.href)}" title="Open the meeting">Open</a></span>`
-    : `<a class="btn ${first ? 'primary' : ''} td-go" href="${esc(i.href)}">${esc(what)} ${ARROW}</a>`;
+    : `<span class="td-acts"><a class="btn ${first ? 'primary' : ''} td-go" href="${esc(i.href)}">${esc(what)} ${ARROW}</a>${doneButtons(i, oppId)}</span>`;
   return `<li class="td-item ${i.level}">
     <span class="td-dot" aria-hidden="true"></span>
-    <div class="td-text"><b>${esc(i.text)}</b><span class="small muted">${esc(i.step)}${where && !notes ? ` · ${esc(where)}` : notes ? ' · download the draft and send it from your own mail' : ''}</span></div>
+    <div class="td-text"><b>${esc(i.text)}</b>${i.how ? `<span class="small">${esc(i.how)}</span>` : ''}<span class="small muted">${esc(i.step)}${where && !notes ? ` · ${esc(where)}` : notes ? ' · download the draft and send it from your own mail' : ''}</span></div>
     ${acts}
   </li>`;
+}
+
+/** What closes an item right here: done in Salesforce, the support case raised, a manager's ask done, the tenant
+ *  kept for production (the one reason a closed POV's tenant goes on). */
+function doneButtons(i, oppId) {
+  const o = esc(oppId);
+  const k = esc(i.key);
+  const t = esc(i.text);
+  if (i.done === 'sf') return `<button type="button" class="btn ghost td-go" data-done="${k}" data-kind="sf" data-opp="${o}" data-text="${t}" title="Gone from the list until the next Salesforce read checks it">Done in Salesforce</button>`;
+  if (i.key.startsWith('manager-')) return `<button type="button" class="btn ghost td-go" data-mdone="${esc(i.key.slice(8))}" data-opp="${o}">Done</button>`;
+  if (i.done === 'case') return `<button type="button" class="btn ghost td-go" data-done="${k}" data-kind="case" data-opp="${o}" data-text="${t}" title="Gone from the list for a week, while support disables the tenant">Support case raised</button>${i.production ? `<button type="button" class="btn ghost td-go" data-prod data-opp="${o}">Keep for production</button>` : ''}`;
+  return '';
+}
+
+/** How to clear the list: a chip per step with how many are in it and how each is done; one picks the step shown. */
+function guideHtml(d) {
+  const all = d.povs.flatMap((p) => p.items);
+  const quick = all.filter((i) => i.done || i.key.startsWith('manager-')).length;
+  const steps = (d.guide ?? []).map((g) => ({ ...g, n: all.filter((i) => i.stepKey === g.key).length })).filter((g) => g.n);
+  const other = all.filter((i) => !(d.guide ?? []).some((g) => g.key === i.stepKey)).length;
+  if (other) steps.push({ key: 'other', title: 'Anything else', how: 'Open it: the button goes to the place it is done.', n: other });
+  const cur = steps.find((g) => g.key === step);
+  return `<section class="panel td-guide"><div class="body stack" style="gap:8px">
+    <p style="margin:0"><b>How to clear this list.</b> Start with the red ones. Each button opens the very place the thing is done, and the item goes as soon as it is saved.${quick ? ` <b>${quick}</b> can be closed right here: done in Salesforce already? Press <b>Done in Salesforce</b> and it is gone until the next Salesforce read checks it.` : ''}</p>
+    <div class="td-steps"><button type="button" class="chip-btn ${step ? '' : 'on'}" data-step="">All ${all.length}</button>${steps.map((g) => `<button type="button" class="chip-btn ${g.key === step ? 'on' : ''}" data-step="${esc(g.key)}" title="${esc(g.how)}">${esc(g.title)} ${g.n}</button>`).join('')}</div>
+    ${cur ? `<p class="small muted" style="margin:0">${esc(cur.how)}</p>` : ''}
+  </div></section>`;
 }
 
 /** One POV's card: its name, stage, whether it is late, and what is to be put right. */
@@ -91,6 +120,8 @@ function pageHtml(d) {
   if (!n) return `${head}<section class="panel td-empty"><div class="td-check" aria-hidden="true">✓</div><p>Nothing is waiting on you.${d.upToDate ? ` ${d.upToDate} POV${d.upToDate === 1 ? '' : 's'} checked.` : ''}</p></section>${teamLink(d.team)}`;
   let first = true;
   const cards = d.povs
+    .map((p) => ({ ...p, items: step ? p.items.filter((i) => (step === 'other' ? !(d.guide ?? []).some((g) => g.key === i.stepKey) : i.stepKey === step)) : p.items }))
+    .filter((p) => p.items.length)
     .map((p) => {
       const items = p.items.map((i) => {
         const h = itemHtml(i, first, p.id);
@@ -103,7 +134,7 @@ function pageHtml(d) {
       </section>`;
     })
     .join('');
-  return `${head}${cards}${d.upToDate ? `<p class="small muted td-foot">${d.upToDate} other POV${d.upToDate === 1 ? ' is' : 's are'} up to date.</p>` : ''}${teamLink(d.team)}`;
+  return `${head}${guideHtml(d)}${cards}${d.upToDate ? `<p class="small muted td-foot">${d.upToDate} other POV${d.upToDate === 1 ? ' is' : 's are'} up to date.</p>` : ''}${teamLink(d.team)}`;
 }
 
 export async function renderTodo(main, { crumbs, team = false }) {
@@ -122,6 +153,34 @@ export async function renderTodo(main, { crumbs, team = false }) {
   if (main.tdWired) return;
   main.tdWired = true;
   main.addEventListener('click', async (e) => {
+    const s = e.target.closest('[data-step]');
+    if (s && main.querySelector('.td')) {
+      step = s.dataset.step;
+      main.tdDraw();
+      return;
+    }
+    const q = e.target.closest('[data-done],[data-mdone],[data-prod]');
+    if (q && main.querySelector('.td')) {
+      const opp = encodeURIComponent(q.dataset.opp);
+      if ('prod' in q.dataset) {
+        const yes = await ask('Keep this tenant after the POV because it becomes the customer’s production tenant?', { title: 'Keep the tenant', ok: 'Yes, it goes to production', detail: 'A tenant does not go on after its POV closes; this is the only reason to keep it. It is recorded on the POV and in the audit log.' });
+        if (!yes) return;
+      }
+      q.disabled = true;
+      const ok = await attempt(async () => {
+        if ('prod' in q.dataset) await api(`/opportunities/${opp}/tenant-production`, { method: 'POST', body: { keep: true } });
+        else if (q.dataset.mdone) await api(`/opportunities/${opp}/manager-notes/${encodeURIComponent(q.dataset.mdone)}`, { method: 'PATCH', body: { done: true } });
+        else await api(`/opportunities/${opp}/todo-done`, { method: 'POST', body: { key: q.dataset.done, kind: q.dataset.kind, text: q.dataset.text } });
+        return true;
+      });
+      q.disabled = false;
+      if (!ok) return;
+      toast('prod' in q.dataset ? 'Kept for production: recorded on the POV' : q.dataset.kind === 'sf' ? 'Marked done: the next Salesforce read checks it' : q.dataset.kind === 'case' ? 'Marked done: back in a week if the tenant still works' : 'Done: your manager is told');
+      last = await api('/todo');
+      main.tdDraw();
+      document.dispatchEvent(new CustomEvent('cc:rerender'));
+      return;
+    }
     const b = e.target.closest('[data-eml],[data-sent]');
     if (!b || !main.querySelector('.td')) return;
     const opp = encodeURIComponent(b.dataset.opp);
