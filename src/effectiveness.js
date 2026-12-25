@@ -215,13 +215,13 @@ export function badgesHeld(state) {
  * until it is given a step.
  */
 export const GUIDE = [
-  { key: 'setup', title: 'Set up each POV', how: 'SFDC task link, closing quarter, end date, the tenant’s API key and the success criteria. Change them with the pencil beside each on the Portfolio.', keys: ['sf-link', 'task-before-tenant', 'task', 'quarter', 'quarter-past', 'end', 'tenant', 'criteria', 'stakeholder'] },
+  { key: 'setup', title: 'Set up each POV', how: 'SFDC task link, closing quarter, end date, the tenant’s API key and the success criteria. Change them with the pencil beside each on the Portfolio.', keys: ['sf-link', 'sf-stage', 'task-before-tenant', 'task', 'quarter', 'quarter-past', 'end', 'tenant', 'criteria', 'stakeholder'] },
   { key: 'salesforce', title: 'Keep Salesforce up to date', how: 'Copy what Kendra has ready (SFDC data → Update in Salesforce) and fill the empty fields in Salesforce, then press Done in Salesforce: the item goes, and the next Salesforce read checks it.', keys: ['sf-update', 'tech', 'tech-flags', 'tools', 'meddic', 'report-gaps', 'demo-task', 'nomoney', 'solutions', 'status', 'type', 'task-not-started', 'trial-no-task'] },
   { key: 'meet', title: 'After each meeting', how: 'Write its notes (Notes & tasks), send them with Email the notes — the PDF is attached — and plan the next meeting.', keys: ['notes', 'next-meeting'], prefixes: ['session-notes-', 'send-notes-'] },
   { key: 'manager', title: 'What your manager asked', how: 'On the POV’s Overview: do it, then mark it done.', prefixes: ['manager-'] },
   { key: 'dates', title: 'Keep the dates true', how: 'Start a planned POV on its day; complete a running one by its end date, or move the date with the reason.', keys: ['start-late', 'overdue'] },
   { key: 'tasks', title: 'Your tasks', how: 'Close them, or give them a new date (Notes & tasks).', keys: ['tasks'] },
-  { key: 'close', title: 'At the end', how: 'Complete the POV, record its result and share the results (Results). Then raise a support case to have the tenant disabled: it does not go on after the POV closes, unless it becomes the customer’s production tenant (say so on the to-do). A licence ending during the POV is fine: hold the closure call after.', keys: ['result', 'tenant-close', 'won-lost-open', 'won-lost-tenant', 'trial-closed'] },
+  { key: 'close', title: 'At the end', how: 'Complete the POV, record its result and share the results (Results). Then raise a support case to have the tenant disabled: it does not go on after the POV closes, unless it becomes the customer’s production tenant (say so on the to-do). A licence ending during the POV is fine: hold the closure call after.', keys: ['result', 'tenant-close', 'won-lost-open', 'won-lost-tenant', 'trial-closed', 'sf-stage-closed'] },
 ];
 export const guideStepOf = (key) => GUIDE.find((s) => s.keys?.includes(key) || s.prefixes?.some((p) => key.startsWith(p)))?.key ?? 'other';
 

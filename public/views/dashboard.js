@@ -195,7 +195,7 @@ const acvOpen = (rows) => {
 };
 const hygieneLines = (r) => (r.hygiene ?? []).map((h) => `<div class="small ${h.level === 'bad' ? 'bad' : 'warn'}-t late-note" title="${esc(h.action)}"><b>${esc(h.text)}</b></div>`).join('');
 const lateBadge = (r) => hygieneLines(r) + (late(r) ? `<div class="small bad-t late-note">${esc(lateText(r))}</div>` : startLate(r) ? `<div class="small warn-t late-note">${esc(lateText(r))}</div>` : '');
-const urgency = (r) => (r.muted ? 6 : FOCUS.needs.test(r) ? 0 : r.alerts.length || (r.gaps ?? []).some((g) => g.level === 'warn') ? 1 : r.stage === 'pov' ? 2 : r.stage === 'completed' ? 3 : 4);
+const urgency = (r) => (r.muted ? 6 : FOCUS.needs.test(r) ? 0 : r.alerts.some((a) => a.level !== 'info') || (r.gaps ?? []).some((g) => g.level === 'warn') ? 1 : r.stage === 'pov' ? 2 : r.stage === 'completed' ? 3 : 4);
 const byUrgency = (a, b) => urgency(a) - urgency(b) || (a.daysLeft ?? 999) - (b.daysLeft ?? 999) || a.customer.localeCompare(b.customer);
 
 function activeFilters(owner, regions) {

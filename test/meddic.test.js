@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { apiKeyFor } from '../scripts/mock-cx.mjs';
 import { T, seen, startCx } from './fake-cx-light.mjs';
-import { meddicCheck, meddicOf, recordsOf, readCsv, sfFlagsOf, techNoteDate } from '../src/salesforce.js';
+import { meddicCheck, meddicOf, recordsOf, readCsv, sfFlagsOf, techNoteDate, povStageOf } from '../src/salesforce.js';
 import { MeddicGate, exempt } from '../src/meddic-gate.js';
 
 let cx;
@@ -684,4 +684,49 @@ test('Trials not in Kendra: a won or lost deal is not added; its manager asks th
   assert.ok((await todo()).some((p) => p.customer === 'Northwind Trialwon'));
   await upload('Trials report.csv', csv([head, ['AMA Rep', 'Ann Owner', me.name, 'Northwind Trialwon', 'Northwind Trialwon - CxOne', 'Closed Won', 'Expired', '1000', '006AB00000WONXYA4']]));
   assert.ok(!(await todo()).some((p) => p.customer === 'Northwind Trialwon'), 'gone once the trial stopped');
+});
+
+test('a running POV against the opportunity stage: before Technical Validation holds the tenant; past it is a flag; lost or cancelled is to be closed', () => {
+  const now = Date.parse('2027-01-10T10:00:00Z');
+  const at = '2027-01-10T08:00:00Z';
+  const opp = (stage, s = 'pov') => ({ id: 'o1', stage: s, salesforce: { stage, stageAt: at, meddicAt: at } });
+  const st = (x, s) => povStageOf(opp(x, s), now)?.state ?? null;
+  assert.equal(st('Qualification'), 'early');
+  assert.equal(st('Requirements Definition'), 'early');
+  assert.equal(st('Stage zero Meeting Scheduled'), 'early');
+  assert.equal(st('Technical Validation'), 'ok');
+  assert.equal(st('Business Validation'), 'advancing');
+  assert.equal(st('Negotiation'), 'advancing');
+  for (const x of ['Closed Lost', 'Closed Lost Request', 'Cancelled', 'Stage zero Disqualified']) assert.equal(st(x), 'negative', x);
+  assert.equal(st('Qualification', 'technical'), null, 'only a running POV');
+  const db = { x: {}, read(k, d) { return this.x[k] ?? d; }, write(k, v) { this.x[k] = v; } };
+  const g = new MeddicGate({ db });
+  const ctx = { applies: true, hasTenant: true, now };
+  const d = g.decide(opp('Qualification'), ctx);
+  assert.equal(d.state, 'block');
+  assert.match(d.why, /not Technical Validation/);
+  assert.notEqual(g.decide(opp('Negotiation'), ctx).why.includes('Technical Validation'), true, 'advancing does not hold the tenant');
+  assert.equal(g.decide({ ...opp('Qualification'), salesforce: { stage: 'Qualification', stageAt: '2027-01-08T08:00:00Z' } }, ctx).state, 'stale', 'an old read disables nobody new');
+});
+
+test('to-do: a running POV before Technical Validation is critical with the account manager; lost is to be closed; advancing is no task', async () => {
+  const make = async (n, stage) => {
+    const ID = `006AB00000${n}STGXYA4`;
+    const made = await call('/opportunities', 'POST', { customer: `Northwind Stage${n}`, salesforceUrl: `https://northwind.lightning.force.com/lightning/r/Opportunity/${ID}/view`, stage: 'pov' }); const id = made.body.opportunity.id;
+    await upload('POV report.csv', csv([POV_HEAD, povRow({ 'Opp ID': ID, 'Account name': `Northwind Stage${n}`, 'Opportunity Name': `Northwind Stage${n}-2027`, 'Opportunity Owner: Full Name': 'Ada Account', Stage: stage, Status: 'In Progress' })]));
+    return id;
+  };
+  const early = await make(1, 'Qualification');
+  const lost = await make(2, 'Closed Lost');
+  const ahead = await make(3, 'Negotiation');
+  const povs = (await call('/todo')).body.povs;
+  const items = (id) => (povs.find((p) => p.id === id)?.items ?? []).map((i) => i);
+  const e = items(early).find((i) => i.key === 'sf-stage');
+  assert.ok(e, 'critical for the early stage');
+  assert.match(e.text, /Critical: the POV started with the opportunity "Qualification"/);
+  assert.match(e.action, /Speak with Ada Account \(account manager\)/);
+  assert.ok(items(lost).some((i) => i.key === 'sf-stage-closed' && /Closed Lost/.test(i.text)));
+  assert.ok(!items(ahead).some((i) => i.key.startsWith('sf-stage')), 'advancing: no task');
+  const row = (await call('/overview')).body.rows.find((r) => r.id === ahead);
+  assert.ok(row.alerts.some((a) => /Opportunity advancing: "Negotiation"/.test(a.what)), 'advancing: a flag');
 });

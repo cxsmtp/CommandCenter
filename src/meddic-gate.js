@@ -14,7 +14,7 @@
  * Keycloak admin API on the tenant's IAM host: GET users (first/max), PUT users/{id} { enabled }.
  */
 import { CxClient } from './cxone/client.js';
-import { meddicOf } from './salesforce.js';
+import { meddicOf, povStageOf } from './salesforce.js';
 import { fail } from './db.js';
 
 export const EXEMPT_DOMAINS = ['checkmarx.com'];
@@ -100,6 +100,12 @@ export class MeddicGate {
     if (!applies) return { ...base, state: 'off', why: 'The MEDDIC gate is off for this POV.' };
     if (CLOSED.includes(opp.stage)) return { ...base, state: 'closed', why: 'The POV is closed.' };
     if (!hasTenant) return { ...base, state: 'no-tenant', why: 'No Checkmarx One tenant is connected yet.' };
+    // A running POV whose opportunity is not yet in Technical Validation in Salesforce does not run either.
+    const st = povStageOf(opp, now);
+    if (st?.state === 'early' && !ov) {
+      if (!st.fresh) return { ...base, stage: st, state: 'stale', why: `The opportunity was "${st.stage}" in Salesforce at the last read, more than 24 hours ago: nobody is disabled until a fresh import.` };
+      return { ...base, stage: st, state: 'block', why: `The POV is running but the opportunity is "${st.stage}" in Salesforce, not Technical Validation: the customer’s users are disabled until it is.` };
+    }
     if (meddic.known && meddic.complete) return { ...base, state: 'ok', why: 'MEDDIC is acceptable.' };
     if (ov) return { ...base, state: 'override', why: `${ov.byName} keeps the tenant open until ${ov.until}: ${ov.reason}` };
     if (!meddic.known) return { ...base, state: 'block', why: 'MEDDIC has not been read from Salesforce yet: the customer’s users stay disabled until it is in and acceptable, or the SE gives an override.' };

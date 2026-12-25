@@ -2,6 +2,13 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.226 · 2026-12-25
+
+- **A running POV follows the opportunity's stage in Salesforce.** The order is Qualification → Requirements Definition → Technical Validation, and a POV runs in Technical Validation.
+  - **Before Technical Validation** (Stage zero, Qualification, Requirements Definition): non-compliant. The SE gets a critical to-do: speak with the account manager (named from Salesforce) and get the opportunity to Technical Validation ASAP. Where the MEDDIC gate is on, the customer's users in the POV tenant are disabled within minutes, and enabled again once a Salesforce read shows Technical Validation. A read older than 24 hours disables nobody new.
+  - **Past Technical Validation** (Business Validation, Negotiation): fine. The Portfolio flags the opportunity as advancing, with no to-do.
+  - **Closed Lost, Closed Lost Request, Cancelled or Stage zero Disqualified:** the SE gets a to-do to close the POV (complete or cancel it with the reason) and have the tenant disabled.
+
 ## 1.0.225 · 2026-12-25
 
 - **Trials not in Kendra keeps your place.** Add to Kendra, Set aside and Put back no longer send the page back to the top: the list stays drawn while it refreshes.

@@ -432,7 +432,9 @@ export class Opportunities {
       const changes = changesOf(before, rec);
       // When MEDDIC was last read: the MEDDIC gate acts only on a fresh read.
       const meddicAt = meta.columns?.some((k) => MEDDIC_KEYS.includes(k)) ? now : (before?.meddicAt ?? rec.meddicAt ?? null);
-      opp.salesforce = { ...rec, meddicAt, reportAt: meta.at ?? now, importedAt: now, source: meta.source, file: text(meta.name, 200) };
+      // When the stage was last read: the MEDDIC gate holds a running POV whose opportunity is not far enough only on a fresh read.
+      const stageAt = meta.columns?.includes('stage') ? now : (before?.stageAt ?? null);
+      opp.salesforce = { ...rec, meddicAt, ...(stageAt ? { stageAt } : {}), reportAt: meta.at ?? now, importedAt: now, source: meta.source, file: text(meta.name, 200) };
       // Salesforce's own values fill Kendra's fields: the POV dates from the POV task, the closing quarter, the ACV.
       const kendra = [];
       const put = (k, v, label) => {

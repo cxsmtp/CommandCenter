@@ -17,7 +17,7 @@ import { Backups } from './backups.js';
 import { Trail } from './trail.js';
 import { Watchdog, healthChecks } from './health.js';
 import { sfUpdatesOf, hasApma } from './sf-updates.js';
-import { readTable, readCsv, recordsOf, matchRecords, logMessage, opportunityIdOf, meddicOf, sfFlagsOf, taskTenantFlags, techStatusFlags, taskUrlOf, isPartnerPov, sameId, trialRunning, SF_LABELS } from './salesforce.js';
+import { readTable, readCsv, recordsOf, matchRecords, logMessage, opportunityIdOf, meddicOf, sfFlagsOf, taskTenantFlags, techStatusFlags, taskUrlOf, isPartnerPov, sameId, trialRunning, SF_LABELS, povStageOf } from './salesforce.js';
 import { MeddicGate, OVERRIDE_DAYS } from './meddic-gate.js';
 import { SfMailbox } from './sf-mailbox.js';
 import { Templates } from './templates.js';
@@ -377,7 +377,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     if (!opp.tenant || !['block', 'ok', 'off', 'closed', 'override'].includes(d.state)) return d;
     const r = await gate.enforce(opp, opps.connection(opp.id), d, actor);
     const who = actor ?? GATE_ACTOR;
-    if (r.disabled?.length) audit.record(who, 'tenant', `${opp.customer}: MEDDIC gate disabled ${r.disabled.length} customer user(s) in the POV tenant (${d.meddic.missing.length ? `MEDDIC not acceptable: ${d.meddic.missing.join(', ')}` : 'MEDDIC not read yet'})`, { oppId: opp.id, users: r.disabled.map((x) => x.email || x.username) });
+    if (r.disabled?.length) audit.record(who, 'tenant', `${opp.customer}: MEDDIC gate disabled ${r.disabled.length} customer user(s) in the POV tenant (${d.stage?.state === 'early' ? `opportunity "${d.stage.stage}" in Salesforce, not Technical Validation` : d.meddic.missing.length ? `MEDDIC not acceptable: ${d.meddic.missing.join(', ')}` : 'MEDDIC not read yet'})`, { oppId: opp.id, users: r.disabled.map((x) => x.email || x.username) });
     if (r.enabled?.length) audit.record(who, 'tenant', `${opp.customer}: MEDDIC gate enabled ${r.enabled.length} customer user(s) again (${d.state === 'ok' ? 'MEDDIC acceptable' : d.state === 'override' ? 'SE override' : d.state === 'closed' ? 'POV closed' : 'gate off'})`, { oppId: opp.id });
     if (r.error) audit.record(who, 'tenant', `${opp.customer}: MEDDIC gate could not act: ${r.error}`, { oppId: opp.id });
     if (r.disabled?.length || r.enabled?.length) notify({ id: opp.id });
@@ -490,6 +490,16 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     return row.checkedAt ? 'no' : 'unknown';
   };
   /** The SE's urgent to-do: the trial is running in Salesforce and it has no POC task there. */
+  /** A running POV whose opportunity is before Technical Validation in Salesforce: urgent, with its account manager. */
+  const stageTodos = (opp) => {
+    const st = povStageOf(opp);
+    // Lost, cancelled or disqualified in Salesforce: the POV is to be closed.
+    if (st?.state === 'negative') return [{ level: 'bad', key: 'sf-stage-closed', tab: 'overview', text: `The opportunity is "${st.stage}" in Salesforce, but the POV is still running`, action: 'Close the POV: complete or cancel it with the reason, then raise a support case to disable the tenant', how: 'A lost, cancelled or disqualified opportunity has no POV going on.' }];
+    if (st?.state !== 'early') return [];
+    const am = String(opp.salesforce?.owner ?? '').trim() || (opp.stakeholders ?? []).find((p) => p.side === 'internal' && AM_ROLES.includes(p.povRole) && p.name)?.name || 'the account manager';
+    const gated = gateApplies(opp) && opp.tenant;
+    return [{ level: 'bad', key: 'sf-stage', tab: 'sfdc', text: `Critical: the POV started with the opportunity "${st.stage}" in Salesforce, not Technical Validation${gated ? ' — the customer’s users will be disabled in a few minutes' : ''}`, action: `Speak with ${am} (account manager) and get the opportunity to Technical Validation in Salesforce ASAP`, how: `Not compliant: a POV runs only with its opportunity in Technical Validation (Qualification → Requirements Definition → Technical Validation).${gated ? ' The MEDDIC gate disables the customer’s users in the POV tenant until the next Salesforce read shows Technical Validation.' : ''}` }];
+  };
   const trialTodos = (opp) => {
     if (['won', 'lost', 'cancelled', 'completed'].includes(opp.stage)) return [];
     const id = opportunityIdOf(opp.salesforceUrl) || opp.salesforce?.id || '';
@@ -1043,7 +1053,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       tenant: publicOpp(opp).tenant,
       progress: progressOf(opp),
       live,
-      alerts: alertsOf(opp, live, now),
+      alerts: [...alertsOf(opp, live, now), ...(povStageOf(opp, now)?.state === 'advancing' ? [{ level: 'info', what: `Opportunity advancing: "${opp.salesforce.stage}" in Salesforce, past Technical Validation` }] : [])],
       // For managers: won or lost with the POV or tenant still open, and a 🔶 the SE raised in the status line.
       hygiene: [...hygieneOf(opp, now), ...(opp.salesforce && !['cancelled', 'won', 'lost'].includes(opp.stage) ? techStatusFlags(opp.salesforce, { stage: opp.stage, hasApma: hasApmaOf(opp), now }).filter((f) => f.manager) : [])],
       sfLocked: sfLockedKeys(opp),
@@ -4205,7 +4215,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       items: [...(closing.has(opp.id) ? [closing.get(opp.id)] : []), ...(() => {
         const u = opp.stage === 'cancelled' || sfStageClosed(opp.salesforce?.stage) ? [] : sfUpdatesOf(opp, { ownerName: se.name, now });
         return u.length ? [{ level: 'warn', key: 'sf-update', text: `Update Salesforce: ${u.map((x) => x.field).join(', ')}`, action: 'Kendra has the values ready to copy (SFDC data → Update in Salesforce)', tab: 'sfdc' }] : [];
-      })(), ...trialTodos(opp), ...sfTodos(opp, se, now), ...complianceOf(opp, r, { now, sharedWith: sharedSfOf(opp) })].map((i) => ({ ...i, link: linkTo(`opp/${opp.id}/${i.tab}`) })).flatMap((i) => todoMarked(opp, i, now)),
+      })(), ...stageTodos(opp, se), ...trialTodos(opp), ...sfTodos(opp, se, now), ...complianceOf(opp, r, { now, sharedWith: sharedSfOf(opp) })].map((i) => ({ ...i, link: linkTo(`opp/${opp.id}/${i.tab}`) })).flatMap((i) => todoMarked(opp, i, now)),
     }));
     // Trials not in Kendra, won or lost in Salesforce, whose manager asked this SE to have the trial tenant disabled
     // (Trials not in Kendra tab): a card of its own, opening the opportunity in Salesforce, until the trial stops.

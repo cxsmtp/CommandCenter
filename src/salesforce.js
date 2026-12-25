@@ -128,6 +128,29 @@ export function meddicCheck(key, value, all = {}) {
 }
 
 /** What MEDDIC lacks for a POV, from the last MEDDIC report brought in: each field with whether it counts. */
+/** Salesforce's opportunity stages in their order (Stage zero, then Qualification → Requirements Definition →
+ *  Technical Validation, then beyond). A running POV needs Technical Validation. */
+export const SF_STAGE_ORDER = ['stage zero meeting scheduled', 'stage zero sales review', 'qualification', 'requirements definition', 'technical validation', 'business validation', 'negotiation'];
+const TECH_VALIDATION = SF_STAGE_ORDER.indexOf('technical validation');
+/**
+ * Where a running POV's opportunity stands in Salesforce: 'early' (before Technical Validation: not compliant, the
+ * MEDDIC gate holds the tenant and the SE has it fixed), 'ok' (Technical Validation) or 'advancing' (Business
+ * Validation, Negotiation: fine, shown as a flag) or 'negative' (Closed Lost, Closed Lost Request, Cancelled, Stage
+ * zero Disqualified: the SE closes the POV). Null when the POV is not running, the stage is not read, or it is one
+ * this order does not hold (Closed Won: the won checks see to it).
+ */
+export function povStageOf(opp, now = Date.now()) {
+  const stage = String(opp?.salesforce?.stage ?? '').trim();
+  if (opp?.stage !== 'pov' || !stage) return null;
+  const s = stage.toLowerCase().replace(/\s+/g, ' ');
+  const at = opp.salesforce.stageAt ?? opp.salesforce.importedAt ?? null;
+  const fresh = Boolean(at) && now - Date.parse(at) < 24 * 3_600_000;
+  if (/lost|cancel|disqualif/.test(s)) return { stage, state: 'negative', at, fresh };
+  const i = SF_STAGE_ORDER.indexOf(s);
+  if (i < 0) return null;
+  return { stage, state: i < TECH_VALIDATION ? 'early' : i === TECH_VALIDATION ? 'ok' : 'advancing', at, fresh: Boolean(at) && now - Date.parse(at) < 24 * 3_600_000 };
+}
+
 export function meddicOf(sf, now = Date.now()) {
   const fields = MEDDIC.map(([k, label]) => ({ key: k, label, value: sf?.[k] ?? (k === 'demos' ? false : ''), ...(sf?.meddicAt ? meddicCheck(k, sf[k], sf) : { ok: false, why: 'Not read from Salesforce yet' }) }));
   if (!sf?.meddicAt) return { known: false, complete: false, fields, missing: MEDDIC.map(([, l]) => l), filled: 0, total: MEDDIC.length, at: null, fresh: false };
