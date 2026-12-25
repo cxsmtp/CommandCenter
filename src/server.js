@@ -17,7 +17,7 @@ import { Backups } from './backups.js';
 import { Trail } from './trail.js';
 import { Watchdog, healthChecks } from './health.js';
 import { sfUpdatesOf, hasApma } from './sf-updates.js';
-import { readTable, readCsv, recordsOf, matchRecords, logMessage, opportunityIdOf, meddicOf, sfFlagsOf, taskTenantFlags, techStatusFlags, taskUrlOf, isPartnerPov, sameId, trialRunning, SF_LABELS, povStageOf } from './salesforce.js';
+import { readTable, readCsv, recordsOf, matchRecords, logMessage, opportunityIdOf, meddicOf, sfFlagsOf, taskTenantFlags, techStatusFlags, taskUrlOf, isPartnerPov, sameId, trialRunning, SF_LABELS, povStageOf, isTrialsReport, MEDDIC_KEYS } from './salesforce.js';
 import { MeddicGate, OVERRIDE_DAYS } from './meddic-gate.js';
 import { SfMailbox } from './sf-mailbox.js';
 import { Templates } from './templates.js';
@@ -626,12 +626,29 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       ].filter(Boolean),
     };
   }
+  /** One line per report for the read log: what it was read as, and what became of its rows (matched to a POV and
+   *  how, trials checked for their POC task, rows no POV holds with their account, MEDDIC acceptable or not). */
+  function readLog(name, bytes, r) {
+    if (r.trials) return [{ level: r.trials.kept ? 'warn' : 'info', text: `server: ${name} read as the trials report: ${r.trials.kept ? `no opportunities; the ${r.trials.kept} trials of the last good read kept` : `${r.trials.rows} trials, ${r.trials.rows - r.trials.missing} in Kendra, ${r.trials.missing} not in Kendra`}` }];
+    const cols = r.detail?.columns ?? [];
+    const kind = cols.some((k) => MEDDIC_KEYS.includes(k)) ? 'MEDDIC report' : cols.some((k) => ['subject', 'taskId', 'taskStatus', 'startDate'].includes(k)) ? 'POV report' : 'report';
+    const m = r.detail?.matched ?? [];
+    const byName = m.filter((x) => x.how === 'name').length;
+    const changed = m.filter((x) => x.changes?.length).length;
+    let meddic = '';
+    if (kind === 'MEDDIC report' && m.length) {
+      const ok = m.filter((x) => meddicOf(opps.raw().find((o) => o.id === x.id)?.salesforce).complete).length;
+      meddic = `; MEDDIC acceptable on ${ok} of ${m.length}`;
+    }
+    const miss = (r.detail?.unmatched ?? []).slice(0, 10).map((u) => `${u.account || u.name || '?'} (${u.id || 'no ID'})`).join(', ');
+    return [{ level: r.unmatched ? 'warn' : 'info', text: `server: ${name} read as the ${kind}: ${bytes} bytes, ${r.rows} rows, ${m.length} matched to a POV${byName ? ` (${byName} by opportunity name)` : ''}${changed ? `, ${changed} with changes` : ''}${meddic}${r.trialChecks ? `, ${r.trialChecks} trials not in Kendra checked for their POC task` : ''}${r.unmatched ? `, ${r.unmatched} not matched: no POV you can edit holds them (${miss})` : ''}` }];
+  }
   /** Bring a Salesforce report in: match its rows to POVs and keep their fields. */
   async function importReport(buf, meta, actor = null, only = null) {
     const rows = await readTable(buf, meta);
     const { records, columns } = recordsOf(rows);
     // The trials report: kept as the trials backlog, not put onto the POVs (the POV report brings their fields).
-    if (columns.includes('trialStatus')) {
+    if (isTrialsReport(columns, meta?.name ?? meta?.subject ?? '')) {
       // What Salesforce sent, kept for the trials tab (rows, rows with an Opportunity ID, the columns) and the file
       // itself for an Admin to open: an empty backlog then says why.
       const dataRows = rows.slice(1).filter((r) => r.some((c) => String(c ?? '').trim())).length;
@@ -649,7 +666,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       }
       const r = saveTrials(records, actor);
       db.write('sftrials', { ...sfTrials(), diag });
-      sfTrail([{ level: withId ? 'info' : 'warn', text: `server: ${diag.name}: ${diag.bytes} bytes, ${dataRows} rows, ${withId} with an Opportunity ID${diag.idColumn ? '' : ' (no Opportunity ID column)'}` }]);
+      if (!withId) sfTrail([{ level: 'warn', text: `server: ${diag.name}: ${dataRows} rows, none with an Opportunity ID${diag.idColumn ? '' : ' (no Opportunity ID column)'}` }]);
       audit.record(actor, 'salesforce', `Brought in the trials report: ${r.rows} opportunities with a trial, ${r.missing} not in Kendra`);
       notify({ id: null });
       return { rows: r.rows, matched: r.rows - r.missing, unmatched: r.missing, trials: r, detail: { matched: [], unmatched: [] } };
@@ -660,7 +677,11 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   /** Salesforce opportunities (from a report, the report mailbox or the API) onto the POVs they belong to. */
   function applySfRecords(records, columns, meta, actor = null, only = null) {
     const pool = only ? opps.raw().filter((o) => o.id === only) : actor ? opps.visible(actor).filter((o) => opps.canEdit(actor, o, fullSettings())) : opps.raw();
-    const { matched, unmatched } = matchRecords(records, pool);
+    const { matched, unmatched: missed } = matchRecords(records, pool);
+    // Trials not in Kendra the POV report was asked about for their POC task only: no POV to match, as meant.
+    const trialRows = sfTrials().rows;
+    const trialChecks = missed.filter((r) => r.id && !povOfSfId(r.id) && trialRows.some((t) => sameId(t.id, r.id)));
+    const unmatched = missed.filter((r) => !trialChecks.includes(r));
     const changed = opps.setSalesforce(matched.map((x) => ({ id: x.opp.id, rec: x.rec })), { ...meta, columns }, actor?.name ?? 'Salesforce report');
     const summary = {
       at: new Date().toISOString(),
@@ -677,7 +698,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     // A fresh MEDDIC read may open or close tenants at once.
     setImmediate(() => gateTick()?.catch?.(() => {}));
     notify({ id: null });
-    return { rows: summary.rows, matched: summary.matched.length, unmatched: summary.unmatched.length, detail: summary };
+    return { rows: summary.rows, matched: summary.matched.length, unmatched: summary.unmatched.length, trialChecks: trialChecks.length, detail: summary };
   }
   // ——— Salesforce read through its API (Admins set it up; off until then) ———
   const sfApiCfg = () => fullSettings().sfApi ?? {};
@@ -1520,7 +1541,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const buf = await readRaw(req, 15 * 1048576);
       const r = await importReport(buf, { source: 'file', name: text(decodeURIComponent(req.headers['x-file-name'] ?? 'report'), 200), type: String(req.headers['content-type'] ?? '') }, user);
       audit.record(user, 'salesforce', `Brought in a Salesforce report: ${r.rows} rows, ${r.matched} matched`);
-      sfTrail([{ level: r.unmatched ? 'warn' : 'info', text: `server: ${decodeURIComponent(req.headers['x-file-name'] ?? 'report')}: ${buf.length} bytes, ${r.rows} rows, ${r.matched} matched${r.unmatched ? `, ${r.unmatched} not matched (${(r.detail?.unmatched ?? []).slice(0, 10).map((u) => u.id || u.name).join(', ')})` : ''}` }]);
+      sfTrail(readLog(decodeURIComponent(req.headers['x-file-name'] ?? 'report'), buf.length, r));
       return send(res, 200, r);
     }
     // ——— The MEDDIC gate's scope and the Salesforce report links (Admins for all; a manager for their team) ———
@@ -1534,6 +1555,11 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
           if (!isAdmin) throw fail(403, 'Only Admins turn the MEDDIC gate on for every POV.');
           gate.setScope({ all: Boolean(b.all) }, user);
           audit.record(user, 'settings', `MEDDIC gate ${b.all ? 'on for every POV' : 'off for every POV (managers’ own choices stay)'}`);
+        }
+        if (b.stage !== undefined) {
+          if (!isAdmin) throw fail(403, 'Only Admins set what the MEDDIC gate checks.');
+          gate.setScope({ stage: Boolean(b.stage) }, user);
+          audit.record(user, 'settings', `MEDDIC gate ${b.stage ? 'also holds' : 'no longer holds'} a running POV whose opportunity is before Technical Validation in Salesforce`);
         }
         if (b.team !== undefined && hasTeam) {
           gate.setScope({ managerId: user.id, on: Boolean(b.team) }, user);
@@ -1574,7 +1600,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const backlogIds = readsSalesforce(user) ? trialsFor(user).filter((r) => !povOfSfId(r.id)).map((r) => r.id) : [];
       const trialsRep = sfReports().trials;
       const trialsLink = trialsRep?.url ? [{ count: 0, url: (() => { const u = new URL(trialsRep.url); u.searchParams.set('queryScope', 'userFolders'); return u.toString(); })(), download: exportLink(trialsRep, '') }] : [];
-      return send(res, 200, { all: g.all, team: Boolean(g.managers[user.id]), isAdmin, hasTeam, reads: readsSalesforce(user), helperRules: HELPER_RULES, helperNeed: HELPER_MIN, helperLatest: HELPER_VERSION, helperStore: db.read('sfhelperstore', ''), reports: sfReports(), povs, sfPausedUntil: db.read('sfpause', null) > new Date().toISOString() ? db.read('sfpause', null) : null, lastRead: db.read('sfimports', []).map((x) => x.at).filter(Boolean).sort().pop() ?? null, batches: { trials: trialsLink, pov: batchLinks(sfReports().pov, [...ids, ...backlogIds]), meddic: batchLinks(sfReports().meddic, ids), povs: ids.filter(Boolean).length, missing: povs.filter((p) => !p.sfId).length, unlinked: povs.filter((p) => !p.sfId).map((p) => ({ id: p.id, customer: p.customer, owner: p.owner })) } });
+      return send(res, 200, { all: g.all, stage: g.stage, team: Boolean(g.managers[user.id]), isAdmin, hasTeam, reads: readsSalesforce(user), helperRules: HELPER_RULES, helperNeed: HELPER_MIN, helperLatest: HELPER_VERSION, helperStore: db.read('sfhelperstore', ''), reports: sfReports(), povs, sfPausedUntil: db.read('sfpause', null) > new Date().toISOString() ? db.read('sfpause', null) : null, lastRead: db.read('sfimports', []).map((x) => x.at).filter(Boolean).sort().pop() ?? null, batches: { trials: trialsLink, pov: batchLinks(sfReports().pov, [...ids, ...backlogIds]), meddic: batchLinks(sfReports().meddic, ids), povs: ids.filter(Boolean).length, missing: povs.filter((p) => !p.sfId).length, unlinked: povs.filter((p) => !p.sfId).map((p) => ({ id: p.id, customer: p.customer, owner: p.owner })) } });
     }
     // ——— The Kendra Salesforce helper (a browser extension): Kendra reads the Salesforce exports with the person's own
     // signed-in Salesforce, with no file to drop. Built for this server's address, so it runs on this Kendra only. ———

@@ -87,7 +87,14 @@ export const MEDDIC = [
   ['dtChampion', 'D&T Champion'],
   ['economicBuyer', 'Economic Buyer ID'],
 ];
-const MEDDIC_KEYS = MEDDIC.map(([k]) => k);
+export const MEDDIC_KEYS = MEDDIC.map(([k]) => k);
+/** The trials report, not a MEDDIC or POV report that also has a Trial Status column: by its name when it has one
+ *  (the helper names it "Trials report"), else by its columns (Trial Status, and none of MEDDIC's or a task's). */
+export function isTrialsReport(columns, name = '') {
+  if (/trial/i.test(name)) return columns.includes('trialStatus');
+  if (/meddic|pov report/i.test(name)) return false;
+  return columns.includes('trialStatus') && !columns.some((k) => MEDDIC_KEYS.includes(k)) && !columns.some((k) => ['subject', 'taskId', 'taskStatus'].includes(k));
+}
 const TEXT_KEYS = ['trialStatus', 'ownerRole', 'leadSource', 'stage', 'forecast', 'nextStep', 'owner', 'type', 'subject', 'taskStatus', 'se', 'presalesStage', 'techStatus', 'products', 'scm', 'ide', 'bugTracking', 'dashboard', 'build', 'languages', 'successMet', 'primarySolution', 'secondarySolution', 'painPoints', 'compelling', 'painMetrics', 'priorities', 'champion', 'useCases', 'ciso', 'dtChampion', 'economicBuyer'];
 
 // What each MEDDIC field must hold to count. People: a name (one or more words, letters, not "TBD"); the rest: real
@@ -636,7 +643,6 @@ function onePerOpportunity(records) {
     return rec;
   });
 }
-export { MEDDIC_KEYS };
 
 /** A partner POV: someone wrote "partner" in the POC task's subject in Salesforce. */
 export const isPartnerPov = (sf) => /partner/i.test(String(sf?.subject ?? ''));

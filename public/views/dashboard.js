@@ -136,7 +136,7 @@ function paint(main, owner) {
       ${Object.entries(FOCUS).map(([k, f]) => `<button data-focus="${k}" aria-pressed="${ui.focus === k}" class="${counts[k] ? f.tone : ''}"><b>${counts[k]}</b><span>${f.label}</span></button>`).join('')}
     </div>
     <div class="ptabs" role="tablist" aria-label="POVs">${tabs.map(([k, l, t]) => { const lateN = everyRow.filter(t).filter(late).length; return `<button role="tab" data-ptab="${k}" aria-selected="${ptab === k}">${esc(l)} <span class="muted">${tabCounts[k]}</span>${lateN && !['done', 'gated', 'hygiene'].includes(k) ? ` <span class="bad-t small" title="End date passed">· ${lateN} late</span>` : ''}</button>`; }).join('')}${isManager() ? `<button role="tab" data-ptab="trials" aria-selected="${onTrials}">Trials not in Kendra <span class="muted" id="trialsCount"></span></button>` : ''}</div>
-    <div class="findbar">
+    ${onTrials ? '' : `<div class="findbar">
       <input type="search" id="fQ" placeholder="Find a customer, SE or tenant" value="${esc(ui.q ?? '')}" aria-label="Find">
       <div class="seg-toggle" role="group" aria-label="View"><button type="button" data-view="cards" aria-pressed="${!table}">List</button><button type="button" data-view="table" aria-pressed="${table}">Table</button></div>
       ${table ? '<button class="btn" data-act="cols">Columns</button><button class="btn" data-act="csv">Export CSV</button>' : ''}
@@ -145,8 +145,8 @@ function paint(main, owner) {
       ${ui.sort ? `<button class="btn sm" data-sortdir title="Low to high, or high to low">${ui.sort.dir === 'desc' ? '↓ High to low' : '↑ Low to high'}</button>` : ''}
       <button class="btn" data-act="filters">Filters${filters.length ? ` <span class="count-dot">${filters.length}</span>` : ''}</button>
       <button class="btn ghost" data-act="tools" aria-label="More actions">•••</button>
-    </div>
-    ${filters.length ? `<div class="chips">${filters.map(([k, label]) => `<button class="chip-x" data-clear="${k}" aria-label="Remove filter ${esc(label)}">${esc(label)}</button>`).join('')}</div>` : ''}
+    </div>`}
+    ${!onTrials && filters.length ? `<div class="chips">${filters.map(([k, label]) => `<button class="chip-x" data-clear="${k}" aria-label="Remove filter ${esc(label)}">${esc(label)}</button>`).join('')}</div>` : ''}
     ${onTrials ? `<div id="trialsBacklog">${trialsDrawn()}</div>` : table ? tableHtml(all, everyRow.length) : `<div class="list-scroll">${all.length ? groupedRows(all) : `<div class="panel empty-line" style="padding:16px">${ui.focus || filters.length || q ? 'Nothing matches. <button class="btn sm" data-act="reset">Show everything</button>' : `Nothing ${ptab === 'progress' ? 'in progress' : ptab === 'planned' ? 'planned or on hold' : ptab === 'all' ? 'yet' : ptab === 'gated' ? 'held by the MEDDIC gate: every POV it covers has MEDDIC acceptable' : 'completed or cancelled'}.`}</div>`}</div>`}`;
   wire(main, { owner, regions });
   wireReportCard(main, o.reportCard, { rows: o.rows, onSe: (id, open) => { if (id) ui.owner = id; else ui.rcOpen = open; save(); if (id) redraw(); } });
@@ -654,7 +654,7 @@ function groupedRows(rows) {
 function wire(main, { owner, regions }) {
   const rerender = redraw;
   let timer;
-  main.querySelector('#fQ').addEventListener('input', (e) => {
+  main.querySelector('#fQ')?.addEventListener('input', (e) => {
     clearTimeout(timer);
     timer = setTimeout(() => {
       ui.q = e.target.value;
@@ -680,8 +680,8 @@ function wire(main, { owner, regions }) {
   main.querySelector('#fGroup')?.addEventListener('change', (e) => ((ui.groupBy = e.target.value), save(), rerender()));
   main.querySelector('#fSort')?.addEventListener('change', (e) => ((ui.sort = e.target.value ? { key: e.target.value, dir: ui.sort?.dir ?? 'asc' } : null), save(), rerender()));
   main.querySelector('[data-sortdir]')?.addEventListener('click', () => ((ui.sort = { ...ui.sort, dir: ui.sort.dir === 'desc' ? 'asc' : 'desc' }), save(), rerender()));
-  main.querySelector('[data-act="filters"]').addEventListener('click', () => openFilters(owner, regions));
-  main.querySelector('[data-act="tools"]').addEventListener('click', () => openTools());
+  main.querySelector('[data-act="filters"]')?.addEventListener('click', () => openFilters(owner, regions));
+  main.querySelector('[data-act="tools"]')?.addEventListener('click', () => openTools());
   pageDrop();
 }
 

@@ -2,6 +2,13 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.228 · 2026-12-25
+
+- **Fixed: MEDDIC reports were read as the trials report.** A MEDDIC report that has a Trial Status column was taken for the trials report, so its MEDDIC data never reached the POVs ("0 rows, 0 matched"). Before 1.0.224 it also emptied Trials not in Kendra after every read. Kendra now tells the reports apart by name (the helper names them) or, for a dropped file, by its columns. The next Salesforce read brings MEDDIC in again.
+- **Trials not in Kendra has its own find, group by and filters.** Find a customer, opportunity, SE or account manager. Group by SE, account manager, stage, closing, trial, POC task or type, with a count and ACV per group. Filter each of those with a multi-select. Headers still sort. The Portfolio's bar, which works on POVs, is no longer shown on this tab.
+- **The MEDDIC gate shows the opportunity-stage rule,** with an Admin switch "Also hold a POV whose opportunity is before Technical Validation". It is on, as since 1.0.226.
+- **A clearer read log.** Each file says what it was read as (POV, MEDDIC or trials report), how many rows matched a POV and how (by ID or opportunity name), how many changed, and for MEDDIC on how many it is acceptable. Trials not in Kendra that the POV report is asked about for their POC task are counted as such, not as "not matched". Rows that are really not matched name their account.
+
 ## 1.0.227 · 2026-12-25
 
 - **A running POV whose opportunity is Closed Won or Closed Lost gets one task to close it, not two.** Closed Won and Closed Lost come from the won/lost check ("Won in Salesforce, but the POV is still running"). Cancelled and Stage zero Disqualified come from the stage check.

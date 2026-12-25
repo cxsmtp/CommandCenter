@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { apiKeyFor } from '../scripts/mock-cx.mjs';
 import { T, seen, startCx } from './fake-cx-light.mjs';
-import { meddicCheck, meddicOf, recordsOf, readCsv, sfFlagsOf, techNoteDate, povStageOf } from '../src/salesforce.js';
+import { meddicCheck, meddicOf, recordsOf, readCsv, sfFlagsOf, techNoteDate, povStageOf, isTrialsReport } from '../src/salesforce.js';
 import { MeddicGate, exempt } from '../src/meddic-gate.js';
 
 let cx;
@@ -347,7 +347,7 @@ test('the Salesforce log: the read’s steps and the server’s imports, to read
   await upload('POV report.csv', csv([POV_HEAD, povRow()]));
   const { lines } = (await call('/salesforce/log')).body;
   assert.ok(lines.some((l) => l.level === 'warn' && /answer 1: no file/.test(l.text)));
-  assert.ok(lines.some((l) => /^server: POV report\.csv: \d+ bytes, 1 rows, 1 matched/.test(l.text)));
+  assert.ok(lines.some((l) => /^server: POV report\.csv read as the POV report: \d+ bytes, 1 rows, 1 matched to a POV/.test(l.text)));
   const t = await fetch(`${base}/salesforce/log?as=text`, { headers: { ...H, Cookie: cookie } });
   assert.match(t.headers.get('content-type'), /text\/plain/);
   assert.match(await t.text(), /WARN {2}.*answer 1: no file/);
@@ -736,4 +736,27 @@ test('to-do: a running POV before Technical Validation is critical with the acco
   assert.ok(!items(ahead).some((i) => i.key.startsWith('sf-stage')), 'advancing: no task');
   const row = (await call('/overview')).body.rows.find((r) => r.id === ahead);
   assert.ok(row.alerts.some((a) => /Opportunity advancing: "Negotiation"/.test(a.what)), 'advancing: a flag');
+});
+
+test('a MEDDIC report with a Trial Status column is a MEDDIC report: applied to the POVs, the trials list untouched', async () => {
+  assert.equal(isTrialsReport(['trialStatus', 'id', 'account'], 'Trials report.csv'), true);
+  assert.equal(isTrialsReport(['trialStatus', 'painPoints', 'champion'], 'MEDDIC report 1.csv'), false);
+  assert.equal(isTrialsReport(['trialStatus', 'painPoints', 'champion'], 'export.csv'), false, 'by its columns');
+  assert.equal(isTrialsReport(['trialStatus', 'id', 'account'], 'export.csv'), true);
+  const before = (await call('/salesforce/trials')).body.rows.length;
+  const r = await upload('MEDDIC report 1.csv', csv([[...MEDDIC_HEAD, 'Trial Status'], [...meddicRow(), 'In Process']]));
+  assert.equal(r.status, 200);
+  assert.equal(r.body.trials, undefined, 'not read as the trials report');
+  assert.equal(r.body.matched, 1, 'MEDDIC applied to its POV');
+  assert.equal((await call('/salesforce/trials')).body.rows.length, before, 'the trials list is kept');
+});
+
+test('the read log says what each file was read as; the gate has its own stage switch (on unless an Admin turns it off)', async () => {
+  const log = async () => (await call('/salesforce/log')).body.lines.map((l) => l.text ?? l.t ?? '').join('\n');
+  await upload('MEDDIC report 1.csv', csv([[...MEDDIC_HEAD, 'Trial Status'], [...meddicRow(), 'In Process']]));
+  assert.match(await log(), /MEDDIC report 1\.csv read as the MEDDIC report: \d+ bytes, 1 rows, 1 matched to a POV \(1 by opportunity name\)[^\n]*MEDDIC acceptable on \d of 1/);
+  assert.equal((await call('/meddic-gate')).body.stage, true, 'on by default');
+  assert.equal((await call('/meddic-gate', 'PUT', { stage: false })).status, 200);
+  assert.equal((await call('/meddic-gate')).body.stage, false);
+  await call('/meddic-gate', 'PUT', { stage: true });
 });

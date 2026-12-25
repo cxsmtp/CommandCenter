@@ -693,3 +693,9 @@ a.btn.disabled { pointer-events: none; opacity: .5; }
 
 .sf-tip { margin-top: 4px; padding: 6px 8px; border-left: 3px solid var(--accent, #2a6df4); background: var(--panel-2); border-radius: 4px; }
 .linkish { background: none; border: 0; padding: 0; color: var(--accent, #2a6df4); cursor: pointer; font: inherit; text-decoration: underline; }
+
+/* Trials not in Kendra: its own find, group and filter bar */
+.tv-pick { position: relative; }
+.tv-pick > summary { list-style: none; cursor: pointer; }
+.tv-pick > summary::-webkit-details-marker { display: none; }
+.tv-menu { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; min-width: 220px; max-height: 320px; overflow: auto; padding: 8px 10px; box-shadow: 0 6px 24px rgb(0 0 0 / 12%); }

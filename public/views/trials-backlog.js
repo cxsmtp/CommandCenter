@@ -1,11 +1,47 @@
 // Trials not in Kendra, on the Portfolio of Admins and managers: the opportunities the trials report (read first at
 // every Salesforce read) has with a trial, that no POV in Kendra holds. Each is added in one click, for its SE, with
 // everything Salesforce gave filled in; a running trial with no POC task in Salesforce is shown red.
-import { esc, api, attempt, ask, table, state, peopleOptions, toast, acvText } from '../core.js';
+import { esc, api, attempt, ask, table, state, peopleOptions, toast, acvText, local } from '../core.js';
 
 let cache = null;
 let cacheAt = 0;
 let showSet = false;
+let openPick = '';
+/** The trials tab's own find, group and filters (the Portfolio's bar works on POVs): kept per browser. */
+const tv = local.get('cc.trialsView', { q: '', group: '', f: {} });
+const keepView = () => local.set('cc.trialsView', tv);
+const closingText = (r) => (r.closeQuarter ? r.closeQuarter.replace(/^(\d{4})-(Q\d)$/, '$2 $1') : '—');
+/** What each filter and group reads off a trial. */
+const FIELDS = {
+  se: ['SE', (r) => r.seUser?.name ?? (r.se || '—')],
+  owner: ['Account manager', (r) => r.owner || '—'],
+  stage: ['Stage', (r) => r.stage || '—'],
+  closing: ['Closing', closingText],
+  trial: ['Trial', (r) => r.trialStatus || '—'],
+  task: ['POC task', (r) => (TASK[r.taskState] ?? TASK.unknown)[1]],
+  type: ['Type', (r) => r.type || '—'],
+};
+const matches = (r) => {
+  const q = tv.q.trim().toLowerCase();
+  if (q && ![r.account, r.name, r.se, r.seUser?.name, r.owner, r.stage, r.id].some((x) => String(x ?? '').toLowerCase().includes(q))) return false;
+  return Object.entries(tv.f ?? {}).every(([k, vals]) => !vals?.length || !FIELDS[k] || vals.includes(FIELDS[k][1](r)));
+};
+/** The bar above the trials table: find, group by and a multi-select per field. */
+function barHtml(rows) {
+  const pick = (k) => {
+    const [label, get] = FIELDS[k];
+    const vals = [...new Set(rows.map(get))].sort((a, b) => a.localeCompare(b));
+    const on = tv.f?.[k] ?? [];
+    return `<details class="tv-pick"><summary class="btn sm ${on.length ? 'primary' : ''}">${esc(label)}${on.length ? ` (${on.length})` : ''}</summary><div class="tv-menu panel">${vals.map((v) => `<label class="row small" style="gap:6px;padding:2px 0"><input type="checkbox" data-tvf="${k}" value="${esc(v)}" ${on.includes(v) ? 'checked' : ''}> ${esc(v)} <span class="muted">${rows.filter((r) => get(r) === v).length}</span></label>`).join('')}</div></details>`;
+  };
+  const any = Object.values(tv.f ?? {}).some((v) => v?.length) || tv.q;
+  return `<div class="row tv-bar" style="gap:8px;flex-wrap:wrap;align-items:center">
+    <input type="search" data-tvq placeholder="Find a customer, opportunity, SE or account manager" value="${esc(tv.q)}" aria-label="Find a trial" style="flex:1;min-width:220px">
+    <label class="small muted">Group by <select data-tvg aria-label="Group the trials by"><option value="">None</option>${Object.entries(FIELDS).map(([k, [l]]) => `<option value="${k}" ${tv.group === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+    <span class="small muted">Filter</span>${Object.keys(FIELDS).map(pick).join('')}
+    ${any ? '<button type="button" class="btn sm ghost" data-tvclear>Clear</button>' : ''}
+  </div>`;
+}
 /** The panel as last drawn: the Portfolio draws it at once on a redraw, so the page keeps its height and its place. */
 let lastHtml = '';
 export const trialsDrawn = () => lastHtml;
@@ -75,7 +111,8 @@ export async function trialsBacklog(box, { always = false } = {}) {
     return;
   }
   const noTask = open.filter((r) => r.running && r.taskState === 'no').length;
-  const shown = showSet ? setAside : open;
+  const base = showSet ? setAside : open;
+  const shown = base.filter(matches);
   const cols = [
     { label: 'Customer', key: (r) => r.account, html: (r) => `<b>${esc(r.account)}</b><div class="small muted">${esc(r.name)}</div>` },
     { label: 'SE', key: (r) => r.seUser?.name ?? r.se, html: (r) => (r.seUser ? esc(r.seUser.name) : `${esc(r.se || '—')}${r.se ? '<div class="small warn-t">not in Kendra by that name</div>' : ''}`) },
@@ -100,11 +137,61 @@ export async function trialsBacklog(box, { always = false } = {}) {
       <span class="small muted" style="margin-left:auto">From the trials report${d.at ? `, read ${esc(new Date(d.at).toLocaleString())}` : ''}</span></div>${d.diag?.kept ? `<div class="small warn-t" style="margin:4px 0">The last read (${esc(new Date(d.diag.at).toLocaleString())}) came back with no opportunities; these are from the last good read. ${diagHtml(d)}</div>` : ''}
     <div class="body stack" style="gap:8px">
       <p class="small muted" style="margin:0">Opportunities with a trial in Salesforce that no POV in Kendra holds. A deal already won or lost has no POV to add: <b>Ask the SE to disable the tenant</b> puts it on their to-do list. <b>Add to Kendra</b> makes the POV for its SE with what Salesforce has (customer, opportunity, account manager, closing quarter, ACV, the POC task if there is one); the next Salesforce read brings the rest (POV and MEDDIC reports). A running trial with no POC task goes on its SE’s to-do list as urgent.</p>
-      ${table('trials-backlog', cols, shown, { rowAttrs: (r) => (r.running && r.taskState === 'no' && !r.dismissed ? 'class="row-bad"' : ''), empty: showSet ? 'Nothing set aside.' : 'Every trial is in Kendra.' })}
+      ${barHtml(base)}
+      ${shown.length < base.length ? `<p class="small muted" style="margin:0">${shown.length} of ${base.length} shown</p>` : ''}
+      ${(() => {
+        const opts = { rowAttrs: (r) => (r.running && r.taskState === 'no' && !r.dismissed ? 'class="row-bad"' : ''), empty: base.length ? 'No trial matches the find and filters.' : showSet ? 'Nothing set aside.' : 'Every trial is in Kendra.' };
+        if (!tv.group || !FIELDS[tv.group] || !shown.length) return table('trials-backlog', cols, shown, opts);
+        const get = FIELDS[tv.group][1];
+        const groups = [...new Set(shown.map(get))].sort((a, b) => a.localeCompare(b));
+        return groups.map((g) => { const rs = shown.filter((r) => get(r) === g); const acv = rs.reduce((t, r) => t + (Number.isFinite(r.acv) && !/renewal/i.test(r.type ?? '') ? r.acv : 0), 0); return `<h4 style="margin:10px 0 4px">${esc(g)} <span class="muted small">${rs.length} · ${money(acv)}</span></h4>${table('trials-backlog', cols, rs, opts)}`; }).join('');
+      })()}
       ${setAside.length || showSet ? `<div><button class="btn sm ghost" data-trial="toggle">${showSet ? `Back to the trials not in Kendra (${open.length})` : `Set aside (${setAside.length})`}</button></div>` : ''}
     </div></section>`;
   lastHtml = box.innerHTML;
   if (Math.abs(scrollY - y) > 1) scrollTo(0, y);
+  const redraw = () => stay(() => trialsBacklog(box, { always }));
+  const q = box.querySelector('[data-tvq]');
+  q?.addEventListener('input', () => {
+    tv.q = q.value;
+    keepView();
+    clearTimeout(q._t);
+    q._t = setTimeout(async () => {
+      const at = q.selectionStart;
+      await redraw();
+      const again = box.querySelector('[data-tvq]');
+      again?.focus();
+      again?.setSelectionRange(at, at);
+    }, 250);
+  });
+  box.querySelector('[data-tvg]')?.addEventListener('change', (e) => {
+    tv.group = e.target.value;
+    keepView();
+    redraw();
+  });
+  box.querySelectorAll('[data-tvf]').forEach((c) =>
+    c.addEventListener('change', () => {
+      const k = c.dataset.tvf;
+      tv.f ??= {};
+      const set = new Set(tv.f[k] ?? []);
+      if (c.checked) set.add(c.value);
+      else set.delete(c.value);
+      tv.f[k] = [...set];
+      keepView();
+      openPick = k;
+      redraw();
+    }),
+  );
+  box.querySelector('[data-tvclear]')?.addEventListener('click', () => {
+    tv.q = '';
+    tv.f = {};
+    keepView();
+    redraw();
+  });
+  if (openPick) {
+    box.querySelector(`[data-tvf="${openPick}"]`)?.closest('details')?.setAttribute('open', '');
+    openPick = '';
+  }
   box.querySelectorAll('[data-trial]').forEach((b) =>
     b.addEventListener('click', async () => {
       const act = b.dataset.trial;

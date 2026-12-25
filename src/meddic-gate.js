@@ -51,12 +51,13 @@ export class MeddicGate {
   }
   settings() {
     const s = this.#all();
-    return { all: Boolean(s.all), managers: s.managers ?? {}, by: s.by ?? '', at: s.at ?? null };
+    return { all: Boolean(s.all), managers: s.managers ?? {}, stage: s.stageOff !== true, by: s.by ?? '', at: s.at ?? null };
   }
   /** Turn the gate on or off: for every POV (Admins) or for one manager's team. */
-  setScope({ all, managerId, on }, actor) {
+  setScope({ all, managerId, on, stage }, actor) {
     const s = this.#all();
     if (all !== undefined) s.all = Boolean(all);
+    if (stage !== undefined) s.stageOff = !stage;
     if (managerId) {
       s.managers = { ...(s.managers ?? {}) };
       if (on) s.managers[managerId] = { by: actor.name, at: new Date().toISOString() };
@@ -102,7 +103,7 @@ export class MeddicGate {
     if (!hasTenant) return { ...base, state: 'no-tenant', why: 'No Checkmarx One tenant is connected yet.' };
     // A running POV whose opportunity is not yet in Technical Validation in Salesforce does not run either.
     const st = povStageOf(opp, now);
-    if (st?.state === 'early' && !ov) {
+    if (st?.state === 'early' && !ov && this.settings().stage) {
       if (!st.fresh) return { ...base, stage: st, state: 'stale', why: `The opportunity was "${st.stage}" in Salesforce at the last read, more than 24 hours ago: nobody is disabled until a fresh import.` };
       return { ...base, stage: st, state: 'block', why: `The POV is running but the opportunity is "${st.stage}" in Salesforce, not Technical Validation: the customer’s users are disabled until it is.` };
     }

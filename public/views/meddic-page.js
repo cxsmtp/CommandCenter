@@ -92,6 +92,10 @@ Remote code: none. Data: report files go only to the Kendra page that asked; not
       <p class="small" style="margin:0">While MEDDIC is not acceptable in Salesforce (all 10 fields, each with real detail), the customer’s users in the POV tenant are <b>disabled</b> with the POV’s API key: from the start, until the MEDDIC report shows it acceptable. Checkmarx people (@checkmarx.com) and the API key’s own user are never disabled. The SE can keep the tenant open for up to 3 days with a reason (the POV’s SFDC data tab); after that day, the users are disabled again. Kendra checks every 5 minutes and after each import; a MEDDIC read older than 24 hours disables nobody new. Exactly the users Kendra disabled are enabled again.</p>
       ${d.isAdmin ? `<label class="check"><input type="checkbox" id="gAll" ${d.all ? 'checked' : ''}> <b>On for every POV</b></label>` : ''}
       ${d.hasTeam ? `<label class="check"><input type="checkbox" id="gTeam" ${d.team ? 'checked' : ''}> <b>On for my team’s POVs</b>${d.all ? ' <span class="muted small">(an Admin has it on for every POV)</span>' : ''}</label>` : ''}
+      <div style="border-top:1px solid var(--line);padding-top:10px">
+        <p class="small" style="margin:0 0 6px"><b>The opportunity's stage.</b> A POV runs with its opportunity in <b>Technical Validation</b> (Qualification → Requirements Definition → Technical Validation). Where the gate is on, a running POV whose opportunity is still before it (Stage zero, Qualification, Requirements Definition) has the customer’s users disabled too, until a Salesforce read shows Technical Validation; its SE has it as a critical to-do, with the account manager’s name. Business Validation and Negotiation are fine (shown as advancing). Lost, cancelled or disqualified: the SE has a to-do to close the POV.</p>
+        ${d.isAdmin ? `<label class="check"><input type="checkbox" id="gStage" ${d.stage !== false ? 'checked' : ''}> <b>Also hold a POV whose opportunity is before Technical Validation</b></label>` : `<p class="small muted" style="margin:0">${d.stage !== false ? 'On' : 'Off'} (an Admin sets it).</p>`}
+      </div>
     </div></section>
 
 `;
@@ -122,7 +126,7 @@ Remote code: none. Data: report files go only to the Kendra page that asked; not
           out.push(`<li><b>${esc(f.name)}</b>: ${r.trials.rows} opportunit${r.trials.rows === 1 ? 'y' : 'ies'} with a trial${r.trials.missing ? `, <span class="warn-t">${r.trials.missing} not in Kendra</span> (Portfolio → Trials not in Kendra)` : ', all in Kendra'}</li>`);
           continue;
         }
-        out.push(`<li><b>${esc(f.name)}</b>: ${r.rows} row${r.rows === 1 ? '' : 's'}, ${r.matched} matched to a POV${r.unmatched ? `, <span class="warn-t">${r.unmatched} not matched</span>` : ''}${(r.detail?.matched ?? []).flatMap((m) => m.changes.length ? [`<div class="muted">${esc(m.customer)}: ${esc(m.changes.slice(0, 6).join(' · '))}${m.changes.length > 6 ? ' …' : ''}</div>`] : []).join('')}</li>`);
+        out.push(`<li><b>${esc(f.name)}</b>: ${r.rows} row${r.rows === 1 ? '' : 's'}, ${r.matched} matched to a POV${r.trialChecks ? `, ${r.trialChecks} trial${r.trialChecks === 1 ? '' : 's'} not in Kendra checked for a POC task` : ''}${r.unmatched ? `, <span class="warn-t" title="Rows whose opportunity no POV in Kendra (that you can edit) holds: they are skipped">${r.unmatched} not matched</span>` : ''}${(r.detail?.matched ?? []).flatMap((m) => m.changes.length ? [`<div class="muted">${esc(m.customer)}: ${esc(m.changes.slice(0, 6).join(' · '))}${m.changes.length > 6 ? ' …' : ''}</div>`] : []).join('')}</li>`);
       } catch (e) {
         out.push(`<li class="bad-t"><b>${esc(f.name)}</b>: ${esc(e.message)}</li>`);
       }
@@ -349,4 +353,10 @@ Remote code: none. Data: report files go only to the Kendra page that asked; not
   });
   toggle(body.querySelector('#gAll'), 'all');
   toggle(body.querySelector('#gTeam'), 'team');
+  body.querySelector('#gStage')?.addEventListener('change', (e) =>
+    attempt(async () => {
+      await api('/meddic-gate', { method: 'PUT', body: { stage: e.target.checked } });
+      await meddicPage(body);
+    }, e.target.checked ? 'The gate also checks the opportunity stage' : 'The gate no longer checks the opportunity stage'),
+  );
 }
