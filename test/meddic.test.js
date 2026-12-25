@@ -760,3 +760,11 @@ test('the read log says what each file was read as; the gate has its own stage s
   assert.equal((await call('/meddic-gate')).body.stage, false);
   await call('/meddic-gate', 'PUT', { stage: true });
 });
+
+test('a warning left on the trials tab by a MEDDIC file read before 1.0.228 is not shown', async () => {
+  const t = app.db.read('sftrials', { rows: [] });
+  app.db.write('sftrials', { ...t, diag: { name: 'MEDDIC report 4.csv', rows: 13, withId: 0, idColumn: false, kept: true } });
+  const r = (await call('/salesforce/trials')).body;
+  assert.equal(r.diag, null);
+  app.db.write('sftrials', t);
+});

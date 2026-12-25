@@ -1620,7 +1620,12 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       // The last time the trials report was asked for, and what came of it (from the Salesforce log), so an empty tab says why.
       const tries = db.read('sflog', []).filter((l) => /trials report/i.test(l.text));
       const lastTry = tries.length ? { at: tries.at(-1).at, level: tries.at(-1).level, text: tries.at(-1).text.replace(/^[^:]+: /, '').slice(0, 300) } : null;
-      return send(res, 200, { at: t.at, by: t.by, configured: Boolean(sfReports().trials?.url), rows, team, lastTry, diag: t.diag ?? null, hasFile: user.role === 'admin' && Boolean(db.read('sftrialsFile', null)) });
+      // Before 1.0.228 a MEDDIC or POV report with a Trial Status column was taken for the trials report and left its
+      // warning (and its file) here: not shown, so the tab speaks only of the trials report itself.
+      const notTrials = (n) => /meddic|pov report/i.test(String(n ?? ''));
+      const diag = t.diag && !notTrials(t.diag.name) ? t.diag : null;
+      const sent = db.read('sftrialsFile', null);
+      return send(res, 200, { at: t.at, by: t.by, configured: Boolean(sfReports().trials?.url), rows, team, lastTry, diag, hasFile: user.role === 'admin' && Boolean(sent) && !notTrials(sent.name) });
     }
     // What Salesforce last sent as the trials report, for an Admin to open (why the backlog is what it is).
     if (route === 'GET /salesforce/trials/file') {

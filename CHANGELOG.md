@@ -2,6 +2,10 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.229 · 2026-12-25
+
+- **Trials not in Kendra no longer shows a warning left by a MEDDIC file.** Before 1.0.228 a MEDDIC report could be taken for the trials report, and its "rows without an Opportunity ID column" warning stayed on the tab. That warning, and its "Open what Salesforce sent" link, are no longer shown. The trials list itself was always kept.
+
 ## 1.0.228 · 2026-12-25
 
 - **Fixed: MEDDIC reports were read as the trials report.** A MEDDIC report that has a Trial Status column was taken for the trials report, so its MEDDIC data never reached the POVs ("0 rows, 0 matched"). Before 1.0.224 it also emptied Trials not in Kendra after every read. Kendra now tells the reports apart by name (the helper names them) or, for a dropped file, by its columns. The next Salesforce read brings MEDDIC in again.
