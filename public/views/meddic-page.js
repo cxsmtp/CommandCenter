@@ -50,6 +50,7 @@ export async function meddicPage(body) {
           <button class="btn" data-open="pov" ${links('pov').length ? '' : 'disabled'}>Open the POV report (${many('pov')})</button>
           <button class="btn" data-open="meddic" ${links('meddic').length ? '' : 'disabled'}>Open the MEDDIC report (${many('meddic')})</button>
         </div>
+        ${d.reads ? `<p class="small muted" style="margin:0">The Kendra Salesforce helper, newest ${esc(d.helperLatest || '')}: <a href="/api/salesforce/helper.zip" download>download it</a> (optional while yours works: from 1.9.0 it takes its rules from Kendra with every read).</p>` : ''}
         <label class="drop sf-drop" style="display:block;border:2px dashed var(--line);border-radius:10px;padding:14px;text-align:center;cursor:pointer">
           <input type="file" id="sfFiles" multiple accept=".xlsx,.xls,.csv" hidden>
           <b>Drop exported reports here</b> <span class="muted small">or click to choose (.xlsx, .xls, .csv)</span>
