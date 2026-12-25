@@ -136,7 +136,7 @@ const TENANT_ITEMS = new Set(['tenant']);
 export function effectiveness(list, { now = Date.now() } = {}) {
   const today = dayOf(now);
   const parts = Object.fromEntries(PARTS.map((p) => [p.key, []]));
-  const line = (part, opp, ok, text) => parts[part].push({ id: opp.id, customer: opp.customer, ok: Boolean(ok), text });
+  const line = (part, opp, ok, text) => parts[part].push({ id: opp.id, customer: opp.customer, name: opp.name ?? '', ok: Boolean(ok), text });
   for (const { opp, row } of list) {
     if (opp.insightsOff) continue;
     if (opp.stage === 'pov') {

@@ -2,6 +2,12 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.222 · 2026-12-25
+
+- **The opportunity's name is the title everywhere.** The Portfolio, the POV page, Insights, the to-do lists, the report card and search now show the Salesforce opportunity name, with the customer under it when the name doesn't already say it. Until Salesforce is read, it is the name typed in New POV, else the customer. Before this, the Salesforce name was stored but the Portfolio showed only the customer.
+- **Closed POVs get their Salesforce name too.** A completed, won, lost or cancelled POV that is no longer read is asked once more, for its name and owner only; everything else on it stays as it is.
+- **Trials not in Kendra says why it is empty.** It shows the last time the trials report was asked for and what came back. When every trial is in Kendra, it says how many trials the report had. The trials report can also be exported from Salesforce and dropped under Get Salesforce data.
+
 ## 1.0.221 · 2026-12-25
 
 The rest of the data review, every item.

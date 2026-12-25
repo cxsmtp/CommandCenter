@@ -186,14 +186,14 @@ export function rollups(rows, { teamOf, regionOf, now = Date.now() } = {}) {
       if (g.level === 'info') continue;
       const was = gapCounts.get(g.key);
       if (was?.povs.some((p) => p.id === r.id)) continue;
-      gapCounts.set(g.key, { key: g.key, text: g.text.split(':')[0], count: (was?.count ?? 0) + 1, level: g.level, povs: [...(was?.povs ?? []), { id: r.id, customer: r.customer, owner: r.owner.name }].slice(0, 30) });
+      gapCounts.set(g.key, { key: g.key, text: g.text.split(':')[0], count: (was?.count ?? 0) + 1, level: g.level, povs: [...(was?.povs ?? []), { id: r.id, customer: r.customer, name: r.name ?? '', owner: r.owner.name }].slice(0, 30) });
     }
   const ATTENTION = ['must-failed', 'blocked', 'behind', 'awaiting'];
   const attention = live
     .filter((r) => ATTENTION.includes(r.status?.key) || (r.status?.key === 'proven' && r.status.reasons.some((x) => /not recorded/.test(x))))
     .sort((a, b) => ATTENTION.indexOf(a.status.key) - ATTENTION.indexOf(b.status.key) || (a.daysLeft ?? 999) - (b.daysLeft ?? 999))
     .slice(0, 40)
-    .map((r) => ({ id: r.id, customer: r.customer, owner: r.owner.name, status: r.status.key, label: r.status.label, tone: r.status.tone, daysLeft: r.daysLeft, why: r.status.reasons.slice(0, 2) }));
+    .map((r) => ({ id: r.id, customer: r.customer, name: r.name ?? '', owner: r.owner.name, status: r.status.key, label: r.status.label, tone: r.status.tone, daysLeft: r.daysLeft, why: r.status.reasons.slice(0, 2) }));
   return {
     totals: {
       open: live.length,
@@ -297,7 +297,7 @@ export function insightsMore(rows, { oppOf, catalog, history = {}, now = Date.no
     .sort((a, b) => b.povs - a.povs || a.name.localeCompare(b.name))
     .slice(0, 14);
 
-  const brief = (r) => ({ id: r.id, customer: r.customer, owner: r.owner.name, status: r.status?.key ?? '', label: r.status?.label ?? '', tone: r.status?.tone ?? '', amount: amount(r), met: r.progress?.met ?? 0, total: r.progress?.total ?? 0 });
+  const brief = (r) => ({ id: r.id, customer: r.customer, name: r.name ?? '', owner: r.owner.name, status: r.status?.key ?? '', label: r.status?.label ?? '', tone: r.status?.tone ?? '', amount: amount(r), met: r.progress?.met ?? 0, total: r.progress?.total ?? 0 });
   const ending = running
     .filter((r) => r.daysLeft !== null && r.daysLeft >= 0 && r.daysLeft <= 30)
     .sort((a, b) => a.daysLeft - b.daysLeft)
@@ -330,8 +330,8 @@ export function insightsMore(rows, { oppOf, catalog, history = {}, now = Date.no
       const nowSt = r.status?.key;
       const runningNow = ['pov', 'completed', 'on_hold'].includes(r.stage);
       if (!before && runningNow && r.stage === 'pov') started += 1;
-      if (before && !runningNow) closed.push({ id: r.id, customer: r.customer, owner: r.owner.name, label: r.status?.label ?? r.stage });
-      if (before && runningNow && before !== nowSt) movers.push({ id: r.id, customer: r.customer, owner: r.owner.name, from: before, to: nowSt, toLabel: r.status?.label ?? '', tone: r.status?.tone ?? '', why: r.status?.reasons?.[0] ?? '' });
+      if (before && !runningNow) closed.push({ id: r.id, customer: r.customer, name: r.name ?? '', owner: r.owner.name, label: r.status?.label ?? r.stage });
+      if (before && runningNow && before !== nowSt) movers.push({ id: r.id, customer: r.customer, name: r.name ?? '', owner: r.owner.name, from: before, to: nowSt, toLabel: r.status?.label ?? '', tone: r.status?.tone ?? '', why: r.status?.reasons?.[0] ?? '' });
     }
   }
   const order = (s) => ['must-failed', 'blocked', 'behind', 'awaiting', 'in-progress', 'proven'].indexOf(s);

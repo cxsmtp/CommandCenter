@@ -568,6 +568,15 @@ export function quarterSelect(name, value = '') {
 }
 
 /** An ACV in US dollars as people read it: "$120K", "$1,250K"; under a thousand "$800". */
+/** A POV's title everywhere: its opportunity's name (Salesforce's, once read), else the customer. */
+export const oppTitle = (x) => String(x?.name ?? '').trim() || String(x?.customer ?? '');
+/** The customer under the title, when the title does not already say it. */
+export const oppSub = (x) => {
+  const t = oppTitle(x);
+  const c = String(x?.customer ?? '');
+  const loose = (v) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
+  return c && t !== c && !loose(t).includes(loose(c)) ? c : '';
+};
 // The one way money is written everywhere: US dollars, $940, $102.2K, $1.2M.
 export const acvText = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? '' : Number(v) >= 1e6 ? `$${(Number(v) / 1e6).toLocaleString('en-US', { maximumFractionDigits: 1 })}M` : Number(v) >= 1000 ? `$${(Number(v) / 1000).toLocaleString('en-US', { maximumFractionDigits: 1 })}K` : `$${Math.round(Number(v))}`);
 /** The same for a form field: "120K". */

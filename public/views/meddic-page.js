@@ -1,7 +1,7 @@
 // Get Salesforce data: bring the Salesforce reports in (the POV report and the MEDDIC report, one link per
 // POV, opened in your own signed-in browser), and the MEDDIC gate: on for every POV (Admins) or your team (managers),
 // with each POV's state. The SFDC data tab of each POV shows the detail and takes the SE's override.
-import { esc, api, attempt, toast, when, ask } from '../core.js';
+import { oppTitle, esc, api, attempt, toast, when, ask } from '../core.js';
 
 const STATE = {
   block: ['bad', 'Users disabled'],
@@ -143,7 +143,7 @@ Remote code: none. Data: report files go only to the Kendra page that asked; not
     const asked = d.povs.filter((p) => p.sfId && !p.held);
     const missed = asked.filter((p) => !found.has(p.id));
     const unlinked = d.batches?.unlinked ?? [];
-    const li = (p) => `<li><a href="#/opp/${esc(p.id)}">${esc(p.customer)}</a> <span class="muted">· ${esc(p.owner)}${p.stage ? ` · ${esc(p.stage)}` : ''}${p.sfId ? ` · ${esc(p.sfId)}` : ''}</span></li>`;
+    const li = (p) => `<li><a href="#/opp/${esc(p.id)}">${esc(oppTitle(p))}</a> <span class="muted">· ${esc(p.owner)}${p.stage ? ` · ${esc(p.stage)}` : ''}${p.sfId ? ` · ${esc(p.sfId)}` : ''}</span></li>`;
     return `<div class="panel" style="margin-top:10px;padding:12px;border:1px solid var(--line);border-radius:10px">
       <b>${found.size} of ${asked.length} POVs found in the POV report</b>
       ${missed.length ? `<p class="small" style="margin:6px 0 2px"><b class="warn-t">Not in the POV report (${missed.length})</b>: Kendra asked Salesforce for their opportunity, and the report had no row for it. Usually the report’s own filters leave it out (the POV task’s Subject is not POC, the task’s dates or status are outside the report’s filters, or the report shows only some people’s opportunities), or the opportunity link on the POV is for another opportunity. Open the POV report in Salesforce with that Opportunity ID to see.</p><ul class="small" style="margin:0;padding-left:18px">${missed.map(li).join('')}</ul>` : ''}

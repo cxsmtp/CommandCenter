@@ -1,6 +1,6 @@
 // The quarter's report card on the Portfolio: the SE's own work, or their team's, counted from the records only.
 // Each figure opens what it is counted from (the POVs behind it) and how it is counted.
-import { esc, openDialog, closeDialog, quarterLabel, acvText, stageBadge } from '../core.js';
+import { oppTitle, esc, openDialog, closeDialog, quarterLabel, acvText, stageBadge } from '../core.js';
 
 const pct = (a, b) => (b ? Math.round((100 * a) / b) : null);
 const tone = (p) => (p === null ? '' : p >= 100 ? 'ok' : p >= 70 ? 'warn' : 'bad');
@@ -64,7 +64,7 @@ export function wireReportCard(main, card, { rows, onSe }) {
   const showOwner = !card.self;
   const f = card.team;
   const list = (items, cols) => (items.length
-    ? `<table class="itable"><thead><tr><th>POV</th>${showOwner ? '<th>SE</th>' : ''}${cols.map(([h]) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${items.map((x) => `<tr><td><a href="#/opp/${esc(x.id)}">${esc(x.customer)}</a></td>${showOwner ? `<td>${esc(name[x.ownerId] ?? '')}</td>` : ''}${cols.map(([, v]) => `<td>${v(x)}</td>`).join('')}</tr>`).join('')}</tbody></table>`
+    ? `<table class="itable"><thead><tr><th>POV</th>${showOwner ? '<th>SE</th>' : ''}${cols.map(([h]) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${items.map((x) => `<tr><td><a href="#/opp/${esc(x.id)}">${esc(oppTitle(x))}</a></td>${showOwner ? `<td>${esc(name[x.ownerId] ?? '')}</td>` : ''}${cols.map(([, v]) => `<td>${v(x)}</td>`).join('')}</tr>`).join('')}</tbody></table>`
     : '<p class="muted">None.</p>');
   const views = {
     won: ['POVs won', () => list(f.won.list, [['Won on', (x) => esc(x.at)], ['ACV', (x) => esc(acvText(x.acv) || '—')]])],

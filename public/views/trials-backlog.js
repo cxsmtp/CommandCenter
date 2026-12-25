@@ -41,10 +41,10 @@ export async function trialsBacklog(box, { always = false } = {}) {
           !d.configured
             ? `<p style="margin:0"><b>The trials report is not set yet.</b> An Admin pastes its Salesforce link under Get Salesforce data → The Salesforce reports; every read then brings in the trials, and those not in Kendra are listed here.</p><div><a class="btn primary" href="#/settings/meddic">Set the trials report</a></div>`
             : !d.at
-              ? `<p style="margin:0"><b>The trials report has not been read yet.</b> Read Salesforce: the trials come in first, and those not in Kendra are listed here.</p><div><a class="btn primary" href="#/settings/meddic">Read everything from Salesforce</a></div>`
+              ? `<p style="margin:0"><b>The trials report has not been read yet.</b> Read Salesforce: the trials come in first, and those not in Kendra are listed here. Or export the report from Salesforce and drop the file under Get Salesforce data.</p>${d.lastTry ? `<p class="small ${d.lastTry.level === 'info' ? 'muted' : 'warn-t'}" style="margin:0">Last try ${esc(new Date(d.lastTry.at).toLocaleString())}: ${esc(d.lastTry.text)}</p>` : ''}<div><a class="btn primary" href="#/settings/meddic">Read everything from Salesforce</a></div>`
               : !d.rows.length
                 ? `<p style="margin:0" class="warn-t"><b>The trials report came back with no opportunities</b> (read ${esc(new Date(d.at).toLocaleString())}). Open it in Salesforce and check its filters (Trial Status, owner scope "All opportunities"), then read Salesforce again.</p>`
-                : `<p style="margin:0"><b>Every trial is in Kendra.</b> <span class="muted">From the trials report, read ${esc(new Date(d.at).toLocaleString())}.</span></p>`
+                : `<p style="margin:0"><b>Every trial is in Kendra.</b> <span class="muted">${d.rows.length} opportunit${d.rows.length === 1 ? 'y' : 'ies'} with a trial in the trials report, read ${esc(new Date(d.at).toLocaleString())}${d.by ? ` by ${esc(d.by)}` : ''}; each is a POV in Kendra (matched by its Salesforce opportunity ID).</span></p>`
         }</div></section>`
       : '';
     return;

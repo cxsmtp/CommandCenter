@@ -375,7 +375,24 @@ export class Opportunities {
       // as it is; back in action (an active stage again in Kendra), it is read as any other.
       if (sfHolds(opp, rec.stage)) {
         if (sfHeld(opp)) {
-          out.set(id, []);
+          // Left as it is, but for its name and owner: what it is called is Salesforce's everywhere, closed or not
+          // (a POV closed before Kendra took the name gets it once).
+          const ch = [];
+          const nm = text(rec.name ?? '', 200).trim();
+          if (nm && nm !== opp.name) {
+            ch.push(`Opportunity name: ${opp.name || '—'} → ${nm}`);
+            opp.name = nm;
+          }
+          const owner = text(rec.owner ?? '', 120).trim();
+          if (nm || owner) opp.salesforce = { ...(opp.salesforce ?? {}), ...(nm ? { name: nm } : {}), ...(owner ? { owner } : {}) };
+          opp.sfNamedAt = now;
+          if (ch.length) {
+            const what = text(`Salesforce: ${ch.join(' · ')} (from Salesforce)`, 400);
+            (opp.history ??= []).push({ at: now, by: '', byName, what });
+            this.onHistory?.({ opp, actor: null, what });
+            if (opp.history.length > HISTORY) opp.history = opp.history.slice(-HISTORY);
+          }
+          out.set(id, ch);
           continue;
         }
         opp.sfHeldAt = now;
@@ -483,6 +500,7 @@ export class Opportunities {
         this.onHistory?.({ opp, actor: null, what: text(what, 400) });
         if (opp.history.length > HISTORY) opp.history = opp.history.slice(-HISTORY);
       }
+      if (sfName) opp.sfNamedAt = now;
       out.set(id, changes);
     }
     this.#save(all);

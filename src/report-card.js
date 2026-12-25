@@ -62,7 +62,7 @@ export function figures(list, target, { now = Date.now() } = {}) {
   const span = quarterSpan(now);
   const today = dayOf(now);
   const inQ = (at) => at && at.slice(0, 10) >= span.start && at.slice(0, 10) <= span.end;
-  const brief = (opp, extra = {}) => ({ id: opp.id, customer: opp.customer, ownerId: opp.ownerId, acv: Number.isFinite(opp.acv) ? opp.acv : null, ...extra });
+  const brief = (opp, extra = {}) => ({ id: opp.id, customer: opp.customer, name: opp.name ?? '', ownerId: opp.ownerId, acv: Number.isFinite(opp.acv) ? opp.acv : null, ...extra });
   // One ACV per Salesforce opportunity, however many POVs share it (the others' count as none).
   const seenAcv = new Set();
   const counted = list.filter(({ opp }) => !opp.insightsOff).map((x) => {

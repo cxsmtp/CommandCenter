@@ -532,8 +532,8 @@ test('a completed or cancelled POV takes one Salesforce read after it closed, th
   assert.ok(!(await call('/meddic-gate')).body.batches.pov.some((b) => b.download.includes(ID)), 'not asked again');
   await upload('POV report.csv', csv([POV_HEAD, row('Northwind Done-RENAMED', 'Q3-2027')]));
   opp = (await call(`/opportunities/${id}`)).body.opportunity;
-  assert.equal(opp.name, 'Northwind Done-2027', 'left alone');
-  assert.equal(opp.closeQuarter, '2027-Q1');
+  assert.equal(opp.name, 'Northwind Done-RENAMED', 'its name is Salesforce\u2019s, closed or not');
+  assert.equal(opp.closeQuarter, '2027-Q1', 'everything else left alone');
   // Back in action: read as any other.
   assert.equal((await call(`/opportunities/${id}`, 'PATCH', { stage: 'technical' })).status, 200);
   await upload('POV report.csv', csv([POV_HEAD, row('Northwind Done-RENAMED', 'Q3-2027')]));

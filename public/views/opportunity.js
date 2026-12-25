@@ -1,5 +1,5 @@
 // One opportunity, from discovery to the outcome: the micro view a manager drills into and the SE works in.
-import { $, $$, esc, fmt, api, pngFromSvg, state, can, ago, when, day, tc, toast, attempt, download, copy, openDialog, closeDialog, formData, HEALTH, sevBar, sevLegend, progressBar, ring, scanTypeBadge, stageBadge, daysBadge, alertList, table, peopleOptions, reloadPeople, ask, quarterSelect, quarterLabel, acvText, acvInput, typeahead } from '../core.js';
+import { oppTitle, oppSub, $, $$, esc, fmt, api, pngFromSvg, state, can, ago, when, day, tc, toast, attempt, download, copy, openDialog, closeDialog, formData, HEALTH, sevBar, sevLegend, progressBar, ring, scanTypeBadge, stageBadge, daysBadge, alertList, table, peopleOptions, reloadPeople, ask, quarterSelect, quarterLabel, acvText, acvInput, typeahead } from '../core.js';
 
 const AM_ROLES = ['Account manager', 'Checkmarx sponsor'];
 const SE_ROLES = ['Solution engineer', 'Checkmarx technical lead'];
@@ -40,13 +40,13 @@ export async function renderOpportunity(main, id, tab, { crumbs, drawer = null }
   const o = d.opportunity;
   const r = d.row;
   const active = TABS.some(([k]) => k === (MOVED[tab] ?? tab)) ? MOVED[tab] ?? tab : 'overview';
-  crumbs(`<a href="#/dashboard">Portfolio</a> <span class="muted">/</span> <span class="chip" style="background:${tc(r.colour)}"></span> <b>${esc(o.customer)}</b>`);
+  crumbs(`<a href="#/dashboard">Portfolio</a> <span class="muted">/</span> <span class="chip" style="background:${tc(r.colour)}"></span> <b>${esc(oppTitle(o))}</b>`);
   const next = d.canEdit ? nextAction(d) : null;
   const links = [o.salesforceUrl ? `<a href="${esc(o.salesforceUrl)}" target="_blank" rel="noopener noreferrer">Salesforce ↗</a>` : '', o.sfTaskUrl ? `<a href="${esc(o.sfTaskUrl)}" target="_blank" rel="noopener noreferrer">SFDC task ↗</a>` : '', o.sharepointUrl ? `<a href="${esc(o.sharepointUrl)}" target="_blank" rel="noopener noreferrer">SharePoint ↗</a>` : '', o.tenant ? `<a href="${esc(o.tenant.baseUrl)}" target="_blank" rel="noopener noreferrer">Checkmarx One ↗</a>` : ''].filter(Boolean);
   main.innerHTML = `
     <div class="opp-top">
       <div class="grow">
-        <h1>${esc(o.customer)}</h1>
+        <h1>${esc(oppTitle(o))}</h1>${oppSub(o) ? `<div class="muted" style="margin-top:-2px">${esc(oppSub(o))}</div>` : ''}
         <div class="opp-line">
           ${d.canEdit ? `<label class="stage-pick" title="Move to another stage"><span class="sr">Stage</span><select id="stagePick">${Object.entries(state.meta.stages).map(([k, l]) => `<option value="${k}" ${k === o.stage ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>` : stageBadge(o.stage)}
           ${daysBadge(r)}${r.muted ? '<span class="badge">Muted</span>' : ''}${o.insightsOff ? '<span class="badge" title="Insights does not count this POV (••• to change)">Left out of Insights</span>' : ''}
@@ -315,7 +315,7 @@ async function revivePov(to = 'pov') {
 async function oppMenu() {
   const o = current.opportunity;
   await openDialog(
-    `<div class="dbody"><h2>${esc(o.customer)}</h2><nav class="more-list">
+    `<div class="dbody"><h2>${esc(oppTitle(o))}</h2><nav class="more-list">
       <button type="button" data-m="wizard"><span>Edit in the wizard</span><small class="muted">Every section: details, goals, toolchain, plan, criteria</small></button>
       <button type="button" data-m="edit"><span>Edit details</span><small class="muted">Name, dates, owner, Salesforce and SharePoint links</small></button>
       <button type="button" data-m="insights"><span>${o.insightsOff ? 'Count it in Insights again' : 'Leave out of Insights'}</span><small class="muted">${o.insightsOff ? 'It is left out of every Insights number now' : 'A test, internal or demo POV: it stays on the Portfolio, Insights does not count it'}</small></button>

@@ -1,4 +1,4 @@
-import { $, esc, api, state, can, local, toast, ago, attempt, openDialog, closeDialog, sheetsSettled, purgeDrafts } from './core.js';
+import { oppTitle, $, esc, api, state, can, local, toast, ago, attempt, openDialog, closeDialog, sheetsSettled, purgeDrafts } from './core.js';
 import { renderDashboard, redrawPortfolio } from './views/dashboard.js';
 import { renderOpportunity } from './views/opportunity.js';
 import { renderSettings, placeFields } from './views/settings.js';
@@ -427,7 +427,7 @@ async function refreshAllTenants() {
     bar.innerHTML = `<div class="rb-top"><b>${finished ? 'Every POV tenant read' : `Reading POV tenants… ${j.done} of ${j.total}`}</b><button type="button" class="btn sm ghost" aria-label="Close">✕</button></div>
       <div class="rb-track"><span style="width:${pct}%"></span></div>
       <div class="small">${j.ok} read${j.proven ? ` · <span class="ok-t">${j.proven} criteria newly proven</span>` : ''}${j.problems.length ? ` · <span class="bad-t">${j.problems.length} with a problem</span>` : ''}</div>
-      ${j.problems.length ? `<ul class="rb-list">${j.problems.map((p) => `<li><a href="#/opp/${encodeURIComponent(p.id)}/tenant">${esc(p.customer)}</a>: <b>${esc(KIND[p.kind] ?? p.kind)}</b> <span class="muted small">${esc(p.message)}</span></li>`).join('')}</ul>` : ''}`;
+      ${j.problems.length ? `<ul class="rb-list">${j.problems.map((p) => `<li><a href="#/opp/${encodeURIComponent(p.id)}/tenant">${esc(oppTitle(p))}</a>: <b>${esc(KIND[p.kind] ?? p.kind)}</b> <span class="muted small">${esc(p.message)}</span></li>`).join('')}</ul>` : ''}`;
     bar.querySelector('button').addEventListener('click', () => bar.remove());
   };
   draw(job);
@@ -756,7 +756,7 @@ async function urgentAtSignIn() {
     sessionStorage.setItem('cc.trialAsked', u.id);
     openDialog(`<h2 class="bad-t">Create the POC task in Salesforce now</h2>
       <p>The trial is running in Salesforce, but the opportunity has no POC task, so the POV is not on record:</p>
-      <ul>${hit.map((p) => `<li><a href="#/opp/${encodeURIComponent(p.id)}" data-close>${esc(p.customer)}</a></li>`).join('')}</ul>
+      <ul>${hit.map((p) => `<li><a href="#/opp/${encodeURIComponent(p.id)}" data-close>${esc(oppTitle(p))}</a></li>`).join('')}</ul>
       <p class="small muted">Open the opportunity in Salesforce and create its POC task (Subject with POC, assigned to you, with its start and end dates). Kendra sees it at the next Salesforce read.</p>
       <div class="dialog-actions"><button class="btn" data-close>Later</button><a class="btn primary" href="#/todo" data-close>Open my to-do list</a></div>`);
     $('#dialog').querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => closeDialog()));

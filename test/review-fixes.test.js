@@ -47,3 +47,21 @@ test('close date and closing quarter in different quarters is flagged; the accou
   const ok = gaps({ stage: 'pov', customer: 'Northwind', closeQuarter: '2027-Q1', salesforce: { closeDate: '2027-01-15', account: 'Northwind Inc', stage: 'Technical Validation' }, stakeholders: [] }, {});
   assert.ok(!ok.some((x) => ['close-quarter', 'sf-account'].includes(x.key)));
 });
+
+test('a closed POV, read no more, still takes its name and owner from Salesforce, and nothing else', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { Opportunities } = await import('../src/opportunities.js');
+  const { Db } = await import('../src/db.js');
+  const db = new Db(fs.mkdtempSync(path.join(os.tmpdir(), 'k-nm-')));
+  const at = new Date().toISOString();
+  db.write('opportunities', [{ id: 'p1', customer: 'Northwind', name: 'Typed name', stage: 'cancelled', closeQuarter: '2026-Q1', sfHeldAt: at, salesforce: { id: '006AB000001AAAA', stage: 'Closed Lost' }, history: [] }]);
+  const opps = new Opportunities(db, { users: { get: () => null }, catalog: {} });
+  opps.setSalesforce([{ id: 'p1', rec: { id: '006AB000001AAAA', name: 'Northwind - CxOne 2026', owner: 'Ann Owner', stage: 'Closed Lost', closeQuarter: '2026-Q4' } }], { columns: ['id', 'name', 'owner', 'stage', 'closeQuarter'] }, 'Admin');
+  const after = db.read('opportunities', []).find((x) => x.id === 'p1');
+  assert.equal(after.name, 'Northwind - CxOne 2026');
+  assert.equal(after.salesforce.owner, 'Ann Owner');
+  assert.ok(after.sfNamedAt);
+  assert.equal(after.closeQuarter, '2026-Q1', 'nothing else');
+});

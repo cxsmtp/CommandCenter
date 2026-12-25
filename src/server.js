@@ -1531,10 +1531,11 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const povs = scope.map((o) => {
         const d = gateDecide(o);
         const sfId = opportunityIdOf(o.salesforceUrl) || o.salesforce?.id || '';
-        return { id: o.id, customer: o.customer, owner: users.get(o.ownerId)?.name ?? '', stage: STAGES[o.stage], state: d.state, why: d.why, disabled: (gate.pov(o.id).disabled ?? []).length, override: d.override, meddic: { known: d.meddic.known, filled: d.meddic.filled, total: d.meddic.total, at: d.meddic.at }, sfId, links: { pov: reportLink(sfReports().pov, sfId), meddic: reportLink(sfReports().meddic, sfId) } };
+        return { id: o.id, customer: o.customer, name: o.name ?? '', owner: users.get(o.ownerId)?.name ?? '', stage: STAGES[o.stage], state: d.state, why: d.why, disabled: (gate.pov(o.id).disabled ?? []).length, override: d.override, meddic: { known: d.meddic.known, filled: d.meddic.filled, total: d.meddic.total, at: d.meddic.at }, sfId, links: { pov: reportLink(sfReports().pov, sfId), meddic: reportLink(sfReports().meddic, sfId) } };
       });
       // A POV that is over and already read once after it closed is not asked again (Salesforce would not change it).
-      const held = new Set(scope.filter((o) => sfHeld(o)).map((o) => o.id));
+      // One that has not had its name from Salesforce yet is asked once more, for the name alone.
+      const held = new Set(scope.filter((o) => sfHeld(o) && o.sfNamedAt).map((o) => o.id));
       for (const p of povs) p.held = held.has(p.id);
       const ids = povs.filter((p) => !p.held).map((p) => p.sfId);
       // The trials not in Kendra are asked of the POV report too: it says whether each has its POC task.
@@ -1558,7 +1559,10 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         return { ...r, link: oppLinkOf(r.id), pov: pov ? { id: pov.id, customer: pov.customer, link: linkTo(`opp/${pov.id}`) } : null, seUser: se ? { id: se.id, name: se.name, mine: Boolean(canGive) } : null, running: trialRunning(r.trialStatus), taskState: trialTaskOf(r, pov), dismissed: t.dismissed?.[r.id.slice(0, 15)] ?? null };
       });
       const team = users.list().filter((u) => u.active !== false && (u.id === user.id || users.isBelow(user, u.id) || user.role === 'admin')).map((u) => ({ id: u.id, name: u.name }));
-      return send(res, 200, { at: t.at, by: t.by, configured: Boolean(sfReports().trials?.url), rows, team });
+      // The last time the trials report was asked for, and what came of it (from the Salesforce log), so an empty tab says why.
+      const tries = db.read('sflog', []).filter((l) => /trials report/i.test(l.text));
+      const lastTry = tries.length ? { at: tries.at(-1).at, level: tries.at(-1).level, text: tries.at(-1).text.replace(/^[^:]+: /, '').slice(0, 300) } : null;
+      return send(res, 200, { at: t.at, by: t.by, configured: Boolean(sfReports().trials?.url), rows, team, lastTry });
     }
     if (route === 'POST /salesforce/trials') {
       if (!readsSalesforce(user)) throw fail(403, 'The trials backlog is for Admins and managers.');
@@ -2743,7 +2747,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         g.acv += r.acv ?? 0;
         if (['proven', 'successful'].includes(st)) g.acvProven += r.acv ?? 0;
         if (r.stage === 'pov' && r.daysLeft !== null && r.daysLeft < 0) g.late += 1;
-        g.list.push({ id: r.id, customer: r.customer, owner: r.owner.name, status: st, label: r.status?.label ?? '', tone: r.status?.tone ?? '', stage: r.stage, acv: r.acv ?? null });
+        g.list.push({ id: r.id, customer: r.customer, name: r.name ?? '', owner: r.owner.name, status: st, label: r.status?.label ?? '', tone: r.status?.tone ?? '', stage: r.stage, acv: r.acv ?? null });
       }
       // POV focus: the POVs by the primary solution on their POV task in Salesforce, with the secondary as the pair.
       const focus = new Map();
@@ -2766,7 +2770,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         if (!['won', 'lost', 'cancelled'].includes(r.stage) && !sfStageClosed(r.sf?.stage)) g.acv += r.acv ?? 0;
         if (r.stage === 'won') g.acvWon += r.acv ?? 0;
         if (sec) g.pairs[sec] = (g.pairs[sec] ?? 0) + 1;
-        g.list.push({ id: r.id, customer: r.customer, owner: r.owner.name, stage: r.stage, secondary: sec, acv: r.acv ?? null, label: r.status?.label ?? '', tone: r.status?.tone ?? '' });
+        g.list.push({ id: r.id, customer: r.customer, name: r.name ?? '', owner: r.owner.name, stage: r.stage, secondary: sec, acv: r.acv ?? null, label: r.status?.label ?? '', tone: r.status?.tone ?? '' });
       }
       const byFocus = [...focus.values()].map((g) => ({ ...g, pairs: Object.entries(g.pairs).sort((a, b) => b[1] - a[1]).map(([name, n]) => ({ name, n })) })).sort((a, b) => (a.solution ? 0 : 1) - (b.solution ? 0 : 1) || b.povs - a.povs);
       const byQuarter = [...quarters.values()].map((g) => ({ ...g, acv: Math.round(g.acv) })).sort((a, b) => (a.quarter || '9999').localeCompare(b.quarter || '9999'));
@@ -2882,7 +2886,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const shape = (list) =>
         list
           .filter((p) => p.items.length)
-          .map((p) => ({ id: p.id, customer: p.customer, stage: p.stage, late: p.late, items: p.items.map(({ level, key, text, action, tab }) => ({ level, key, text, action, step: title[guideStepOf(key)] ?? 'Other', href: `#/opp/${encodeURIComponent(p.id)}/${tab}${/\(Edit details\)\s*$/.test(action) ? '?edit=1' : ''}` })) }))
+          .map((p) => ({ id: p.id, customer: p.customer, name: p.name ?? '', stage: p.stage, late: p.late, items: p.items.map(({ level, key, text, action, tab }) => ({ level, key, text, action, step: title[guideStepOf(key)] ?? 'Other', href: `#/opp/${encodeURIComponent(p.id)}/${tab}${/\(Edit details\)\s*$/.test(action) ? '?edit=1' : ''}` })) }))
           .sort((a, b) => b.items.filter((i) => i.level === 'bad').length - a.items.filter((i) => i.level === 'bad').length || b.items.length - a.items.length || String(a.customer).localeCompare(String(b.customer)));
       const povs = shape(t.povs);
       // A manager also sees what each SE under them has to put right: one bucket per SE, most to do first.
@@ -2983,7 +2987,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         const e = monitor.live(o.id).error;
         const fresh = opps.get(o.id);
         job.proven += Math.max(0, (fresh?.criteria ?? []).filter((c) => c.status === 'met' && c.statusSource === 'tenant').length - (provenBefore.get(o.id) ?? 0));
-        if (e && Date.parse(e.at) >= Date.parse(job.startedAt)) job.problems.push({ id: o.id, customer: o.customer, kind: e.kind || 'read', message: e.message });
+        if (e && Date.parse(e.at) >= Date.parse(job.startedAt)) job.problems.push({ id: o.id, customer: o.customer, name: o.name ?? '', kind: e.kind || 'read', message: e.message });
         else job.ok += 1;
         job.done += 1;
       };
@@ -4107,6 +4111,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     const povs = open.map(({ opp, row: r }) => ({
       id: opp.id,
       customer: opp.customer,
+      name: opp.name ?? '',
       stage: opp.stage,
       link: linkTo(`opp/${opp.id}`),
       late: Boolean(opp.stage === 'pov' && opp.endDate && r.daysLeft !== null && r.daysLeft < 0),

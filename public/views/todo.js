@@ -1,7 +1,7 @@
 // To do: where an SE lands when they sign in. Every POV of theirs with something to put right, most urgent first, each
 // thing with one button that opens the very place it is done. The same checks as the daily email (GET /todo), so
 // what is done here is gone from the list (and from the email) as soon as it is saved.
-import { esc, api, state, stageBadge, download, toast, attempt } from '../core.js';
+import { oppTitle, esc, api, state, stageBadge, download, toast, attempt } from '../core.js';
 
 let last = null;
 const ARROW = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
@@ -35,7 +35,7 @@ function itemHtml(i, first, oppId, other = false) {
 /** One POV's card: its name, stage, whether it is late, and what is to be put right. */
 function povCard(p, mkItem) {
   return `<section class="panel td-pov">
-        <header><a href="#/opp/${encodeURIComponent(p.id)}" class="td-name">${esc(p.customer)}</a>${stageBadge(p.stage)}${p.late ? '<span class="badge bad">Past its end date</span>' : ''}<span class="td-n">${p.items.length}</span></header>
+        <header><a href="#/opp/${encodeURIComponent(p.id)}" class="td-name">${esc(oppTitle(p))}</a>${stageBadge(p.stage)}${p.late ? '<span class="badge bad">Past its end date</span>' : ''}<span class="td-n">${p.items.length}</span></header>
         <ul class="td-list">${p.items.map(mkItem).join('')}</ul>
       </section>`;
 }
@@ -98,7 +98,7 @@ function pageHtml(d) {
         return h;
       });
       return `<section class="panel td-pov">
-        <header><a href="#/opp/${encodeURIComponent(p.id)}" class="td-name">${esc(p.customer)}</a>${stageBadge(p.stage)}${p.late ? '<span class="badge bad">Past its end date</span>' : ''}<span class="td-n">${p.items.length}</span></header>
+        <header><a href="#/opp/${encodeURIComponent(p.id)}" class="td-name">${esc(oppTitle(p))}</a>${stageBadge(p.stage)}${p.late ? '<span class="badge bad">Past its end date</span>' : ''}<span class="td-n">${p.items.length}</span></header>
         <ul class="td-list">${items.join('')}</ul>
       </section>`;
     })
