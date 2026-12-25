@@ -6,6 +6,16 @@ import { esc, api, attempt, ask, table, state, peopleOptions, toast, acvText } f
 let cache = null;
 let cacheAt = 0;
 let showSet = false;
+/** The panel as last drawn: the Portfolio draws it at once on a redraw, so the page keeps its height and its place. */
+let lastHtml = '';
+export const trialsDrawn = () => lastHtml;
+/** Redraws after an action without the page moving. */
+const stay = async (fn) => {
+  const y = scrollY;
+  await fn();
+  if (Math.abs(scrollY - y) > 1) scrollTo(0, y);
+  requestAnimationFrame(() => Math.abs(scrollY - y) > 1 && scrollTo(0, y));
+};
 
 const load = async (fresh = false) => {
   if (!fresh && cache && Date.now() - cacheAt < 60_000) return cache;
@@ -43,6 +53,7 @@ export async function trialsBacklog(box, { always = false } = {}) {
   if (!box) return;
   const role = state.session?.user?.role;
   if (!['team_lead', 'leader', 'vp', 'admin'].includes(role)) return;
+  const y = scrollY;
   const d = await load();
   if (d.denied || !box.isConnected) return;
   const open = d.rows.filter((r) => !r.pov && !r.dismissed);
@@ -60,6 +71,7 @@ export async function trialsBacklog(box, { always = false } = {}) {
                 : `<p style="margin:0"><b>Every trial is in Kendra.</b> <span class="muted">${d.rows.length} opportunit${d.rows.length === 1 ? 'y' : 'ies'} with a trial in the trials report, read ${esc(new Date(d.at).toLocaleString())}${d.by ? ` by ${esc(d.by)}` : ''}; each is a POV in Kendra (matched by its Salesforce opportunity ID).</span></p>`
         }</div></section>`
       : '';
+    lastHtml = box.innerHTML;
     return;
   }
   const noTask = open.filter((r) => r.running && r.taskState === 'no').length;
@@ -91,12 +103,14 @@ export async function trialsBacklog(box, { always = false } = {}) {
       ${table('trials-backlog', cols, shown, { rowAttrs: (r) => (r.running && r.taskState === 'no' && !r.dismissed ? 'class="row-bad"' : ''), empty: showSet ? 'Nothing set aside.' : 'Every trial is in Kendra.' })}
       ${setAside.length || showSet ? `<div><button class="btn sm ghost" data-trial="toggle">${showSet ? `Back to the trials not in Kendra (${open.length})` : `Set aside (${setAside.length})`}</button></div>` : ''}
     </div></section>`;
+  lastHtml = box.innerHTML;
+  if (Math.abs(scrollY - y) > 1) scrollTo(0, y);
   box.querySelectorAll('[data-trial]').forEach((b) =>
     b.addEventListener('click', async () => {
       const act = b.dataset.trial;
       if (act === 'toggle') {
         showSet = !showSet;
-        return trialsBacklog(box);
+        return stay(() => trialsBacklog(box));
       }
       const row = d.rows.find((r) => r.id === b.dataset.id);
       if (act === 'dismiss') {
@@ -104,15 +118,19 @@ export async function trialsBacklog(box, { always = false } = {}) {
         if (why === null) return;
         return attempt(async () => {
           await api('/salesforce/trials', { method: 'POST', body: { id: row.id, act, why } });
-          await load(true);
-          await trialsBacklog(box);
+          await stay(async () => {
+            await load(true);
+            await trialsBacklog(box);
+          });
         }, 'Set aside');
       }
       if (act === 'restore')
         return attempt(async () => {
           await api('/salesforce/trials', { method: 'POST', body: { id: row.id, act } });
-          await load(true);
-          await trialsBacklog(box);
+          await stay(async () => {
+            await load(true);
+            await trialsBacklog(box);
+          });
         }, 'Put back');
       const ownerId = box.querySelector(`[data-trial-se="${CSS.escape(row.id)}"]`)?.value || row.seUser?.id || '';
       if (act === 'disable') {
@@ -123,8 +141,10 @@ export async function trialsBacklog(box, { always = false } = {}) {
         }
         return attempt(async () => {
           const r = await api('/salesforce/trials', { method: 'POST', body: { id: row.id, act, seId: ownerId } });
-          await load(true);
-          await trialsBacklog(box);
+          await stay(async () => {
+            await load(true);
+            await trialsBacklog(box);
+          });
           toast(`${r.se} has it on their to-do list`);
         });
       }
@@ -135,8 +155,10 @@ export async function trialsBacklog(box, { always = false } = {}) {
       }
       attempt(async () => {
         const r = await api('/salesforce/trials', { method: 'POST', body: { id: row.id, act: 'add', ownerId } });
-        await load(true);
-        await trialsBacklog(box);
+        await stay(async () => {
+          await load(true);
+          await trialsBacklog(box);
+        });
         if (r.noTask) toast(`${row.account} is in Kendra. No POC task in Salesforce yet: its SE is asked to create it at their next sign-in.`);
         document.dispatchEvent(new CustomEvent('cc:rerender'));
       }, `${row.account} added to Kendra`);

@@ -1,7 +1,7 @@
 // The portfolio: every opportunity the viewer can see, most urgent first, each saying in one line what is going on.
 // Three numbers to narrow it, a search, and the rest of the filters in one sheet.
 import { reportCardHtml, wireReportCard } from './report-card.js';
-import { trialsBacklog, trialsCount } from './trials-backlog.js';
+import { trialsBacklog, trialsCount, trialsDrawn } from './trials-backlog.js';
 import { oppTitle, oppSub, esc, fmt, api, state, local, openDialog, closeDialog, download, attempt, ago, when, day, KIND, scanTypeBadge, stageBadge, daysBadge, peopleOptions, can, quarterLabel, quarterOf, acvText, acvInput, quarterSelect, nameChip, typeahead, toast } from '../core.js';
 
 // Whole calendar days from today (UTC) to a date: 27 Nov → 18 Dec is 21, whatever the hour.
@@ -147,7 +147,7 @@ function paint(main, owner) {
       <button class="btn ghost" data-act="tools" aria-label="More actions">•••</button>
     </div>
     ${filters.length ? `<div class="chips">${filters.map(([k, label]) => `<button class="chip-x" data-clear="${k}" aria-label="Remove filter ${esc(label)}">${esc(label)}</button>`).join('')}</div>` : ''}
-    ${onTrials ? '<div id="trialsBacklog"></div>' : table ? tableHtml(all, everyRow.length) : `<div class="list-scroll">${all.length ? groupedRows(all) : `<div class="panel empty-line" style="padding:16px">${ui.focus || filters.length || q ? 'Nothing matches. <button class="btn sm" data-act="reset">Show everything</button>' : `Nothing ${ptab === 'progress' ? 'in progress' : ptab === 'planned' ? 'planned or on hold' : ptab === 'all' ? 'yet' : ptab === 'gated' ? 'held by the MEDDIC gate: every POV it covers has MEDDIC acceptable' : 'completed or cancelled'}.`}</div>`}</div>`}`;
+    ${onTrials ? `<div id="trialsBacklog">${trialsDrawn()}</div>` : table ? tableHtml(all, everyRow.length) : `<div class="list-scroll">${all.length ? groupedRows(all) : `<div class="panel empty-line" style="padding:16px">${ui.focus || filters.length || q ? 'Nothing matches. <button class="btn sm" data-act="reset">Show everything</button>' : `Nothing ${ptab === 'progress' ? 'in progress' : ptab === 'planned' ? 'planned or on hold' : ptab === 'all' ? 'yet' : ptab === 'gated' ? 'held by the MEDDIC gate: every POV it covers has MEDDIC acceptable' : 'completed or cancelled'}.`}</div>`}</div>`}`;
   wire(main, { owner, regions });
   wireReportCard(main, o.reportCard, { rows: o.rows, onSe: (id, open) => { if (id) ui.owner = id; else ui.rcOpen = open; save(); if (id) redraw(); } });
   if (onTrials) trialsBacklog(main.querySelector('#trialsBacklog'), { always: true });

@@ -2,6 +2,10 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.225 · 2026-12-25
+
+- **Trials not in Kendra keeps your place.** Add to Kendra, Set aside and Put back no longer send the page back to the top: the list stays drawn while it refreshes.
+
 ## 1.0.224 · 2026-12-25
 
 - **Technical status follows the team's process (SFDC Technical Status Update).**
