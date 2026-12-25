@@ -31,7 +31,7 @@ export function proofKind(c) {
  * @param {Array} o.screenshots   [{ caption, data: 'image/png;base64,…' }]
  * @param {string} o.stamp        when it was made, as the file name says it
  */
-export function evidencePack(opp, { owner, timeline = () => [], screenshots = [], org = 'Kendra', stamp = '', categories = CATEGORIES } = {}) {
+export function evidencePack(opp, { owner, timeline = () => [], screenshots = [], org = 'Kendra', stamp = '', categories = CATEGORIES, accountManager = '' } = {}) {
   const catLabel = Object.fromEntries([...categories, ['custom', 'Other']]);
   const p = progressOf(opp);
   const list = (opp.criteria ?? []).filter((c) => c.status !== 'na');
@@ -114,7 +114,7 @@ export function evidencePack(opp, { owner, timeline = () => [], screenshots = []
 <header>
   <div class="muted">Checkmarx One proof of value · evidence pack</div>
   <h1>${esc(opp.customer)}</h1>
-  <div class="muted">${esc(STAGES[opp.stage] ?? '')} · ${opp.startDate ? `${day(opp.startDate)}${opp.endDate ? ` – ${day(opp.endDate)}` : ''}` : ''} · ${povTeam(opp, owner).map((x) => esc(x.name)).join(', ')}${stamp ? ` · prepared ${esc(stamp)}` : ''}</div>
+  <div class="muted">${esc(STAGES[opp.stage] ?? '')} · ${opp.startDate ? `${day(opp.startDate)}${opp.endDate ? ` – ${day(opp.endDate)}` : ''}` : ''} · ${povTeam(opp, owner, accountManager).map((x) => esc(x.name)).join(', ')}${stamp ? ` · prepared ${esc(stamp)}` : ''}</div>
 </header>
 <div class="answer">
   <div><b>${met.length} / ${list.length}</b>criteria proven</div>

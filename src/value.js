@@ -40,8 +40,9 @@ export function cleanRates(b = {}) {
     const v = Number(b[k]);
     if (Number.isFinite(v) && v >= lo && v <= hi) out[k] = v;
   }
+  // Every amount in Kendra is in US dollars: a rate is only ever set in USD (one set earlier in another stays as it was).
   const c = String(b.currency ?? '').trim().toUpperCase();
-  if (/^[A-Z]{3}$/.test(c)) out.currency = c;
+  if (c === 'USD') out.currency = c;
   return out;
 }
 

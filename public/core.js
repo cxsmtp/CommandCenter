@@ -568,7 +568,8 @@ export function quarterSelect(name, value = '') {
 }
 
 /** An ACV in US dollars as people read it: "$120K", "$1,250K"; under a thousand "$800". */
-export const acvText = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? '' : Number(v) >= 1000 ? `$${(Number(v) / 1000).toLocaleString('en-US', { maximumFractionDigits: 1 })}K` : `$${Math.round(Number(v))}`);
+// The one way money is written everywhere: US dollars, $940, $102.2K, $1.2M.
+export const acvText = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? '' : Number(v) >= 1e6 ? `$${(Number(v) / 1e6).toLocaleString('en-US', { maximumFractionDigits: 1 })}M` : Number(v) >= 1000 ? `$${(Number(v) / 1000).toLocaleString('en-US', { maximumFractionDigits: 1 })}K` : `$${Math.round(Number(v))}`);
 /** The same for a form field: "120K". */
 export const acvInput = (v) => (v === null || v === undefined || v === '' ? '' : Number(v) >= 1000 ? `${Number(v) / 1000}K` : String(v));
 

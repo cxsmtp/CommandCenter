@@ -55,7 +55,7 @@ import { canPreview, previewDeck, fingerprint, prunePreviews, previewProblem } f
 import { lockDataDir, preflight, AdminAlerts, ErrorLog, verifyManifest } from './stability.js';
 import { readApma, cleanApma, forAnotherCustomer } from './apma.js';
 import { TOOLCHAIN, POV_ROLES, PLAN_DEFAULTS, DEVSECOPS, AM_ROLES } from './toolchain.js';
-import { gaps, rollups, dayReading, insightsMore } from './insights.js';
+import { gaps, rollups, dayReading, insightsMore, acvOnce } from './insights.js';
 import { povStatus, STATUSES } from './pov-status.js';
 import { readable as auditReadable, merged as auditMerged } from './audit-view.js';
 import { reportCard, targetOf, cleanTarget, quarterSpan } from './report-card.js';
@@ -1013,15 +1013,14 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         }
         if (am) return { name: am.name, email: am.email ?? '', title: am.title ?? '', id: am.id, from: 'team' };
         const ftrAm = ftrAccountManagerOf(opp);
-        if (ftrAm) return { name: ftrAm, from: 'ftr' };
-        return opp.salesforce?.owner ? { name: String(opp.salesforce.owner), from: 'report' } : null;
+        return ftrAm ? { name: ftrAm, from: 'ftr' } : null;
       })(),
       acv: Number.isFinite(opp.acv) ? opp.acv : null,
       managerOpen: (opp.managerNotes ?? []).filter((n) => !n.done).length,
       apma: opp.apma ? { file: Boolean(opp.apma.file), at: opp.apma.file?.at ?? null, name: opp.apma.file?.name ?? '' } : null,
       outcome: opp.outcome ? { result: opp.outcome.result, reason: opp.outcome.reason ?? '' } : null,
       sharepointUrl: opp.sharepointUrl,
-      sf: opp.salesforce ? { stage: opp.salesforce.stage ?? '', amount: opp.salesforce.amount ?? null, closeDate: opp.salesforce.closeDate ?? '', probability: opp.salesforce.probability ?? null, forecast: opp.salesforce.forecast ?? '', nextStep: opp.salesforce.nextStep ?? '', reportAt: opp.salesforce.reportAt, source: opp.salesforce.source } : null,
+      sf: opp.salesforce ? { stage: opp.salesforce.stage ?? '', closeDate: opp.salesforce.closeDate ?? '', probability: opp.salesforce.probability ?? null, forecast: opp.salesforce.forecast ?? '', nextStep: opp.salesforce.nextStep ?? '', reportAt: opp.salesforce.reportAt, source: opp.salesforce.source } : null,
       tenant: publicOpp(opp).tenant,
       progress: progressOf(opp),
       live,
@@ -2718,7 +2717,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const o = overview(user, url.searchParams);
       const region = url.searchParams.get('region');
       // POVs left out of Insights (tests, internal, demos) count nowhere here.
-      const counted = o.rows.filter((r) => !r.insightsOff);
+      // One ACV per Salesforce opportunity, however many POVs share it.
+      const counted = acvOnce(o.rows.filter((r) => !r.insightsOff));
       const rows = region ? counted.filter((r) => inRegion(r.region, region)) : counted;
       recordReading();
       const more = insightsMore(rows, { oppOf: (id) => opps.get(id), catalog, history: db.read('insightsHistory', {}) });
@@ -2734,14 +2734,12 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const quarters = new Map();
       for (const r of rows.filter((x) => !['won', 'lost', 'cancelled'].includes(x.stage) && !sfStageClosed(x.sf?.stage))) {
         const k = r.closeQuarter || '';
-        if (!quarters.has(k)) quarters.set(k, { quarter: k, povs: 0, running: 0, amount: 0, acv: 0, acvProven: 0, late: 0, status: {}, list: [] });
+        if (!quarters.has(k)) quarters.set(k, { quarter: k, povs: 0, running: 0, acv: 0, acvProven: 0, late: 0, status: {}, list: [] });
         const g = quarters.get(k);
         g.povs += 1;
         if (r.stage === 'pov') g.running += 1;
         const st = r.status?.key ?? '';
         g.status[st] = (g.status[st] ?? 0) + 1;
-        // Money is the ACV in US dollars (ACV converted), never Salesforce's Amount in the deal's own currency.
-        g.amount += r.acv ?? 0;
         g.acv += r.acv ?? 0;
         if (['proven', 'successful'].includes(st)) g.acvProven += r.acv ?? 0;
         if (r.stage === 'pov' && r.daysLeft !== null && r.daysLeft < 0) g.late += 1;
@@ -2764,13 +2762,14 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
           g.finished += 1;
           if (['proven', 'successful'].includes(st) || r.stage === 'won') g.proven += 1;
         }
-        g.acv += r.acv ?? 0;
+        // ACV open: the same rule as every ACV sum (not won, lost or cancelled, nor closed in Salesforce).
+        if (!['won', 'lost', 'cancelled'].includes(r.stage) && !sfStageClosed(r.sf?.stage)) g.acv += r.acv ?? 0;
         if (r.stage === 'won') g.acvWon += r.acv ?? 0;
         if (sec) g.pairs[sec] = (g.pairs[sec] ?? 0) + 1;
         g.list.push({ id: r.id, customer: r.customer, owner: r.owner.name, stage: r.stage, secondary: sec, acv: r.acv ?? null, label: r.status?.label ?? '', tone: r.status?.tone ?? '' });
       }
       const byFocus = [...focus.values()].map((g) => ({ ...g, pairs: Object.entries(g.pairs).sort((a, b) => b[1] - a[1]).map(([name, n]) => ({ name, n })) })).sort((a, b) => (a.solution ? 0 : 1) - (b.solution ? 0 : 1) || b.povs - a.povs);
-      const byQuarter = [...quarters.values()].map((g) => ({ ...g, amount: Math.round(g.amount) })).sort((a, b) => (a.quarter || '9999').localeCompare(b.quarter || '9999'));
+      const byQuarter = [...quarters.values()].map((g) => ({ ...g, acv: Math.round(g.acv) })).sort((a, b) => (a.quarter || '9999').localeCompare(b.quarter || '9999'));
       return send(res, 200, { at: o.at, ...rollups(rows, { teamOf, regionOf: salesRegionOf }), more, effectiveness, effectivenessParts: EFFECTIVENESS_PARTS, badges: BADGES, byQuarter, byFocus, statuses: STATUSES.map(([key, label, tone]) => ({ key, label, tone })), leftOut: o.rows.filter((r) => r.insightsOff).length, regionsSeen: regionsSeen(counted), regions: settings().salesRegions?.length ? settings().salesRegions : [...new Set(o.rows.map((r) => r.region).filter(Boolean))].sort() });
     }
     // Notes from the SE's manager on a POV: an action for the SE; the SE marks it done and replies.
@@ -3761,7 +3760,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       if (sub === 'evidence-pack' && m === 'GET') {
         const opp = viewOpp(user, id);
         const stamp = stampOf(new Date(), url.searchParams.get('tz'));
-        const html = evidencePack(opp, { owner: users.get(opp.ownerId), timeline: (c) => timelineWithNames(c, opp), screenshots: shotsOf(opp), org: settings().orgName, stamp, categories: catalog.categories() });
+        const html = evidencePack(opp, { accountManager: ftrAccountManagerOf(opp) ?? '', owner: users.get(opp.ownerId), timeline: (c) => timelineWithNames(c, opp), screenshots: shotsOf(opp), org: settings().orgName, stamp, categories: catalog.categories() });
         if (url.searchParams.get('download')) {
           audit.record(user, 'opportunity', `Downloaded the evidence pack (${opp.customer})`, { oppId: id });
           return file(res, `${opp.customer} - POV evidence pack ${stamp}.html`, 'text/html; charset=utf-8', html, { 'Cache-Control': 'no-store' });
@@ -3770,7 +3769,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       }
       if (sub === 'report' && m === 'GET') {
         const opp = viewOpp(user, id);
-        const html = successReport(opp, { owner: users.get(opp.ownerId), live: opp.tenant ? monitor.live(id) : null, evidence: evidenceOf(opp), org: settings().orgName, categories: catalog.categories() });
+        const html = successReport(opp, { accountManager: ftrAccountManagerOf(opp) ?? '', owner: users.get(opp.ownerId), live: opp.tenant ? monitor.live(id) : null, evidence: evidenceOf(opp), org: settings().orgName, categories: catalog.categories() });
         if (url.searchParams.get('download')) return file(res, `${opp.customer} - POV success criteria ${stampOf(new Date(), url.searchParams.get('tz'))}.html`, 'text/html; charset=utf-8', html, { 'Cache-Control': 'no-store' });
         return send(res, 200, html, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:" });
       }
@@ -3922,7 +3921,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       customer: opp.customer,
       name: opp.name,
       owner: users.get(opp.ownerId),
-      team: povTeam(opp, users.get(opp.ownerId)),
+      team: povTeam(opp, users.get(opp.ownerId), ftrAccountManagerOf(opp) ?? ''),
       startDate: opp.startDate,
       endDate: opp.endDate,
       stage: opp.stage,
@@ -4069,7 +4068,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   const sfTodos = (opp, se, now) => [...hygieneOf(opp, now), ...(sfStageClosed(opp.salesforce?.stage) ? [] : sfTodosOf(opp, se, now))];
   const sfTodosOf = (opp, se, now) => {
     if (!opp.salesforce || ['won', 'lost', 'cancelled'].includes(opp.stage)) return [];
-    return sfFlagsOf(opp.salesforce, { running: opp.stage === 'pov', ownerName: se.name, now, tenant: opp.tenant ? monitor.tenantLife(opp.id) : null, stage: opp.stage, hasApma: hasApmaOf(opp) })
+    // A completed POV is not asked for what comes before or during it (MEDDIC, the toolchain on the POV task).
+    return sfFlagsOf(opp.salesforce, { running: opp.stage === 'pov', ownerName: se.name, now, tenant: opp.tenant ? monitor.tenantLife(opp.id) : null, stage: opp.stage, hasApma: hasApmaOf(opp) }).filter((f) => opp.stage !== 'completed' || !['meddic', 'tools'].includes(f.key))
       .filter((f) => f.key !== 'se')
       .map((f) => ({ ...f, action: f.action ?? SF_TODO_ACTION, tab: 'sfdc' }));
   };

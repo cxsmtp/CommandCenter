@@ -1,7 +1,7 @@
 // SFDC data, a POV's tab: what the Salesforce reports say about it (the POV task and MEDDIC), each MEDDIC field judged
 // (filled with real detail, or not), what needs attention, and the MEDDIC gate: whether the customer's users are
 // disabled in the POV tenant, and the SE's override (a reason and the date, at most 3 days ahead).
-import { esc, api, toast, attempt, when, day, ask } from '../core.js';
+import { esc, api, toast, attempt, when, day, ask, acvText } from '../core.js';
 
 export function sfdcTab() {
   return '<div id="sfdcTab"><section class="panel"><div class="body"><p class="muted" style="margin:0">Reading the Salesforce data…</p></div></section></div>';
@@ -46,7 +46,7 @@ const POV_FIELDS = [
   ['Development languages', (s) => s.languages],
   ['Success criteria met', (s) => s.successMet],
 ];
-const money = (n) => (Number.isFinite(n) ? `USD ${Math.round(n).toLocaleString('en')}` : '');
+const money = (n) => (Number.isFinite(n) ? acvText(n) || '$0' : '');
 const para = (v) => esc(String(v ?? '')).replace(/\n/g, '<br>');
 
 export async function mountSfdc(box, oppId) {

@@ -99,10 +99,12 @@ export const demoText = (c) => {
   return ['Demonstrated by the SE', d.date && `on ${d.date}`, d.environment && `in ${d.environment}`, d.attendees && `seen by ${d.attendees}`, d.recordingUrl && `recording: ${d.recordingUrl}`].filter(Boolean).join(' ');
 };
 /** The Checkmarx side's POV team: the account manager, then the opportunity's SE, then any other SEs. */
-export function povTeam(opp, owner) {
+export function povTeam(opp, owner, accountManager = '') {
   const internal = (opp.stakeholders ?? []).filter((p) => p.side === 'internal' && p.inDeck !== false);
   const same = (p) => owner?.email && p.email && p.email.toLowerCase() === owner.email.toLowerCase();
-  const am = internal.find((p) => ['Account manager', 'Checkmarx sponsor'].includes(p.povRole) && !same(p));
+  // The account manager (as on the Portfolio): the POV team's, else a sponsor, else the one named in the FTR command
+  // center (passed in), so the decks and mails name the same person as the Portfolio.
+  const am = internal.find((p) => p.povRole === 'Account manager' && !same(p)) ?? internal.find((p) => p.povRole === 'Checkmarx sponsor' && !same(p)) ?? (accountManager ? { name: accountManager, title: 'Account Manager', email: '' } : null);
   const ses = internal.filter((p) => ['Solution engineer', 'Checkmarx technical lead'].includes(p.povRole) && p !== am && !same(p));
   return [am && { name: am.name, title: am.title || 'Account Manager', email: am.email }, owner && { name: owner.name, title: owner.title || 'Solution Engineer', email: owner.email }, ...ses.map((p) => ({ name: p.name, title: p.title || 'Solution Engineer', email: p.email }))].filter(Boolean);
 }
@@ -398,6 +400,13 @@ export class Opportunities {
       put('startDate', /^\d{4}-\d{2}-\d{2}$/.test(rec.startDate ?? '') ? rec.startDate : '', 'Start');
       put('endDate', /^\d{4}-\d{2}-\d{2}$/.test(rec.endDate ?? '') ? rec.endDate : '', 'End');
       put('closeQuarter', /^\d{4}-Q[1-4]$/.test(rec.closeQuarter ?? '') ? rec.closeQuarter : '', 'Closing quarter');
+      // Emptied in Salesforce: emptied in Kendra too, when what Kendra had came from Salesforce (never a typed value).
+      for (const [k, label] of [['startDate', 'Start'], ['endDate', 'End'], ['closeQuarter', 'Closing quarter']]) {
+        if (meta.columns?.includes(k) && !rec[k] && before?.[k] && opp[k] === before[k]) {
+          kendra.push(`${label}: ${opp[k]} → — (emptied in Salesforce)`);
+          opp[k] = '';
+        }
+      }
       if ('acvNew' in rec || 'acvUpsell' in rec) {
         const acv = Math.round((rec.acvNew || 0) + (rec.acvUpsell || 0));
         // Down to 0 too, when the ACV Kendra had came from Salesforce (so the POV page and Salesforce never disagree).
@@ -980,7 +989,7 @@ function applyFields(opp, b) {
   const changed = [];
   const locked = sfLockedKeys(opp);
   const set = (k, v) => {
-    if (v !== undefined && opp[k] !== v && locked.includes(k)) throw fail(409, `${SF_LOCK_LABELS[k]} comes from Salesforce (${['acv', 'closeQuarter', 'name'].includes(k) ? 'the opportunity' : 'the POV task'}): change it in Salesforce, and the next Get Salesforce data brings it here.`);
+    if (v !== undefined && opp[k] !== v && locked.includes(k)) throw fail(409, `${SF_LOCK_LABELS[k]} comes from Salesforce (${['acv', 'closeQuarter', 'closeDate', 'name'].includes(k) ? 'the opportunity' : 'the POV task'}): change it in Salesforce, and the next Get Salesforce data brings it here.`);
     if (v !== undefined && opp[k] !== v) {
       opp[k] = v;
       changed.push(k);
@@ -1001,7 +1010,6 @@ function applyFields(opp, b) {
   if ('salesforceUrl' in b && String(b.salesforceUrl ?? '').trim() !== (opp.salesforceUrl ?? '')) set('salesforceUrl', checkOpportunityUrl(b.salesforceUrl));
   if ('sfTaskUrl' in b && String(b.sfTaskUrl ?? '').trim() !== (opp.sfTaskUrl ?? '')) set('sfTaskUrl', checkTaskUrl(b.sfTaskUrl));
   if ('sharepointUrl' in b) set('sharepointUrl', httpUrl(b.sharepointUrl));
-  if ('amount' in b) set('amount', text(b.amount, 40));
   if ('startDate' in b) set('startDate', dateOnly(b.startDate));
   if ('endDate' in b) set('endDate', dateOnly(b.endDate));
   if ('closeDate' in b) set('closeDate', dateOnly(b.closeDate));
@@ -1133,7 +1141,7 @@ export const sfStageClosed = (stage) => /closed|^\s*(won|lost)\b/i.test(String(s
  *  closed its deal too (until then its stage is still read, so a later Closed Won or Lost is seen). */
 export const sfHolds = (opp, sfStage = opp?.salesforce?.stage) => ['won', 'lost', 'cancelled'].includes(opp?.stage) || (opp?.stage === 'completed' && sfStageClosed(sfStage));
 export const sfHeld = (opp) => Boolean(opp?.sfHeldAt) && sfHolds(opp);
-export const SF_LOCK_LABELS = { accountManager: 'The account manager', name: 'The opportunity name', sfTaskUrl: 'The SFDC task link', startDate: 'POV start', endDate: 'POV end', closeQuarter: 'Closing quarter', acv: 'ACV' };
+export const SF_LOCK_LABELS = { closeDate: 'The close date', accountManager: 'The account manager', name: 'The opportunity name', sfTaskUrl: 'The SFDC task link', startDate: 'POV start', endDate: 'POV end', closeQuarter: 'Closing quarter', acv: 'ACV' };
 export function sfLockedKeys(opp) {
   const sf = opp?.salesforce;
   if (!sf) return [];
@@ -1143,6 +1151,8 @@ export function sfLockedKeys(opp) {
   if (/^\d{4}-\d{2}-\d{2}$/.test(sf.startDate ?? '')) out.push('startDate');
   if (/^\d{4}-\d{2}-\d{2}$/.test(sf.endDate ?? '')) out.push('endDate');
   if (/^\d{4}-Q[1-4]$/.test(sf.closeQuarter ?? '')) out.push('closeQuarter');
+  // The close date shown everywhere is Salesforce's once it has one: a typed one would only be hidden by it.
+  if (/^\d{4}-\d{2}-\d{2}$/.test(sf.closeDate ?? '')) out.push('closeDate');
   if ((sf.acvNew || 0) + (sf.acvUpsell || 0) > 0) out.push('acv');
   // The account manager: the opportunity's owner (on the POV team, not a field of the POV).
   if (String(sf.owner ?? '').trim()) out.push('accountManager');

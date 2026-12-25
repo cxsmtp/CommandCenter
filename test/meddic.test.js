@@ -295,7 +295,7 @@ test('what the SE should update in Salesforce: toolchain, success criteria, tech
 
 test('what Salesforce gives a POV is not changed in Kendra', async () => {
   const opp = (await call(`/opportunities/${oppId}`)).body.opportunity;
-  assert.deepEqual(opp.sfLocked.sort(), ['accountManager', 'acv', 'closeQuarter', 'endDate', 'name', 'startDate']);
+  assert.deepEqual(opp.sfLocked.sort(), ['accountManager', 'acv', 'closeDate', 'closeQuarter', 'endDate', 'name', 'startDate']);
   const r = await call(`/opportunities/${oppId}`, 'PATCH', { endDate: '2027-03-01' });
   assert.equal(r.status, 409);
   assert.match(r.body.error, /POV end comes from Salesforce/);

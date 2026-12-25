@@ -124,7 +124,7 @@ export async function wireAiTab(main, oppId, { canEdit, rerender }) {
     openDialog(
       `<form id="ratesF" class="dbody"><h2>Value rates for this POV</h2><p class="small muted">How the time AI saves is counted. Empty fields use the organisation’s rates.</p>
         <div class="row"><label class="field">Minutes saved per finding triaged<input type="number" min="0" name="triageMinutes" value="${esc(d.ownRates?.triageMinutes ?? '')}" placeholder="${esc(r.triageMinutes ?? 20)}"></label><label class="field">Minutes saved per fix<input type="number" min="0" name="fixMinutes" value="${esc(d.ownRates?.fixMinutes ?? '')}" placeholder="${esc(r.fixMinutes ?? 120)}"></label></div>
-        <div class="row"><label class="field">Hourly rate<input type="number" min="0" name="hourlyRate" value="${esc(d.ownRates?.hourlyRate ?? '')}" placeholder="${esc(r.hourlyRate ?? 75)}"></label><label class="field">Price of a credit<input type="number" min="0" step="0.01" name="creditPrice" value="${esc(d.ownRates?.creditPrice ?? '')}" placeholder="${esc(r.creditPrice ?? 0)}"></label><label class="field">Currency<input name="currency" maxlength="3" value="${esc(d.ownRates?.currency ?? '')}" placeholder="${esc(r.currency ?? 'USD')}"></label></div>
+        <div class="row"><label class="field">Hourly rate<input type="number" min="0" name="hourlyRate" value="${esc(d.ownRates?.hourlyRate ?? '')}" placeholder="${esc(r.hourlyRate ?? 75)}"></label><label class="field">Price of a credit<input type="number" min="0" step="0.01" name="creditPrice" value="${esc(d.ownRates?.creditPrice ?? '')}" placeholder="${esc(r.creditPrice ?? 0)}"></label><label class="field">Currency<input name="currency" value="USD" readonly title="Every amount in Kendra is in US dollars"></label></div>
         <div class="dialog-actions"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn primary">Save</button></div></form>`,
       {
         onOpen(dl) {
@@ -134,7 +134,7 @@ export async function wireAiTab(main, oppId, { canEdit, rerender }) {
             const f = e.target;
             const valueRates = {};
             for (const k of ['triageMinutes', 'fixMinutes', 'hourlyRate', 'creditPrice']) if (f[k].value !== '') valueRates[k] = Number(f[k].value);
-            if (f.currency.value.trim()) valueRates.currency = f.currency.value.trim().toUpperCase();
+            valueRates.currency = 'USD';
             if (await attempt(() => api(`/opportunities/${oppId}`, { method: 'PATCH', body: { valueRates } }), 'Rates saved')) {
               closeDialog();
               rerender();

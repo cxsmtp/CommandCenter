@@ -30,7 +30,7 @@ export const SF_FIELDS = {
   nextStep: ['next step', 'next steps'],
   owner: ['opportunity owner', 'opportunity owner: full name', 'owner', 'owner name', 'account executive'],
   type: ['type', 'opportunity type'],
-  lastActivity: ['last activity', 'last activity date', 'last modified date'],
+  lastActivity: ['last activity', 'last activity date'],
   // The POV report (one row per POV / POC task on the opportunity).
   subject: ['subject', 'task subject'],
   taskId: ['activity id', 'task id', 'activity: activity id', 'task: task id', 'classic url', 'task: classic url', 'activity: classic url'],
@@ -445,7 +445,9 @@ export function mapColumns(rows) {
     const cols = {};
     for (const [key, names] of Object.entries(SF_FIELDS)) {
       const want = names.map(norm);
-      let idx = heads.findIndex((h) => want.includes(h));
+      // The most exact name first ("Opportunity ID" before a bare "ID"), whatever the column order.
+      let idx = -1;
+      for (const w of want) if ((idx = heads.indexOf(w)) >= 0) break;
       if (idx < 0) idx = tails.findIndex((h, j) => h && want.includes(h) && !Object.values(cols).includes(j));
       if (idx >= 0) cols[key] = idx;
     }
@@ -455,33 +457,58 @@ export function mapColumns(rows) {
 }
 
 /** An Excel date serial (days since 1899-12-30) or a written date, as YYYY-MM-DD. */
-function isoDate(v) {
+const DMY = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/;
+/** Whether a column writes the day first (any of its dates starts with a number above 12): decided per column, so
+ *  05/03/2026 is read the same way as the 25/03/2026 under it. Month first otherwise (Salesforce's US format). */
+export const dayFirstOf = (values) => values.some((v) => Number(DMY.exec(String(v ?? '').trim())?.[1]) > 12);
+function isoDate(v, dayFirst = false) {
   const s = String(v ?? '').trim();
   if (!s) return '';
   if (/^\d{5}(\.\d+)?$/.test(s)) return new Date(Date.UTC(1899, 11, 30) + Number(s) * 86_400_000).toISOString().slice(0, 10);
-  const dmy = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(s);
+  const dmy = DMY.exec(s);
   if (dmy) {
-    // Salesforce writes dates in the person's locale; month first only when the first number cannot be a day of a month (> 12) the other way.
     const [a, b, y] = [Number(dmy[1]), Number(dmy[2]), dmy[3]];
-    const [mm, dd] = a > 12 ? [b, a] : b > 12 ? [a, b] : [a, b];
+    const [mm, dd] = a > 12 || (dayFirst && b <= 12) ? [b, a] : [a, b];
     return `${y}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
   }
   const t = Date.parse(s);
   return Number.isFinite(t) ? new Date(t).toISOString().slice(0, 10) : s.slice(0, 20);
 }
 
+/** A written number: 94041.68, 94,041.68, 94.041,68, 1.234.567, 1,2E7. */
+export function numberOf(raw) {
+  let t = String(raw ?? '').replace(/[^0-9.,eE+-]/g, '');
+  if (!/\d/.test(t)) return NaN;
+  const sci = /[eE][+-]?\d+$/.exec(t)?.[0] ?? '';
+  t = t.slice(0, t.length - sci.length).replace(/[eE+]/g, '');
+  const lastDot = t.lastIndexOf('.');
+  const lastComma = t.lastIndexOf(',');
+  if (lastDot >= 0 && lastComma >= 0) t = lastComma > lastDot ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '');
+  else if (lastComma >= 0) t = /,\d{3}$/.test(t) && !/,\d{1,2}$/.test(t) ? t.replace(/,/g, '') : t.replace(/,(?=.*,)/g, '').replace(',', '.');
+  else if ((t.match(/\./g) ?? []).length > 1) t = t.replace(/\./g, '');
+  return Number(t + sci.replace(/^([eE])\+?/, '$1'));
+}
 function amountOf(v) {
   const s = String(v ?? '').trim();
   if (!s) return null;
+  // A cell with both ("EUR 100,000 (USD 108,000)"): the US dollar figure.
+  const usd = /\(\s*(?:USD|US\$|\$)\s*([0-9.,eE+-]+)\s*\)/.exec(s);
+  if (usd && Number.isFinite(numberOf(usd[1]))) return { value: numberOf(usd[1]), currency: 'USD' };
   const currency = /^[A-Z]{3}\b/.exec(s)?.[0] ?? (s.includes('€') ? 'EUR' : s.includes('£') ? 'GBP' : s.includes('$') ? 'USD' : '');
-  const n = Number(s.replace(/[^0-9.,-]/g, '').replace(/,(?=\d{3}(\D|$))/g, '').replace(',', '.'));
+  const n = numberOf(s.replace(/^[A-Z]{3}\b/, ''));
   return Number.isFinite(n) ? { value: n, currency } : null;
 }
+/** An ACV (converted) cell: US dollars only. A figure marked in another currency is not an ACV Kendra takes. */
+const usdOf = (v) => {
+  const a = amountOf(v);
+  return a && (!a.currency || a.currency === 'USD') ? a.value : 0;
+};
 
 export function recordsOf(rows) {
   const m = mapColumns(rows);
   if (!m) throw Object.assign(new Error('This does not look like an opportunities report: no Opportunity ID or Opportunity Name column in the first rows.'), { status: 400 });
   const out = [];
+  const dayFirst = Object.fromEntries(['closeDate', 'lastActivity', 'startDate', 'endDate', 'createdDate'].map((k) => [k, m.cols[k] !== undefined && dayFirstOf(rows.slice(m.header + 1).map((r) => r[m.cols[k]]))]));
   for (const r of rows.slice(m.header + 1)) {
     const get = (k) => (m.cols[k] === undefined ? '' : String(r[m.cols[k]] ?? '').replace(/_x000D_/g, '').replace(/\r/g, '').trim().slice(0, 4000));
     const rawId = get('id');
@@ -494,11 +521,11 @@ export function recordsOf(rows) {
     // A column the report has is kept even when empty: an emptied field in Salesforce empties it here.
     for (const k of TEXT_KEYS) if (m.cols[k] !== undefined) rec[k] = get(k);
     // A date column the report has but left empty is kept empty: the POV report shows it empty, and Kendra says so.
-    for (const k of ['closeDate', 'lastActivity', 'startDate', 'endDate', 'createdDate']) if (get(k)) rec[k] = isoDate(get(k));
+    for (const k of ['closeDate', 'lastActivity', 'startDate', 'endDate', 'createdDate']) if (get(k)) rec[k] = isoDate(get(k), dayFirst[k]);
     else if (m.cols[k] !== undefined && ['startDate', 'endDate'].includes(k)) rec[k] = '';
     if (get('amount')) rec.amount = amountOf(get('amount'));
-    if (m.cols.acv !== undefined) rec.acv = amountOf(get('acv'))?.value ?? 0;
-    for (const k of ['acvNew', 'acvUpsell', 'acvRenewal']) if (m.cols[k] !== undefined) rec[k] = amountOf(get(k))?.value ?? 0;
+    if (m.cols.acv !== undefined) rec.acv = usdOf(get('acv'));
+    for (const k of ['acvNew', 'acvUpsell', 'acvRenewal']) if (m.cols[k] !== undefined) rec[k] = usdOf(get(k));
     if (m.cols.demos !== undefined) rec.demos = /^(1|true|yes|checked|x|✓|✔)$/i.test(get('demos'));
     if (get('closeQuarter')) rec.closeQuarter = quarterOf(get('closeQuarter'));
     else if (m.cols.closeQuarter !== undefined) rec.closeQuarter = '';
@@ -591,7 +618,10 @@ export function matchRecords(records, opps) {
   const matched = [];
   const unmatched = [];
   for (const rec of records) {
-    let hit = rec.id ? byId.find((x) => sameId(x.id, rec.id))?.o : null;
+    // Every POV on that opportunity (a POV and its second phase can share one): each gets the row.
+    const all = rec.id ? byId.filter((x) => sameId(x.id, rec.id)).map((x) => x.o) : [];
+    for (const o of all.slice(1)) matched.push({ opp: o, rec, how: 'id' });
+    let hit = all[0] ?? null;
     let how = hit ? 'id' : '';
     if (!hit && rec.name && !rec.id) {
       // A report without the ID column (the MEDDIC report): by the opportunity name an earlier report brought in, or the POV's own.
@@ -610,9 +640,10 @@ export function matchRecords(records, opps) {
 /** What changed since the last import, for the history ("Stage: Proposal → Negotiation"). */
 export function changesOf(before, after) {
   if (!before) return [];
-  const show = (k, v) => (k === 'amount' ? (v ? `${v.currency ? `${v.currency} ` : ''}${Math.round(v.value).toLocaleString('en')}` : '—') : k === 'demos' ? (v ? 'yes' : 'no') : v === '' || v === undefined || v === null ? '—' : v);
+  const show = (k, v) => (['acvNew', 'acvUpsell', 'acvRenewal'].includes(k) ? (Number.isFinite(v) ? `$${Math.round(v).toLocaleString('en')}` : '—') : k === 'amount' ? (v ? `${v.currency ? `${v.currency} ` : ''}${Math.round(v.value).toLocaleString('en')}` : '—') : k === 'demos' ? (v ? 'yes' : 'no') : v === '' || v === undefined || v === null ? '—' : v);
+  // Salesforce's Amount (the deal's own currency) is not money Kendra shows: not in the history either.
   return Object.keys(SF_LABELS)
-    .filter((k) => k in after && JSON.stringify(before[k] ?? null) !== JSON.stringify(after[k] ?? null) && !((before[k] ?? '') === '' && after[k] === ''))
+    .filter((k) => k !== 'amount' && k in after && JSON.stringify(before[k] ?? null) !== JSON.stringify(after[k] ?? null) && !((before[k] ?? '') === '' && after[k] === ''))
     .map((k) => (LONG.has(k) ? `${SF_LABELS[k]} ${after[k] ? (before[k] ? 'updated' : 'filled in') : 'emptied'}` : `${SF_LABELS[k]}: ${show(k, before[k])} → ${show(k, after[k])}`));
 }
 

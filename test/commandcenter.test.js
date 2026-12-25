@@ -249,10 +249,10 @@ test('Insights: each POV’s status from its records; SE effectiveness with its 
 });
 
 test('the audit: every change to a POV, field by field, with who made it and its value before and after', async () => {
-  assert.equal((await call('tl', `/api/opportunities/${ids.beta}`, { method: 'PATCH', body: { amount: '$123k ARR' } })).status, 200);
+  assert.equal((await call('tl', `/api/opportunities/${ids.beta}`, { method: 'PATCH', body: { sharepointUrl: 'https://northwind.sharepoint.com/sites/pov-beta' } })).status, 200);
   await new Promise((r) => setTimeout(r, 50));
   const a = (await call('admin', `/api/audit?type=data&opp=${ids.beta}`)).body;
-  const r = a.records.find((x) => x.detail?.changes?.some((c) => c.path === 'amount' && c.after === '$123k ARR'));
+  const r = a.records.find((x) => x.detail?.changes?.some((c) => c.path === 'sharepointUrl' && c.after === 'https://northwind.sharepoint.com/sites/pov-beta'));
   assert.ok(r, 'the change is in the audit');
   assert.equal(r.byName, 'Tia Lead');
   assert.equal(r.customer, 'Beta Corp');
@@ -732,13 +732,15 @@ test('Salesforce: a dropped report fills each POV, gaps compare it with the POV,
   const o = await call('vp', '/api/overview');
   const row = o.body.rows.find((x) => x.id === ids.alpha);
   assert.equal(row.sf.stage, 'Negotiation');
-  assert.equal(row.sf.amount.value, 420000);
+  assert.equal(row.sf.amount, undefined, 'Salesforce’s Amount (the deal’s own currency) is not sent to the page');
   assert.ok(row.gaps.some((g) => g.key === 'sf-past' || g.key === 'sf-close') === false, 'close date after the POV end: no gap');
 
   const again = await up('vp', csv.replace('Negotiation', 'Closed Lost'));
   assert.deepEqual(again.body.detail.matched[0].changes, ['Stage: Negotiation → Closed Lost']);
   const row2 = (await call('vp', '/api/overview')).body.rows.find((x) => x.id === ids.alpha);
-  assert.ok(row2.gaps.some((g) => g.key === 'sf-lost' && g.level === 'bad'));
+  // Lost in Salesforce with the POV still open: the one hygiene item, for the SE and their managers.
+  assert.ok(row2.hygiene.some((g) => g.key === 'won-lost-open' && g.level === 'bad' && /^Lost in Salesforce/.test(g.text)), JSON.stringify(row2.hygiene));
+  assert.ok(!row2.gaps.some((g) => g.key === 'sf-lost'), 'not twice');
   const ins = await call('vp', '/api/insights');
   assert.equal(ins.body.revenue.linked, 1);
 

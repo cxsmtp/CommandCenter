@@ -179,6 +179,20 @@ const today = () => new Date().toISOString().slice(0, 10);
 const late = (r) => !['completed', 'won', 'lost', 'cancelled'].includes(r.stage) && Boolean(r.endDate) && String(r.endDate).slice(0, 10) < today();
 const startLate = (r) => ['first_call', 'discovery', 'technical', 'on_hold'].includes(r.stage) && Boolean(r.startDate) && String(r.startDate).slice(0, 10) < today();
 const lateText = (r) => (late(r) ? (r.stage === 'pov' ? `End date passed (${day(r.endDate)}): overran` : `End date passed (${day(r.endDate)}): the POV was not started in time`) : startLate(r) ? `Start date passed (${day(r.startDate)}): not started yet` : '');
+// ACV open, by the same rule as Insights: ACV converted (USD) of the POVs not won, lost or cancelled, nor closed in
+// Salesforce, nor left out of Insights; once per Salesforce opportunity.
+const ACV_OPEN_TIP = 'ACV open: ACV converted (USD) of the POVs not won, lost or cancelled, nor closed in Salesforce, nor left out of Insights; once per Salesforce opportunity (as in Insights)';
+const acvOpen = (rows) => {
+  const seen = new Set();
+  let t = 0;
+  for (const r of rows) {
+    if (!Number.isFinite(r.acv) || ['won', 'lost', 'cancelled'].includes(r.stage) || r.insightsOff || /closed|^\s*(won|lost)\b/i.test(String(r.sf?.stage ?? ''))) continue;
+    if (r.sfId && seen.has(r.sfId)) continue;
+    if (r.sfId) seen.add(r.sfId);
+    t += r.acv;
+  }
+  return t;
+};
 const hygieneLines = (r) => (r.hygiene ?? []).map((h) => `<div class="small bad-t late-note" title="${esc(h.action)}"><b>${esc(h.text)}</b></div>`).join('');
 const lateBadge = (r) => hygieneLines(r) + (late(r) ? `<div class="small bad-t late-note">${esc(lateText(r))}</div>` : startLate(r) ? `<div class="small warn-t late-note">${esc(lateText(r))}</div>` : '');
 const urgency = (r) => (r.muted ? 6 : FOCUS.needs.test(r) ? 0 : r.alerts.length || (r.gaps ?? []).some((g) => g.level === 'warn') ? 1 : r.stage === 'pov' ? 2 : r.stage === 'completed' ? 3 : 4);
@@ -412,7 +426,7 @@ const COLS = [
   { key: 'users', label: 'Users active', short: 'Users', on: false, num: true, filter: 'num', v: (r) => n0(r.live?.summary?.users?.active), html: (r) => (r.live?.summary?.users?.total != null ? `${r.live.summary.users.active}/${r.live.summary.users.total}` : '—') },
   { key: 'credits', label: 'Credits used', on: false, num: true, filter: 'num', v: (r) => n0(r.live?.summary?.credits?.used) },
   { key: 'saved', label: 'AI saved (h)', short: 'AI h', on: false, num: true, filter: 'num', v: (r) => (r.value?.hours ? Math.round(r.value.hours) : null) },
-  { key: 'acv', label: 'ACV', tip: 'Annual contract value in US dollars, as the SE gives it (Edit details)', on: true, num: true, filter: 'num', v: (r) => (Number.isFinite(r.acv) ? r.acv : null), sortV: (r) => (Number.isFinite(r.acv) ? r.acv : null), html: (r) => `${Number.isFinite(r.acv) ? `<b class="acv">${esc(acvText(r.acv))}</b>` : '<span class="muted">—</span>'}${pen(r, 'acv', 'the ACV')}` },
+  { key: 'acv', label: 'ACV', tip: 'ACV converted (USD) from Salesforce: new business + upsell (SF marks it). Typed in Edit details only while Salesforce has none', on: true, num: true, filter: 'num', v: (r) => (Number.isFinite(r.acv) ? r.acv : null), sortV: (r) => (Number.isFinite(r.acv) ? r.acv : null), html: (r) => `${Number.isFinite(r.acv) ? `<b class="acv">${esc(acvText(r.acv))}</b>` : '<span class="muted">—</span>'}${pen(r, 'acv', 'the ACV')}` },
   { key: 'quarter', label: 'Closes', tip: 'Closing quarter, as in Salesforce (given by the SE)', on: true, filter: 'select', v: (r) => quarterLabel(r.closeQuarter) || '', sortV: (r) => r.closeQuarter || null, html: (r) => `${r.closeQuarter ? `<span class="${r.closeQuarter < quarterOf() && !['won', 'lost', 'cancelled'].includes(r.stage) ? 'bad-t' : ''}">${esc(quarterLabel(r.closeQuarter))}</span>` : '<span class="muted">—</span>'}${pen(r, 'quarter', 'the closing quarter')}` },
   { key: 'ftr', label: 'FTR', on: true, filter: 'select', v: (r) => (r.ftr?.state === 'done' ? r.ftr.letters : r.ftr?.state === 'none' ? '✕' : 'NA'), sortV: (r) => (r.ftr?.state === 'done' ? r.ftr.letters.length : r.ftr?.state === 'none' ? 0 : -1), html: ftrCell },
   { key: 'povCredits', label: 'Credits', tip: 'POV credits: available / total on the POV tenant, and what the last 30 days used', on: true, num: true, filter: 'num', v: (r) => r.creditUse?.used30d ?? r.creditUse?.used ?? null, html: povCreditsCell },
@@ -542,7 +556,7 @@ function groupedBodies(list, cols) {
     const closed = (ui.closedGroups ?? []).includes(key);
     const needs = inGroup.filter((r) => healthOf(r) === 'Needs you').length;
     const lateN = inGroup.filter(late).length;
-    return `<tbody class="pt-group"><tr class="pt-ghead"><th colspan="${cols.length}"><button type="button" data-group="${esc(key)}" aria-expanded="${!closed}">${closed ? '▸' : '▾'} ${esc(name)} <span class="muted">${inGroup.length}</span>${needs ? ` <span class="bad-t small">· ${needs} need you</span>` : ''}${lateN ? ` <span class="bad-t small">· ${lateN} late</span>` : ''}${inGroup.some((r) => Number.isFinite(r.acv)) ? ` <span class="small">· ACV ${esc(acvText(inGroup.reduce((t, r) => t + (Number.isFinite(r.acv) ? r.acv : 0), 0)))}</span>` : ''}</button></th></tr>${closed ? '' : inGroup.map(row).join('')}</tbody>`;
+    return `<tbody class="pt-group"><tr class="pt-ghead"><th colspan="${cols.length}"><button type="button" data-group="${esc(key)}" aria-expanded="${!closed}">${closed ? '▸' : '▾'} ${esc(name)} <span class="muted">${inGroup.length}</span>${needs ? ` <span class="bad-t small">· ${needs} need you</span>` : ''}${lateN ? ` <span class="bad-t small">· ${lateN} late</span>` : ''}${(() => { const v = acvOpen(inGroup); return v ? ` <span class="small" title="${esc(ACV_OPEN_TIP)}">· ACV open ${esc(acvText(v))}</span>` : ''; })()}</button></th></tr>${closed ? '' : inGroup.map(row).join('')}</tbody>`;
   }).join('');
 }
 function wireTable(main, rows) {
@@ -804,7 +818,6 @@ export function feed(events, rows, { showOpp = true } = {}) {
 }
 
 // ——— Salesforce report: a file dropped here (or chosen) is matched to the POVs by their Opportunity ID ———
-export const sfMoney = (a) => (a?.value ? `${a.currency && a.currency !== 'USD' ? `${a.currency} ` : '$'}${a.value >= 1e6 ? `${(a.value / 1e6).toFixed(1)}M` : a.value >= 1e3 ? `${Math.round(a.value / 1e3)}k` : Math.round(a.value)}` : '');
 
 async function uploadReport(file) {
   if (!/\.(xlsx|csv|html?)$/i.test(file.name)) throw new Error('Use the report exported from Salesforce as .xlsx or .csv.');
@@ -827,7 +840,7 @@ async function openSfImport(file = null) {
   const { imports } = await api('/salesforce/imports');
   await openDialog(
     `<div class="dbody stack"><h2>Salesforce report</h2>
-      <p class="muted" style="margin:0">Bring Salesforce’s stage, ACV (in US dollars), close date and next step in beside each POV — no API needed. In Salesforce, run an <b>Opportunities</b> report with the columns <b>Opportunity ID</b>, Opportunity Name, Account Name, Stage, Amount, Close Date, Probability and Next Step, then <b>Export → Details only → .xlsx</b>. Rows match a POV by the ID in its Salesforce link. Nothing is written back to Salesforce.</p>
+      <p class="muted" style="margin:0">Bring Salesforce’s stage, ACV (in US dollars), close date and next step in beside each POV — no API needed. In Salesforce, run an <b>Opportunities</b> report with the columns <b>Opportunity ID</b>, Opportunity Name, Account Name, Stage, ACV New Business (converted), ACV Upsell (converted), Close Date, Probability and Next Step, then <b>Export → Details only → .xlsx</b>. Rows match a POV by the ID in its Salesforce link. Nothing is written back to Salesforce.</p>
       <label class="drop" id="sfDrop"><input type="file" id="sfFile" accept=".xlsx,.csv" hidden><b>Drop the report here</b> or click to choose it<div class="small">.xlsx or .csv · up to 15 MB · you can also drop it anywhere on the Portfolio</div></label>
       <div id="sfOut"></div>
       ${imports.length ? `<details><summary class="small">Earlier reports (${imports.length})</summary><div class="small stack" style="gap:4px;margin-top:6px">${imports.slice(0, 10).map((x) => `<div>${esc(when(x.at))} · ${esc(x.source === 'mailbox' ? 'from the report mailbox' : x.by)} · ${x.rows} rows, ${x.matched.length} of your POVs</div>`).join('')}</div></details>` : ''}

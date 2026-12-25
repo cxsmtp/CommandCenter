@@ -2,6 +2,30 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.221 · 2026-12-25
+
+The rest of the data review, every item.
+
+- **Money: one rule, one look.**
+  - **Same total everywhere.** Every ACV total uses one rule, "ACV open": the Portfolio's group totals, Insights (regions, teams, SEs, quarters, primary solutions) and the report card. It is the ACV converted in US dollars of the POVs not won, lost or cancelled, nor closed in Salesforce, nor left out of Insights.
+  - **Counted once.** Each opportunity's ACV counts once, however many POVs share it.
+  - **One format.** Money is written one way everywhere ($940, $102.2K, $1.2M).
+  - **USD only.** A figure marked in another currency is never taken as an ACV. A cell with a "(USD …)" figure gives that figure.
+  - **Number formats.** Decimal commas, thousands points and scientific notation are read right.
+  - **History.** The POV history no longer shows Salesforce's Amount, and shows ACV changes in dollars.
+  - **Value rates.** New value rates are in US dollars only; rates saved earlier keep their currency.
+  - **Wording.** The import help, the ACV tooltips and the Salesforce API text say where the ACV comes from: the ACV (converted) columns.
+- **Renewal trials.** In Trials not in Kendra, a renewal's ACV is marked as renewal money (it does not become the POV's ACV). The table also shows the owner's role, the opportunity type, when it was created and its lead source.
+- **Dates.** Day first or month first is decided per column (05/03/2026 is read like the 25/03/2026 under it); Salesforce's US format stays month first.
+- **Emptied in Salesforce, emptied in Kendra.** Start date, end date and closing quarter are emptied when Salesforce empties them and the value Kendra had came from Salesforce (a typed value stays).
+- **The close date** is Salesforce's once it has one, locked like the other fields. When it falls in another quarter than the closing quarter, the POV says so.
+- **Won or lost, flagged once.** A won or lost deal with the POV still open gets one item: the hygiene one. A completed POV whose deal is won is asked to be marked won. A completed POV is no longer asked for MEDDIC or the POV task's toolchain.
+- **Two POVs on one Salesforce opportunity** (a POV and its second phase) both get the report's data.
+- **Account manager in decks and mails.** Decks, the success report and the evidence pack name the same account manager as the Portfolio, including one named only in the FTR command center.
+- **Account name.** When Salesforce's account is not the customer Kendra names, the POV says so.
+- **Report columns.** The most exact column name wins whatever the column order ("Opportunity ID" before a bare "ID"). "Last Modified Date" is no longer read as last activity.
+- **Clean-up.** Fields and code that were never shown are removed. The Insights ACV column shows by the same rule as the quarter table.
+
 ## 1.0.220 · 2026-12-25
 
 - **Each activity task in the POV report is read for what it is** (by its Subject).

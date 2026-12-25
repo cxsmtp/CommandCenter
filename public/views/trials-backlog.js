@@ -1,7 +1,7 @@
 // Trials not in Kendra, on the Portfolio of Admins and managers: the opportunities the trials report (read first at
 // every Salesforce read) has with a trial, that no POV in Kendra holds. Each is added in one click, for its SE, with
 // everything Salesforce gave filled in; a running trial with no POC task in Salesforce is shown red.
-import { esc, api, attempt, ask, table, state, peopleOptions, toast } from '../core.js';
+import { esc, api, attempt, ask, table, state, peopleOptions, toast, acvText } from '../core.js';
 
 let cache = null;
 let cacheAt = 0;
@@ -18,7 +18,7 @@ const load = async (fresh = false) => {
   return cache;
 };
 
-const money = (n) => (Number.isFinite(n) && n !== null ? `$${Math.round(n).toLocaleString()}` : '—');
+const money = (n) => (Number.isFinite(n) && n !== null ? acvText(n) || '$0' : '—');
 const TASK = {
   no: ['bad-t', 'None in Salesforce'],
   yes: ['ok-t', 'Yes'],
@@ -54,10 +54,12 @@ export async function trialsBacklog(box, { always = false } = {}) {
   const cols = [
     { label: 'Customer', key: (r) => r.account, html: (r) => `<b>${esc(r.account)}</b><div class="small muted">${esc(r.name)}</div>` },
     { label: 'SE', key: (r) => r.seUser?.name ?? r.se, html: (r) => (r.seUser ? esc(r.seUser.name) : `${esc(r.se || '—')}${r.se ? '<div class="small warn-t">not in Kendra by that name</div>' : ''}`) },
-    { label: 'Account manager', key: (r) => r.owner, html: (r) => esc(r.owner || '—') },
-    { label: 'Stage', key: (r) => r.stage, html: (r) => esc(r.stage || '—') },
+    { label: 'Account manager', key: (r) => r.owner, html: (r) => `${esc(r.owner || '—')}${r.ownerRole ? `<div class="small muted">${esc(r.ownerRole)}</div>` : ''}` },
+    { label: 'Stage', key: (r) => r.stage, html: (r) => `${esc(r.stage || '—')}${r.type ? `<div class="small muted">${esc(r.type)}</div>` : ''}` },
+    { label: 'Created', key: (r) => r.createdDate || '', html: (r) => `${esc(r.createdDate || '—')}${r.leadSource ? `<div class="small muted">${esc(r.leadSource)}</div>` : ''}` },
     { label: 'Closing', key: (r) => r.closeQuarter, html: (r) => esc(r.closeQuarter ? r.closeQuarter.replace(/^(\d{4})-(Q\d)$/, '$2 $1') : '—') },
-    { label: 'ACV', n: true, key: (r) => r.acv ?? -1, html: (r) => money(r.acv) },
+    // ACV converted (USD). A renewal's is renewal money: it does not become the POV's ACV (new business and upsell only).
+    { label: 'ACV (USD)', n: true, key: (r) => r.acv ?? -1, html: (r) => (r.acv !== null && /renewal/i.test(r.type ?? '') ? `${money(r.acv)} <span class="muted small" title="A renewal: not counted as the POV's ACV (new business and upsell only)">renewal</span>` : money(r.acv)) },
     { label: 'Trial', key: (r) => r.trialStatus, html: (r) => esc(r.trialStatus || '—') },
     { label: 'POC task', key: (r) => r.taskState, html: (r) => { const [c, l] = TASK[r.taskState] ?? TASK.unknown; return `<span class="${c}">${r.running && r.taskState === 'no' ? '<b>' : ''}${l}${r.running && r.taskState === 'no' ? '</b>' : ''}</span>`; } },
     {

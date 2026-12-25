@@ -101,7 +101,7 @@ export async function renderOpportunity(main, id, tab, { crumbs, drawer = null }
 // ——— Salesforce: the figures from the latest report, and logging to Salesforce ———
 // ACV in US dollars (ACV converted in Salesforce): the only money Kendra shows, never the Amount in the deal's currency.
 const usdAcv = (sf) => ((sf?.acvNew || 0) + (sf?.acvUpsell || 0) > 0 ? { value: (sf.acvNew || 0) + (sf.acvUpsell || 0), currency: 'USD' } : null);
-const money = (a) => (a?.value ? `${a.currency && a.currency !== 'USD' ? `${a.currency} ` : '$'}${a.value >= 1e6 ? `${(a.value / 1e6).toFixed(1)}M` : a.value >= 1e3 ? `${Math.round(a.value / 1e3)}k` : Math.round(a.value)}` : '');
+const money = (a) => (a?.value ? acvText(a.value) : '');
 const sfChip = (sf) => (sf ? `<span class="sf-chip" title="From the Salesforce report of ${esc(when(sf.reportAt))}"><span class="sf-cloud" aria-hidden="true"></span>${esc([sf.stage, money(usdAcv(sf)), sf.closeDate ? `closes ${day(sf.closeDate)}` : ''].filter(Boolean).join(' · '))}${sf.reportAt ? `<span class="muted"> · read ${esc(when(sf.reportAt))}</span>` : ''}</span>` : '');
 const sfButton = (kind, itemId = '', logged = '') => (current.canEdit ? `<button class="btn sm ghost sf-log" data-sf-log="${kind}" ${itemId ? `data-item="${esc(itemId)}"` : ''} title="${logged ? `Sent to Salesforce ${esc(ago(logged))}` : 'Send to Salesforce as an activity'}">${logged ? '✓ Salesforce' : '→ Salesforce'}</button>` : '');
 function sfPanel(o) {

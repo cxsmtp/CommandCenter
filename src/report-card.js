@@ -63,7 +63,15 @@ export function figures(list, target, { now = Date.now() } = {}) {
   const today = dayOf(now);
   const inQ = (at) => at && at.slice(0, 10) >= span.start && at.slice(0, 10) <= span.end;
   const brief = (opp, extra = {}) => ({ id: opp.id, customer: opp.customer, ownerId: opp.ownerId, acv: Number.isFinite(opp.acv) ? opp.acv : null, ...extra });
-  const counted = list.filter(({ opp }) => !opp.insightsOff);
+  // One ACV per Salesforce opportunity, however many POVs share it (the others' count as none).
+  const seenAcv = new Set();
+  const counted = list.filter(({ opp }) => !opp.insightsOff).map((x) => {
+    const id = String(x.row?.sfId ?? '');
+    if (!id || !Number.isFinite(x.opp.acv)) return x;
+    if (seenAcv.has(id)) return { ...x, opp: { ...x.opp, acv: null } };
+    seenAcv.add(id);
+    return x;
+  });
 
   const won = counted.filter(({ opp }) => opp.stage === 'won' && inQ(reached(opp, ['won']))).map(({ opp }) => brief(opp, { at: reached(opp, ['won']).slice(0, 10) }));
   const yearAgo = new Date(now - 365 * DAY).toISOString();

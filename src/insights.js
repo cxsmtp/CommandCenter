@@ -84,8 +84,18 @@ export function gaps(opp, row, { facts = null, people = null, catalog = null, no
   if (!opp.salesforceUrl && !sf) add('info', 'salesforce', 'No Salesforce link', 'Add the opportunity’s link');
   if (sf) {
     // Salesforce (from the latest report) and the POV should tell the same story.
-    if (/lost/i.test(sf.stage ?? '')) add('bad', 'sf-lost', `Salesforce says “${sf.stage}” while the POV is still open`, 'Check with the account executive, then close or reopen');
-    else if (/closed\s*won|\bwon\b/i.test(sf.stage ?? '') && opp.stage !== 'won') add('info', 'sf-won', `Salesforce says “${sf.stage}”`, 'Mark the opportunity won');
+    // Won or lost in Salesforce with the POV still open is the hygiene item (once, for managers): here only a completed
+    // POV whose deal is won, still to be marked won.
+    if (/closed\s*won|^\s*won\b/i.test(sf.stage ?? '') && opp.stage === 'completed') add('info', 'sf-won', `Salesforce says “${sf.stage}”`, 'Mark the opportunity won');
+    // The customer as Kendra names it and the account in Salesforce: told when they are not the same company.
+    const co = (x) => String(x ?? '').toLowerCase().normalize('NFKD').replace(/\b(inc|ltd|llc|plc|gmbh|ag|sa|corp|corporation|limited|the|co|company|group)\b/g, '').replace(/[^a-z0-9]/g, '');
+    if (sf.account && opp.customer && co(sf.account) !== co(opp.customer) && !co(sf.account).includes(co(opp.customer)) && !co(opp.customer).includes(co(sf.account))) add('info', 'sf-account', `Salesforce’s account is “${sf.account}”; the POV says “${opp.customer}”`, 'Check the opportunity link, or rename the customer (Edit details)');
+    // The close date and the closing quarter are two facts: they should fall in the same quarter.
+    const cd = String(sf.closeDate || opp.closeDate || '');
+    if (/^\d{4}-\d{2}-\d{2}$/.test(cd) && /^\d{4}-Q[1-4]$/.test(opp.closeQuarter ?? '') && !['won', 'lost', 'cancelled'].includes(opp.stage)) {
+      const q = `${cd.slice(0, 4)}-Q${Math.ceil(Number(cd.slice(5, 7)) / 3)}`;
+      if (q !== opp.closeQuarter) add('warn', 'close-quarter', `Close date ${cd} is in ${q.replace(/^(\d{4})-(Q\d)$/, '$2 $1')}, but the closing quarter is ${opp.closeQuarter.replace(/^(\d{4})-(Q\d)$/, '$2 $1')}`, 'Put the close date or the Closed Quarter right in Salesforce');
+    }
     if (sf.reportAt && now - Date.parse(sf.reportAt) > 14 * DAY) add('info', 'sf-stale', `The Salesforce figures are ${Math.floor((now - Date.parse(sf.reportAt)) / DAY)} days old`, 'Bring in a newer report');
   }
   // The close date, from the Salesforce report or as typed on the POV: the POV must finish before the deal closes.
@@ -111,6 +121,23 @@ export function gaps(opp, row, { facts = null, people = null, catalog = null, no
  */
 const YEAR = 365 * DAY;
 const recent = (r, now) => r.status?.since && now - Date.parse(r.status.since) <= YEAR;
+
+/**
+ * One ACV per Salesforce opportunity: when several POVs share one (a POV and its second phase), only one (the running
+ * one, else a completed one, else the first) keeps its ACV in the sums; the others' are left out (acv null), so no total counts it twice.
+ */
+export function acvOnce(rows, idOf = (r) => r.sfId) {
+  const keep = new Map();
+  // The running one first, then a completed one, then a closed one; the first of equals.
+  const rank = (r) => (['won', 'lost', 'cancelled'].includes(r.stage) ? 0 : r.stage === 'completed' ? 1 : 2);
+  for (const r of rows) {
+    const k = idOf(r);
+    if (!k) continue;
+    const had = keep.get(k);
+    if (!had || rank(r) > rank(had)) keep.set(k, r);
+  }
+  return rows.map((r) => (idOf(r) && keep.get(idOf(r)) !== r && Number.isFinite(r.acv) ? { ...r, acv: null, acvShared: true } : r));
+}
 
 // A deal Salesforce has closed (won or lost) is not open pipeline, whatever stage its POV still has in Kendra.
 const sfClosed = (r) => /closed|^\s*(won|lost)\b/i.test(String(r.sf?.stage ?? ''));
@@ -149,7 +176,6 @@ export function rollups(rows, { teamOf, regionOf, now = Date.now() } = {}) {
     currency: 'USD',
     pipeline: Math.round(withAcv.reduce((t, r) => t + r.acv, 0)),
     povs: withAcv.length,
-    otherCurrencies: 0,
     linked: rows.filter((r) => r.sf).length,
     reportAt: rows.map((r) => r.sf?.reportAt).filter(Boolean).sort().pop() ?? null,
   };

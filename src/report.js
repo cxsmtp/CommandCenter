@@ -10,7 +10,7 @@ const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const day = (d) => (d ? new Date(d.length === 10 ? `${d}T12:00:00Z` : d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
 const COLOR = { met: '#2f8a4c', not_met: '#8a8f96', in_progress: '#b7791f', not_started: '#b38f00', na: '#8a8f96' };
 
-export function successReport(opp, { owner, live, evidence = {}, org = 'Kendra', categories = CATEGORIES }) {
+export function successReport(opp, { owner, live, evidence = {}, org = 'Kendra', categories = CATEGORIES, accountManager = '' }) {
   const catLabel = Object.fromEntries([...categories, ['custom', 'Other']]);
   const p = progressOf(opp);
   const groups = new Map();
@@ -40,7 +40,7 @@ export function successReport(opp, { owner, live, evidence = {}, org = 'Kendra',
 <header>
   <div class="muted">Checkmarx One proof of value</div>
   <h1>${esc(opp.customer)}</h1>
-  <div class="muted">${esc(opp.name !== opp.customer ? opp.name : '')} ${esc(STAGES[opp.stage])} · ${day(opp.startDate)} – ${day(opp.endDate)} · ${povTeam(opp, owner).map((p) => `${esc(p.name)}${p.title ? ` (${esc(p.title)})` : ''}`).join(', ')}${opp.tenant ? ` · tenant ${esc(opp.tenant.tenant)} (${esc(opp.tenant.regionLabel)})` : ''}</div>
+  <div class="muted">${esc(opp.name !== opp.customer ? opp.name : '')} ${esc(STAGES[opp.stage])} · ${day(opp.startDate)} – ${day(opp.endDate)} · ${povTeam(opp, owner, accountManager).map((p) => `${esc(p.name)}${p.title ? ` (${esc(p.title)})` : ''}`).join(', ')}${opp.tenant ? ` · tenant ${esc(opp.tenant.tenant)} (${esc(opp.tenant.regionLabel)})` : ''}</div>
 </header>
 <div class="bar"><span style="width:${p.percent}%"></span></div>
 <div class="answer">
