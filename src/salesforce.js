@@ -143,8 +143,60 @@ export function techNoteDate(text) {
   return best;
 }
 
+const FLAG_STATE = [
+  [/^(✅|✔️?|☑️?|🟢)$/u, 'done'],
+  [/^(🕐|🕑|🕒|🕓|🕔|🕕|🕖|🕗|🕘|🕙|🕚|🕛|⏳|⌛|🔄|🟡)$/u, 'progress'],
+  [/^(❌|✖️?|⛔|🚫|🔴)$/u, 'no'],
+  [/^(➖|⚪|N\/A)$/u, 'na'],
+];
+/**
+ * The status flags at the top of "Technical status and next steps" ("Demo✅ APMA✅ T&R✅ AI✅ DA✅ POV🕓"), by name in
+ * capitals: done, progress, no or na. Null when the field has no flag line (not every team writes one).
+ */
+export function techFlagsOf(text) {
+  const head = String(text ?? '').split(/\n/).map((l) => l.trim()).filter(Boolean).slice(0, 2).join(' ');
+  const flags = {};
+  for (const m of head.matchAll(/([A-Za-z][A-Za-z&+/]{0,12})\s?(\p{Extended_Pictographic}\uFE0F?|N\/A)/gu)) {
+    const state = FLAG_STATE.find(([re]) => re.test(m[2]))?.[1];
+    if (state) flags[m[1].toUpperCase()] = state;
+  }
+  return Object.keys(flags).length >= 2 ? flags : null;
+}
+
+/**
+ * "Technical status and next steps" checked: updated at least every 2 weeks while the POV runs (by its newest dated
+ * note, "8Dec26HG: …"), and, where the team writes the flag line, its flags against the POV: an APMA flag, a POV flag
+ * that says what Kendra knows (in progress while running, done once it ended), and APMA done when Kendra has the APMA.
+ */
+export function techStatusFlags(sf, { stage = '', hasApma = false, now = Date.now() } = {}) {
+  if (!sf || !('techStatus' in sf) || ['cancelled', 'won', 'lost'].includes(stage)) return [];
+  const out = [];
+  const txt = String(sf.techStatus ?? '');
+  const fix = 'Put it right in Technical status and next steps in Salesforce';
+  if (stage === 'pov') {
+    const at = techNoteDate(txt);
+    if (!txt.trim()) out.push({ key: 'tech', level: 'bad', text: 'Technical status and next steps is empty in Salesforce', action: 'Write the status and a dated note in Salesforce (Kendra drafts one: SFDC data → Update in Salesforce)', tab: 'sfdc' });
+    else if (!at || now - Date.parse(at) > 14 * 86_400_000) out.push({ key: 'tech', level: 'warn', text: `Technical status and next steps not updated${at ? ` since ${at}` : ''} (expected every 2 weeks)`, action: 'Add a dated note (25Dec26AB: … Next: …) in Salesforce; Kendra drafts one from the meeting notes (SFDC data → Update in Salesforce)', tab: 'sfdc' });
+  }
+  const f = techFlagsOf(txt);
+  if (!f) return out;
+  const bad = [];
+  const ended = ['completed'].includes(stage);
+  const planned = ['first_call', 'discovery', 'technical', 'on_hold'].includes(stage);
+  if (!f.APMA) bad.push('no APMA flag');
+  if (!f.POV) bad.push('no POV flag');
+  else if (stage === 'pov' && f.POV === 'done') bad.push('POV ✅ (done) while the POV is running');
+  else if (stage === 'pov' && f.POV !== 'progress') bad.push('the POV flag is not 🕓 (in progress) while the POV is running');
+  else if (ended && f.POV === 'progress') bad.push('POV 🕓 (in progress) though the POV is completed');
+  else if (planned && f.POV === 'progress') bad.push('POV 🕓 (in progress) though the POV has not started in Kendra');
+  if (f.APMA === 'done' && !hasApma) bad.push('APMA ✅ but no APMA in Kendra (POV plan & APMA)');
+  else if (f.APMA && f.APMA !== 'done' && hasApma) bad.push('Kendra has the APMA but its flag is not ✅');
+  if (bad.length) out.push({ key: 'tech-flags', level: 'warn', text: `Technical status flags: ${bad.join('; ')}`, action: fix, tab: 'sfdc' });
+  return out;
+}
+
 /** What a POV's Salesforce data says needs attention (POV report and MEDDIC report). */
-export function sfFlagsOf(sf, { running = false, ownerName = '', now = Date.now(), tenant = null } = {}) {
+export function sfFlagsOf(sf, { running = false, ownerName = '', now = Date.now(), tenant = null, stage = null, hasApma = false } = {}) {
   if (!sf) return [];
   const out = [...taskTenantFlags(sf, tenant, { running, now })];
   const has = (k) => k in sf;
@@ -159,11 +211,12 @@ export function sfFlagsOf(sf, { running = false, ownerName = '', now = Date.now(
     if (!type && num('acvNew') === 0 && num('acvUpsell') > 0) out.push({ key: 'type', level: 'warn', text: 'Opportunity Type is empty (new business) but there is no new-business ACV' });
     else if (/renewal|upsell|existing/i.test(type) && num('acvNew') > 0 && num('acvUpsell') === 0) out.push({ key: 'type', level: 'warn', text: `Opportunity Type is ${type} but the ACV is new business` });
   }
-  if (has('techStatus') && running) {
-    const at = techNoteDate(sf.techStatus);
-    if (!String(sf.techStatus ?? '').trim()) out.push({ key: 'tech', level: 'bad', text: 'Technical status and next steps is empty in Salesforce' });
-    else if (!at || now - Date.parse(at) > 7 * 86_400_000) out.push({ key: 'tech', level: 'warn', text: `Technical status and next steps not updated${at ? ` since ${at}` : ''} (more than 7 days)` });
-  }
+  out.push(...techStatusFlags(sf, { stage: stage ?? (running ? 'pov' : ''), hasApma, now }));
+  // The POV report as a manager reads it: each of its fields left empty for this POV (the report has the column).
+  const REPORT = [['startDate', 'Start Date'], ['endDate', 'End Date'], ['closeQuarter', 'Closed Quarter'], ['presalesStage', 'Presales Stage'], ['products', 'Product/s Interested In'], ['taskStatus', 'Status']];
+  if (stage === 'completed') REPORT.push(['successMet', 'Success Criteria Met']);
+  const emptyInReport = REPORT.filter(([k]) => has(k) && !String(sf[k] ?? '').trim()).map(([, l]) => l);
+  if (emptyInReport.length && !['won', 'lost', 'cancelled'].includes(stage)) out.push({ key: 'report-gaps', level: 'bad', text: `Empty in the Salesforce POV report: ${emptyInReport.join(', ')}`, action: 'Fill them on the POC task (or the opportunity) in Salesforce: the POV report your manager reads shows them empty' });
   // The toolchain on the POV task: each field empty in Salesforce is missing there.
   const TOOLS = [['scm', 'Source Repository'], ['ide', 'IDE'], ['bugTracking', 'Bug tracking'], ['build', 'Build management'], ['languages', 'Development languages']];
   const noTools = TOOLS.filter(([k]) => has(k) && !String(sf[k] ?? '').trim()).map(([, l]) => l);
@@ -417,11 +470,14 @@ export function recordsOf(rows) {
     if (/^(total|subtotal|grand total|count)\b/i.test(rec.name || rec.id)) continue;
     // A column the report has is kept even when empty: an emptied field in Salesforce empties it here.
     for (const k of TEXT_KEYS) if (m.cols[k] !== undefined) rec[k] = get(k);
+    // A date column the report has but left empty is kept empty: the POV report shows it empty, and Kendra says so.
     for (const k of ['closeDate', 'lastActivity', 'startDate', 'endDate', 'createdDate']) if (get(k)) rec[k] = isoDate(get(k));
+    else if (m.cols[k] !== undefined && ['startDate', 'endDate'].includes(k)) rec[k] = '';
     if (get('amount')) rec.amount = amountOf(get('amount'));
     for (const k of ['acvNew', 'acvUpsell', 'acvRenewal']) if (m.cols[k] !== undefined) rec[k] = amountOf(get(k))?.value ?? 0;
     if (m.cols.demos !== undefined) rec.demos = /^(1|true|yes|checked|x|✓|✔)$/i.test(get('demos'));
     if (get('closeQuarter')) rec.closeQuarter = quarterOf(get('closeQuarter'));
+    else if (m.cols.closeQuarter !== undefined) rec.closeQuarter = '';
     // The POV task's own ID (an "Activity ID" column): kept only when it is a Salesforce task ID.
     // Or out of its "Classic URL" (https://<org>.my.salesforce.com/00T…, sometimes wrapped in a link).
     const taskId = /(?:^|[^A-Za-z0-9])(00T[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?)(?![A-Za-z0-9])/.exec(get('taskId'))?.[1];

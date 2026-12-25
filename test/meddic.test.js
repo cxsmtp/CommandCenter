@@ -88,7 +88,7 @@ test('the reports are read as Salesforce exports them: two POV tasks become one,
   assert.equal(records[0].closeQuarter, '2027-Q1');
   assert.equal(records[0].acvNew, 120000);
   const flags = sfFlagsOf({ ...records[0], primarySolution: '', acvNew: 0, acvUpsell: 0, acvRenewal: 50000 }, { running: true, ownerName: 'Someone Else' }).map((f) => f.key);
-  assert.deepEqual(flags.sort(), ['nomoney', 'se', 'solutions']);
+  assert.deepEqual(flags.sort(), ['nomoney', 'se', 'solutions', 'tech-flags']);
 });
 
 test('the gate decides from a fresh MEDDIC read, starts blocked, honours an override for at most 3 days', () => {
@@ -415,4 +415,57 @@ test('only Admins and managers bring Salesforce in: an SE cannot drop a report o
   assert.equal(drop.status, 403);
   const zip = await fetch(`${base}/salesforce/helper.zip`, { headers: { 'X-Requested-With': 'Kendra', Cookie: se } });
   assert.equal(zip.status, 403);
+});
+
+test('New POV with only the link: the read brings the customer and success criteria from the solutions and toolchain', async () => {
+  const ID = '006AB000006ONLYYA4';
+  const link = `https://northwind.lightning.force.com/lightning/r/Opportunity/${ID}/view`;
+  const made = await call('/opportunities', 'POST', { salesforceUrl: link, stage: 'technical' });
+  assert.equal(made.status, 201);
+  const id = made.body.opportunity.id;
+  assert.equal(made.body.opportunity.customer, `Opportunity ${ID}`);
+  const row = povRow({ 'Opp ID': ID, 'Account name': 'Northwind Shipping', 'Opportunity Name': 'Northwind Shipping-2027', Status: 'Not Started', 'Primary Solution': 'Cx1-SAST', 'Secondary Solution': 'Cx1-SCA', 'Source Repository': 'GitHub', 'Bug tracking': 'Jira', 'Build management': 'Jenkins', IDE: 'Visual Studio Code' });
+  await upload('POV report.csv', csv([POV_HEAD, row]));
+  let opp = (await call(`/opportunities/${id}`)).body.opportunity;
+  assert.equal(opp.customer, 'Northwind Shipping');
+  const by = Object.fromEntries(opp.criteria.map((c) => [c.capabilityId, c.priority]));
+  assert.equal(by.sast, 'must');
+  assert.equal(by.sca, 'nice');
+  for (const k of ['github', 'jira', 'jenkins', 'vscode']) assert.equal(by[k], 'nice', k);
+  // Taken out by the SE: a later read does not add it back.
+  const jira = opp.criteria.find((c) => c.capabilityId === 'jira');
+  assert.equal((await call(`/opportunities/${id}/criteria/${jira.id}`, 'DELETE')).status, 200);
+  await upload('POV report.csv', csv([POV_HEAD, row]));
+  opp = (await call(`/opportunities/${id}`)).body.opportunity;
+  assert.ok(!opp.criteria.some((c) => c.capabilityId === 'jira'), 'not added back');
+  assert.equal(opp.criteria.filter((c) => c.capabilityId === 'sast').length, 1, 'no duplicate');
+});
+
+test('Technical status and next steps: every 2 weeks while running, and its flags against the POV where the team writes them', async () => {
+  const { techStatusFlags, techFlagsOf } = await import('../src/salesforce.js');
+  const now = Date.parse('2026-12-25T12:00:00Z');
+  const keys = (t, o) => techStatusFlags({ techStatus: t }, { now, ...o }).map((x) => `${x.key}:${x.text}`);
+  assert.deepEqual(techFlagsOf('Demo✅ APMA✅ T&R✅ AI✅ DA✅ POV🕓\n20Dec26HG: x'), { DEMO: 'done', APMA: 'done', 'T&R': 'done', AI: 'done', DA: 'done', POV: 'progress' });
+  assert.equal(techFlagsOf('A plain note, 20Dec26HG: running well'), null);
+  assert.deepEqual(keys('Demo✅ APMA✅ POV🕓\n20Dec26HG: x', { stage: 'pov', hasApma: true }), []);
+  assert.match(keys('Demo✅ APMA✅ POV🕓\n1Dec26HG: x', { stage: 'pov', hasApma: true }).join(), /^tech:.*since 2026-12-01 \(expected every 2 weeks\)$/);
+  assert.match(keys('Demo✅ POV✅\n20Dec26HG: x', { stage: 'pov' }).join(), /no APMA flag; POV ✅ \(done\) while the POV is running/);
+  assert.match(keys('Demo✅ APMA✅ POV🕓\n20Dec26HG: x', { stage: 'completed', hasApma: false }).join(), /POV 🕓 \(in progress\) though the POV is completed; APMA ✅ but no APMA in Kendra/);
+  assert.deepEqual(keys('A plain note, 20Dec26HG: x', { stage: 'pov' }), [], 'no flag line: only the date is checked');
+});
+
+test('the POV report a manager reads: each empty field and wrong flag is a to-do for the SE who owns the POV', async () => {
+  const ID = '006AB000005TODOYA4';
+  const made = await call('/opportunities', 'POST', { customer: 'Northwind Freight', salesforceUrl: `https://northwind.lightning.force.com/lightning/r/Opportunity/${ID}/view`, stage: 'technical' });
+  const id = made.body.opportunity.id;
+  await upload('POV report.csv', csv([POV_HEAD, povRow({ 'Opp ID': ID, 'Account name': 'Northwind Freight', 'Opportunity Name': 'Northwind Freight-2027', 'Assigned To: Full Name': 'Administrator', Status: 'In Progress', 'Closed Quarter': '', 'Product/s Interested In': '', 'Technical status and next steps': 'Demo✅ POV✅\n1Dec26AB: old' })]));
+  const todo = (await call('/todo')).body;
+  const mine = todo.povs.find((p) => p.id === id);
+  assert.ok(mine, 'the POV is on the to-do list');
+  const keys = mine.items.map((i) => i.key);
+  assert.ok(keys.includes('report-gaps'), keys.join());
+  assert.match(mine.items.find((i) => i.key === 'report-gaps').text, /Closed Quarter, Product\/s Interested In/);
+  assert.ok(keys.includes('tech'), 'not updated in 2 weeks');
+  assert.match(mine.items.find((i) => i.key === 'tech-flags').text, /no APMA flag; POV ✅ \(done\) while the POV is running/);
+  assert.ok(mine.items.every((i) => i.action));
 });

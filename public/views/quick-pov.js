@@ -1,26 +1,25 @@
 // A new POV, in one short form: the opportunity's Salesforce link (checked: an opportunity link, and not the link of
-// another POV), the customer, the opportunity's name and the POC task link. Nothing is read from Salesforce here: the
+// another POV); the customer, the opportunity's name and the POC task link only if wanted. Nothing is read from Salesforce here: the
 // next batch read by an Admin or a manager (Get Salesforce data) brings in the rest — account manager, SE, dates,
 // closing quarter, ACV, toolchain, MEDDIC — and puts Salesforce's opportunity name in place of the one typed.
 // Goals, criteria and the plan come after, in the wizard, when wanted.
-import { esc, api, state, openDialog, closeDialog, toast } from '../core.js';
+import { esc, api, openDialog, closeDialog, toast } from '../core.js';
 
 const TASK = /^https:\/\/([^/]+\.)?(salesforce|force)\.com\/\S+$/i;
 
 /** Returns { id, more } for the new POV, { full: true } for the full wizard, or null when cancelled. */
 export async function quickPov() {
-  const admin = state.session.user.role === 'admin';
   const st = { url: '', look: null, timer: null };
   let result = null;
   let full = false;
   const html = `<form class="qp" method="dialog" novalidate>
     <h2>New POV</h2>
-    <p class="muted" style="margin:0 0 10px">Give the opportunity’s Salesforce link and its name. The next Salesforce read by your manager brings in the rest from Salesforce: the account manager, the SE, the POC task’s dates, the closing quarter, the ACV, the toolchain and MEDDIC.</p>
+    <p class="muted" style="margin:0 0 10px">Only the opportunity’s Salesforce link is needed. Your manager’s next Salesforce read brings in the rest: the customer, the opportunity name, the POC task and its dates, the account manager, the SE, the closing quarter, the ACV, the toolchain, MEDDIC, and success criteria from the solutions and the toolchain.</p>
     <label class="field">Salesforce opportunity link<input name="url" type="url" required autocomplete="off" placeholder="https://…lightning.force.com/lightning/r/Opportunity/006…/view"></label>
     <div id="qpStatus" class="small" aria-live="polite" style="margin:-4px 0 8px"></div>
-    <div class="row"><label class="field">Customer<input name="customer" required maxlength="160" autocomplete="off"></label>
-      <label class="field">Opportunity name <span class="muted">(as in Salesforce: Salesforce’s replaces it at the next read)</span><input name="name" maxlength="160" autocomplete="off"></label></div>
-    <label class="field">POC task link ${admin ? '<span class="muted">(optional for an Admin)</span>' : '<span class="muted">(open the POC task in Salesforce and copy its address)</span>'}<input name="task" type="url" autocomplete="off" placeholder="https://…lightning.force.com/lightning/r/Task/00T…/view"></label>
+    <div class="row"><label class="field">Customer <span class="muted">(optional: from Salesforce)</span><input name="customer" maxlength="160" autocomplete="off"></label>
+      <label class="field">Opportunity name <span class="muted">(optional: from Salesforce)</span><input name="name" maxlength="160" autocomplete="off"></label></div>
+    <label class="field">POC task link <span class="muted">(optional: from Salesforce)</span><input name="task" type="url" autocomplete="off" placeholder="https://…lightning.force.com/lightning/r/Task/00T…/view"></label>
     <p class="form-error" role="alert" id="qpError"></p>
     <div class="dialog-actions"><button type="button" class="btn ghost" data-act="cancel">Cancel</button><a href="#" class="small" data-act="full" style="align-self:center">Use the full wizard</a><span class="spacer"></span>
       <button type="button" class="btn" data-act="more" disabled>Create, then add goals &amp; criteria</button>
@@ -34,8 +33,8 @@ export async function quickPov() {
       const v = (n) => $(`[name="${n}"]`).value.trim();
       const ready = () => {
         const linkOk = st.look && !st.look.usedBy.length && st.url === v('url');
-        const taskOk = admin ? !v('task') || TASK.test(v('task')) : TASK.test(v('task'));
-        const ok = Boolean(linkOk && v('customer') && taskOk);
+        const taskOk = !v('task') || TASK.test(v('task'));
+        const ok = Boolean(linkOk && taskOk);
         $('[data-act="create"]').disabled = !ok;
         $('[data-act="more"]').disabled = !ok;
         $('#qpError').textContent = v('task') && !TASK.test(v('task')) ? 'The POC task link is a Salesforce address (https://…salesforce.com or …force.com).' : '';

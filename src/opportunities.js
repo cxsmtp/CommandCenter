@@ -7,7 +7,7 @@
  * discovery, sessions, notes, tasks, success criteria) lives on the same record, so the dashboard, the emails and the
  * report all read one place. Every change is written to the record's history (who, when, what).
  */
-import { cleanToolchain, cleanPlan, toolchainFromSalesforce } from './toolchain.js';
+import { cleanToolchain, cleanPlan, toolchainFromSalesforce, catalogIdsOf } from './toolchain.js';
 import { cleanApma } from './apma.js';
 import { randomUUID } from 'node:crypto';
 import { fail, text, dateOnly, httpUrl, email as cleanEmail, isoOrNull } from './db.js';
@@ -204,6 +204,11 @@ export class Opportunities {
       history: [],
     };
     applyFields(opp, body);
+    // No customer typed: the opportunity stands in for it until the next Salesforce read puts in its account's name.
+    if (!opp.customer && opportunityIdOf(opp.salesforceUrl)) {
+      opp.customer = `Opportunity ${opportunityIdOf(opp.salesforceUrl)}`;
+      opp.customerFromSf = true;
+    }
     if (!opp.customer) throw fail(400, 'Give the customer name.');
     opp.name ||= opp.customer;
     log(opp, actor, `Created the opportunity (${STAGES[opp.stage]})`, this.onHistory);
@@ -412,6 +417,12 @@ export class Opportunities {
         kendra.push(`SE: ${this.#users.get(opp.ownerId)?.name ?? '—'} → ${se.name}`);
         opp.ownerId = se.id;
       }
+      // The customer, when none was typed in New POV: the opportunity's account in Salesforce.
+      if (opp.customerFromSf && String(rec.account ?? '').trim()) {
+        kendra.push(`Customer: ${opp.customer} → ${text(rec.account, 160)}`);
+        opp.customer = text(rec.account, 160);
+        delete opp.customerFromSf;
+      }
       // The opportunity's name: what the SE typed in New POV until Salesforce gives it, then Salesforce's.
       const sfName = text(rec.name ?? '', 200).trim();
       if (sfName && sfName !== opp.name) {
@@ -436,6 +447,13 @@ export class Opportunities {
       if (tc) {
         opp.toolchain = cleanToolchain(tc);
         kendra.push(`Toolchain: ${[...Object.values(tc).flatMap((v) => v?.tools ?? []), tc.languages].filter(Boolean).join(', ')}`);
+      }
+      // Success criteria from Salesforce's technical details, on a POV not finished: the primary solution's engines as
+      // must have, the secondary's as nice to have, and an integration for each tool of the customer's toolchain as
+      // nice to have. Each once per POV: one the SE took out is not added back by a later read.
+      if (!['completed', 'won', 'lost', 'cancelled'].includes(opp.stage)) {
+        const added = this.#criteriaFromSalesforce(opp, rec);
+        if (added.length) kendra.push(`Success criteria: ${added.join(', ')}`);
       }
       if (kendra.length) changes.push(...kendra.map((k) => `${k} (from Salesforce)`));
       const what = before ? (changes.length ? `Salesforce: ${changes.join(' · ')}` : '') : `Salesforce report linked${rec.stage ? ` (stage ${rec.stage})` : ''}${kendra.length ? ` · ${kendra.join(' · ')}` : ''}`;
@@ -733,6 +751,42 @@ export class Opportunities {
     return crit;
   }
 
+  /** The catalogue's capabilities a Salesforce solution names ("Cx1-SAST", "CxOne SCA; API Security"). */
+  #capsOfSolution(value) {
+    const caps = this.#catalog?.list?.() ?? [];
+    const out = [];
+    for (const part of String(value ?? '').split(/[;,/+]|\band\b/i)) {
+      const w = part.toLowerCase().replace(/\b(cx ?1|cx ?one|checkmarx( one)?)\b[\s:-]*/g, '').replace(/[-_]+/g, ' ').trim();
+      if (!w) continue;
+      const hit = caps.find((c) => String(c.name ?? '').toLowerCase() === w) ?? caps.find((c) => (c.keywords ?? []).some((k) => String(k).toLowerCase() === w));
+      if (hit && !out.includes(hit.id)) out.push(hit.id);
+    }
+    return out;
+  }
+
+  /** Adds the success criteria Salesforce's technical details call for (see setSalesforce); their titles. */
+  #criteriaFromSalesforce(opp, rec) {
+    opp.criteria ??= [];
+    const done = new Set(opp.sfCriteria ?? []);
+    const want = [
+      ...this.#capsOfSolution(rec.primarySolution).map((id) => [id, 'must']),
+      ...this.#capsOfSolution(rec.secondarySolution).map((id) => [id, 'nice']),
+      ...catalogIdsOf(toolchainFromSalesforce(rec) ?? {}).map((id) => [id, 'nice']),
+    ];
+    const titles = [];
+    for (const [capabilityId, priority] of want) {
+      if (done.has(capabilityId) || !this.#catalog?.get?.(capabilityId)) continue;
+      done.add(capabilityId);
+      if (opp.criteria.some((c) => (c.capabilityId || c.capRef) === capabilityId)) continue;
+      try {
+        const crit = this.#addCriterion(opp, { capabilityId, priority }, null);
+        titles.push(`${crit.title} (${priority === 'must' ? 'must have' : 'nice to have'})`);
+      } catch {}
+    }
+    opp.sfCriteria = [...done];
+    return titles;
+  }
+
   /** The POV's business goal by its key, added from the bank when it is not there yet. */
   #ensureGoal(opp, key) {
     opp.goals ??= [];
@@ -916,7 +970,10 @@ function applyFields(opp, b) {
     }
   };
   if ('name' in b) set('name', text(b.name, 160));
-  if ('customer' in b) set('customer', text(b.customer, 160));
+  if ('customer' in b && text(b.customer, 160) && text(b.customer, 160) !== opp.customer) {
+    set('customer', text(b.customer, 160));
+    delete opp.customerFromSf;
+  }
   if ('stage' in b && STAGES[b.stage]) {
     // Completed once every criterion has its evidence, or says why it was not completed.
     const open = b.stage === 'completed' && opp.stage !== 'completed' ? openCriteria(opp) : [];

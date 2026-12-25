@@ -17,7 +17,7 @@ import { Backups } from './backups.js';
 import { Trail } from './trail.js';
 import { Watchdog, healthChecks } from './health.js';
 import { sfUpdatesOf } from './sf-updates.js';
-import { readTable, readCsv, recordsOf, matchRecords, logMessage, opportunityIdOf, meddicOf, sfFlagsOf, taskTenantFlags, taskUrlOf, isPartnerPov, sameId, SF_LABELS } from './salesforce.js';
+import { readTable, readCsv, recordsOf, matchRecords, logMessage, opportunityIdOf, meddicOf, sfFlagsOf, taskTenantFlags, techStatusFlags, taskUrlOf, isPartnerPov, sameId, SF_LABELS } from './salesforce.js';
 import { MeddicGate, OVERRIDE_DAYS } from './meddic-gate.js';
 import { SfMailbox } from './sf-mailbox.js';
 import { Templates } from './templates.js';
@@ -2845,7 +2845,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     if (route === 'POST /opportunities') {
       const b = await readBody(req);
       // The SFDC task link is required of everyone but an Admin.
-      if (user.role !== 'admin' && !String(b.sfTaskUrl ?? '').trim()) throw fail(400, 'Give the SFDC task link of the POV: open its task in Salesforce and copy the address.');
+      // The SFDC task link: brought by the next Salesforce read when the opportunity link is there; asked otherwise.
+      if (user.role !== 'admin' && !String(b.sfTaskUrl ?? '').trim() && !opportunityIdOf(String(b.salesforceUrl ?? ''))) throw fail(400, 'Give the opportunity’s Salesforce link (Salesforce then brings the rest), or the SFDC task link of the POV.');
       if (b.apiKey) {
         const connection = deriveConnection(b.apiKey, b.overrides ?? {});
         if (opps.clash(connection)) throw fail(409, `Tenant "${connection.tenant}" is already on another opportunity.`);
@@ -2887,7 +2888,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         const body = await readBody(req);
         // The SFDC task link stays once given: only an Admin can take it away; reviving a POV needs it too.
         if (user.role !== 'admin' && 'sfTaskUrl' in body && !String(body.sfTaskUrl ?? '').trim() && opps.get(id)?.sfTaskUrl) throw fail(400, 'The SFDC task link is required: give the link of the POV task in Salesforce.');
-        if (user.role !== 'admin' && stageBefore === 'cancelled' && body.stage && body.stage !== 'cancelled' && !String(body.sfTaskUrl ?? opps.get(id)?.sfTaskUrl ?? '').trim()) throw fail(400, 'Give the SFDC task link of the POV to revive it.');
+        if (user.role !== 'admin' && stageBefore === 'cancelled' && body.stage && body.stage !== 'cancelled' && !opportunityIdOf(opps.get(id)?.salesforceUrl ?? '') && !String(body.sfTaskUrl ?? opps.get(id)?.sfTaskUrl ?? '').trim()) throw fail(400, 'Give the SFDC task link of the POV to revive it.');
         if (stageBefore === 'cancelled' && body.stage && body.stage !== 'cancelled' && body.startDate && body.endDate && body.endDate < body.startDate) throw fail(400, 'The POV ends before it starts: pick an end date after the start.');
         const opp = opps.update(user, id, body, s);
         // A running POV is read now; one that just completed gets a final read for its report and deck.
@@ -3317,7 +3318,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
             sf,
             labels: SF_LABELS,
             meddic: meddicOf(sf),
-            flags: sfFlagsOf(sf, { running, ownerName: owner?.name ?? '', tenant: raw.tenant ? monitor.tenantLife(raw.id) : null }),
+            flags: sfFlagsOf(sf, { running, ownerName: owner?.name ?? '', tenant: raw.tenant ? monitor.tenantLife(raw.id) : null, stage: raw.stage, hasApma: hasApmaOf(raw) }),
             updates: sfUpdatesOf(raw, { ownerName: owner?.name ?? '' }),
             taskUrl: taskUrlOf(raw.salesforceUrl, raw.salesforce?.taskId),
             partner: isPartnerPov(raw.salesforce),
@@ -3891,6 +3892,20 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   /** Everyone active under a person (their whole tree), for the team's to-dos. */
   const teamBelow = (who) => [...users.descendants(who.id)].map((uid) => users.get(uid)).filter((u) => u && u.active !== false);
   /** The other POVs with the same Salesforce opportunity ID (left from before each ID had to be unique). */
+  /**
+   * What the POV's Salesforce data lacks or gets wrong, as the SE's to-dos: the POV report a manager reads must be
+   * complete and right (task and tenant dates, empty fields, toolchain, Technical status and its flags, MEDDIC).
+   * The SE's name not found in Kendra is an Admin's to fix, not the SE's.
+   */
+  const SF_TODO_ACTION = 'Put it right in Salesforce (SFDC data shows what Salesforce has)';
+  const sfTodos = (opp, se, now) => {
+    if (!opp.salesforce || ['won', 'lost', 'cancelled'].includes(opp.stage)) return [];
+    return sfFlagsOf(opp.salesforce, { running: opp.stage === 'pov', ownerName: se.name, now, tenant: opp.tenant ? monitor.tenantLife(opp.id) : null, stage: opp.stage, hasApma: hasApmaOf(opp) })
+      .filter((f) => f.key !== 'se')
+      .map((f) => ({ ...f, action: f.action ?? SF_TODO_ACTION, tab: 'sfdc' }));
+  };
+  /** The POV has its APMA in Kendra (POV plan & APMA). */
+  const hasApmaOf = (opp) => Boolean(opp.apma && (opp.apma.overall || opp.apma.date || opp.apma.file || (opp.apma.dimensions ?? []).some((x) => x.current || x.desired)));
   const sharedSfOf = (opp) => {
     const id = sfOppIdOf(opp);
     return id ? opps.raw().filter((o) => o.id !== opp.id && sfOppIdOf(o) === id).map((o) => o.customer) : [];
@@ -3910,7 +3925,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       items: [...(closing.has(opp.id) ? [closing.get(opp.id)] : []), ...(() => {
         const u = opp.stage === 'cancelled' ? [] : sfUpdatesOf(opp, { ownerName: se.name, now });
         return u.length ? [{ level: 'warn', key: 'sf-update', text: `Update Salesforce: ${u.map((x) => x.field).join(', ')}`, action: 'Kendra has the values ready to copy (SFDC data → Update in Salesforce)', tab: 'sfdc' }] : [];
-      })(), ...(opp.salesforce && opp.tenant && !['won', 'lost', 'cancelled'].includes(opp.stage) ? taskTenantFlags(opp.salesforce, monitor.tenantLife(opp.id), { now }).map((f) => ({ ...f, tab: 'sfdc' })) : []), ...complianceOf(opp, r, { now, sharedWith: sharedSfOf(opp) })].map((i) => ({ ...i, link: linkTo(`opp/${opp.id}/${i.tab}`) })),
+      })(), ...sfTodos(opp, se, now), ...complianceOf(opp, r, { now, sharedWith: sharedSfOf(opp) })].map((i) => ({ ...i, link: linkTo(`opp/${opp.id}/${i.tab}`) })),
     }));
     const eff = effectivenessOf(list, { now });
     return { se, povs, items: povs.reduce((t, p) => t + p.items.length, 0), ok: povs.every((p) => !p.items.length), eff, running: open.filter(({ opp }) => opp.stage === 'pov').length, late: povs.filter((p) => p.late).length };

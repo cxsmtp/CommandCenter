@@ -60,7 +60,9 @@ export function compliance(opp, row = {}, { now = Date.now(), sharedWith = [] } 
   if (!opp.salesforceUrl) add('bad', 'sf-link', 'Urgent: no Salesforce opportunity link', `Add the opportunity’s Salesforce link (Edit details): ${sfWhy}`);
   else if (!opportunityIdOf(opp.salesforceUrl)) add('bad', 'sf-link', 'Urgent: the Salesforce opportunity link is not valid (no opportunity ID 006… in it)', `Put the opportunity’s own link from Salesforce (Edit details): ${sfWhy}`);
   else if (sharedWith.length) add('bad', 'sf-link', `Urgent: ${sharedWith.join(', ')} has the same Salesforce opportunity`, 'Each opportunity belongs to one POV: put this POV’s own opportunity link (Edit details), or ask an Admin which POV keeps it');
-  if (!opp.sfTaskUrl) add('bad', 'task', 'No SFDC task link', 'Add the SFDC task link (Edit details)');
+  // The task link comes with the next Salesforce read (the POV report's Classic URL): asked of the SE only when a read
+  // found the opportunity without it, or when there is no opportunity link to read by.
+  if (!opp.sfTaskUrl && (!opportunityIdOf(opp.salesforceUrl) || opp.salesforce)) add(opp.salesforce ? 'warn' : 'bad', 'task', 'No SFDC task link', opp.salesforce ? 'Salesforce gave no POC task link: check the POC task is on the opportunity in Salesforce (Subject with POC), or add its link (Edit details)' : 'Add the SFDC task link (Edit details)');
   // A field Salesforce gives is put right in Salesforce: the action says so.
   const locked = sfLockedKeys(opp);
   const inSf = (k, kendra, sf) => (locked.includes(k) ? sf : kendra);

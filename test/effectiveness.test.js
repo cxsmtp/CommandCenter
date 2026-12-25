@@ -8,13 +8,14 @@ const base = (o = {}) => ({ id: 'p1', customer: 'Northwind Media', stage: 'pov',
 
 test('compliance: an up-to-date POV has nothing to do; each gap says the action and where', () => {
   assert.deepEqual(compliance(base(), {}, { now: NOW }), []);
-  const items = compliance(base({ sfTaskUrl: '', closeQuarter: '2026-Q3', endDate: '2026-12-01', notes: [], sessions: [{ id: 's', date: '2026-12-09', title: 'Demo', status: '' }], tenant: null }), {}, { now: NOW });
+  const items = compliance(base({ sfTaskUrl: '', salesforce: { id: '006Ab00000Xyz12' }, closeQuarter: '2026-Q3', endDate: '2026-12-01', notes: [], sessions: [{ id: 's', date: '2026-12-09', title: 'Demo', status: '' }], tenant: null }), {}, { now: NOW });
   const keys = items.map((i) => i.key);
   for (const k of ['task', 'quarter-past', 'overdue', 'tenant', 'notes']) assert.ok(keys.includes(k), k);
   assert.ok(keys.some((k) => k.startsWith('session-notes')));
   assert.equal(items.find((i) => i.key === 'tenant').tab, 'tenant');
   assert.ok(items.every((i) => i.action && i.text));
   assert.ok(compliance(base({ sessions: [] }), {}, { now: NOW }).some((i) => i.key === 'next-meeting'), 'a running POV needs its next meeting');
+  assert.ok(!compliance(base({ sfTaskUrl: '' }), {}, { now: NOW }).some((i) => i.key === 'task'), 'not read from Salesforce yet: the read brings the task link');
   assert.deepEqual(compliance(base({ stage: 'won' }), {}, { now: NOW }), [], 'closed POVs ask for nothing');
   assert.ok(compliance(base({ stage: 'technical', startDate: '2026-12-01' }), {}, { now: NOW }).some((i) => i.key === 'start-late'));
 });

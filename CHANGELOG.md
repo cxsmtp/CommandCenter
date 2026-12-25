@@ -2,6 +2,16 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.209 · 2026-12-25
+
+- **New POV needs only the opportunity's Salesforce link.** The customer, the opportunity name and the POC task link are optional. The next Salesforce read fills them: the customer from the opportunity's account, the name, and the task link from the Classic URL. Until then the POV shows "Opportunity 006…". SEs are no longer asked for the task link when the opportunity link is there.
+- **Success criteria from Salesforce.** At a read, Kendra adds criteria from the POV task's technical details. The Primary Solution's engines are must have (Cx1-SAST → SAST). The Secondary Solution's are nice to have. Each tool in the toolchain gets its integration as nice to have (GitHub, Jira, Jenkins, VS Code…). Each is added once: one the SE removes is not added back. Criteria already there are kept, and the change is written to the history.
+- **Technical status and next steps is checked.** While a POV runs, it is expected to be updated every 2 weeks, by its newest dated note. Where the team writes the flag line ("Demo✅ APMA✅ … POV🕓"), Kendra checks:
+  - the APMA flag and the POV flag are there;
+  - the POV flag matches the POV: 🕓 while it runs, not 🕓 once it is completed or before it starts;
+  - APMA ✅ matches an APMA in Kendra.
+- **The POV report your manager reads must be complete.** Each field left empty for a POV becomes a to-do for its SE, with what to put right in Salesforce: Start Date, End Date, Closed Quarter, Presales Stage, Products, Status, and Success Criteria Met once the POV is completed. The same goes for Technical status, its flags, task and tenant dates, the toolchain and MEDDIC. Empty dates and an empty Closed Quarter in the report are now kept as empty, so they can be flagged.
+
 ## 1.0.208 · 2026-12-25
 
 **The POC task's link from the report's Classic URL**
