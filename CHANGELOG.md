@@ -2,6 +2,10 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.230 · 2026-12-25
+
+- **Get Salesforce data keeps the last read's results on screen.** What each file brought in, and the POVs the POV report did not return, used to go away when the page redrew a moment later. They now stay, with the time of the read, until the next read, even if you leave the page or reload it.
+
 ## 1.0.229 · 2026-12-25
 
 - **Trials not in Kendra no longer shows a warning left by a MEDDIC file.** Before 1.0.228 a MEDDIC report could be taken for the trials report, and its "rows without an Opportunity ID column" warning stayed on the tab. That warning, and its "Open what Salesforce sent" link, are no longer shown. The trials list itself was always kept.

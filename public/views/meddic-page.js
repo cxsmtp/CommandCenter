@@ -1,7 +1,7 @@
 // Get Salesforce data: bring the Salesforce reports in (the POV report and the MEDDIC report, one link per
 // POV, opened in your own signed-in browser), and the MEDDIC gate: on for every POV (Admins) or your team (managers),
 // with each POV's state. The SFDC data tab of each POV shows the detail and takes the SE's override.
-import { oppTitle, esc, api, attempt, toast, when, ask } from '../core.js';
+import { oppTitle, esc, api, attempt, toast, when, ask, local } from '../core.js';
 
 const STATE = {
   block: ['bad', 'Users disabled'],
@@ -13,6 +13,14 @@ const STATE = {
   'no-tenant': ['', 'No tenant'],
   unknown: ['', 'Not read'],
 };
+
+const LAST_READ = 'cc.sfLastRead';
+/** What the last read brought in, file by file, and the POVs it did not find: kept until the next read. */
+function lastReadHtml() {
+  const l = local.get(LAST_READ, null);
+  if (!l?.html) return '';
+  return `<div class="muted" style="margin:6px 0 4px">What the read of ${esc(new Date(l.at).toLocaleString())} brought in (kept until the next read):</div>${l.html}`;
+}
 
 export async function meddicPage(body) {
   let d;
@@ -41,7 +49,7 @@ export async function meddicPage(body) {
       <div id="sfHelper"></div>
       ${d.helperStore ? `<p class="small muted" id="sfStoreHint" hidden style="margin:0">For automatic updates, <a href="${esc(d.helperStore)}" target="_blank" rel="noopener">add the helper from the Chrome Web Store</a> once, then remove the one loaded from a zip in <code>chrome://extensions</code>.</p>` : ''}
 ` : `<p class="small muted" style="margin:0">An Admin reads Salesforce for all POVs (Read everything from Salesforce). You can still bring in an exported report under Other ways.</p>`}
-      <div id="sfResult" class="small"></div>
+      <div id="sfResult" class="small">${lastReadHtml()}</div>
       ${d.reads ? `<details id="sfLogBox"><summary class="small"><b>Salesforce log</b> <span class="muted">what each read asked Salesforce, what came back, and any problem: copy or download it to share</span></summary>
         <div class="row" style="gap:8px;margin:8px 0"><button class="btn" data-log="copy">Copy</button><a class="btn" href="/api/salesforce/log?as=text" download>Download as text</a><button class="btn ghost" data-log="clear">Clear</button></div>
         <pre id="sfLog" class="small" style="max-height:340px;overflow:auto;white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;margin:0">Open to load…</pre></details>` : ''}
@@ -132,11 +140,11 @@ Remote code: none. Data: report files go only to the Kendra page that asked; not
       }
     }
     if (quiet) return results;
-    body.querySelector('#sfResult').innerHTML = `<ul style="margin:0;padding-left:18px">${out.join('')}</ul>`;
     toast('Salesforce brought in');
-    const report = missedHtml(results, files);
-    body.querySelector('#sfResult').innerHTML = `<ul style="margin:0;padding-left:18px">${out.join('')}</ul>${report}`;
-    setTimeout(() => meddicPage(body).then(() => body.querySelector('#sfResult') && (body.querySelector('#sfResult').innerHTML = `<ul style="margin:0;padding-left:18px">${out.join('')}</ul>${report}`)), 1500);
+    // Kept (in this browser) until the next read, so the page's redraws never take it away.
+    local.set(LAST_READ, { at: new Date().toISOString(), html: `<ul style="margin:0;padding-left:18px">${out.join('')}</ul>${missedHtml(results, files)}` });
+    body.querySelector('#sfResult').innerHTML = lastReadHtml();
+    setTimeout(() => meddicPage(body), 1500);
     return results;
   };
   // After a read: the POVs Kendra asked for that Salesforce did not return, and those it could not ask for.
