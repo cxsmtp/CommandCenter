@@ -1,7 +1,7 @@
 // Trials not in Kendra, on the Portfolio of Admins and managers: the opportunities the trials report (read first at
 // every Salesforce read) has with a trial, that no POV in Kendra holds. Each is added in one click, for its SE, with
 // everything Salesforce gave filled in; a running trial with no POC task in Salesforce is shown red.
-import { esc, api, attempt, ask, table, state, peopleOptions, toast, acvText, local } from '../core.js';
+import { esc, api, attempt, ask, table, state, peopleOptions, toast, acvText, local, day } from '../core.js';
 
 let cache = null;
 let cacheAt = 0;
@@ -129,7 +129,7 @@ export async function trialsBacklog(box, { always = false } = {}) {
       html: (r) =>
         r.dismissed
           ? `<span class="small muted">Set aside by ${esc(r.dismissed.by)}${r.dismissed.why ? `: ${esc(r.dismissed.why)}` : ''}</span> <button class="btn sm" data-trial="restore" data-id="${esc(r.id)}">Put back</button>`
-          : `<div class="row" style="gap:6px;flex-wrap:nowrap">${r.seUser?.mine ? '' : `<select data-trial-se="${esc(r.id)}" aria-label="SE of the POV"><option value="">Choose the SE…</option>${peopleOptions('')}</select>`}${/closed\s*(won|lost)/i.test(r.stage ?? '') ? (r.disableAsk ? `<span class="small muted">${esc(r.disableAsk.by)} asked ${esc(r.disableAsk.seName)} to disable the tenant</span>` : `<button class="btn sm primary" data-trial="disable" data-id="${esc(r.id)}" title="The deal is ${/won/i.test(r.stage) ? 'won' : 'lost'}: no POV; its SE has the trial tenant disabled">Ask the SE to disable the tenant</button>`) : `<button class="btn sm primary" data-trial="add" data-id="${esc(r.id)}">Add to Kendra</button>`}<button class="btn sm ghost" data-trial="dismiss" data-id="${esc(r.id)}" title="Not a POV (an NFR licence, a duplicate…)">Set aside</button>${r.link ? `<a class="btn sm ghost" href="${esc(r.link)}" target="_blank" rel="noopener">Salesforce</a>` : ''}</div>`,
+          : `<div class="row" style="gap:6px;flex-wrap:nowrap">${r.seUser?.mine ? '' : `<select data-trial-se="${esc(r.id)}" aria-label="SE of the POV"><option value="">Choose the SE…</option>${peopleOptions('')}</select>`}${/closed\s*(won|lost)/i.test(r.stage ?? '') ? (r.disableAsk ? `<span class="small muted">${esc(r.disableAsk.by)} asked ${esc(r.disableAsk.seName)} to disable the tenant</span>` : `<button class="btn sm primary" data-trial="disable" data-id="${esc(r.id)}" title="The deal is ${/won/i.test(r.stage) ? 'won' : 'lost'}: no POV; its SE has the trial tenant disabled">Ask the SE to disable the tenant</button>`) : `${r.parked ? `<span class="small muted" title="Moved back from Kendra by ${esc(r.parked.by)} on ${esc(day(r.parked.at))}. Add to Kendra brings it back as it was, with what was written on it.">Was in Kendra${r.parked.kept ? `: ${esc(r.parked.kept)} kept` : ''}</span>` : ''}<button class="btn sm primary" data-trial="add" data-id="${esc(r.id)}"${r.parked ? ' title="Brings the POV back as it was"' : ''}>${r.parked ? 'Bring back to Kendra' : 'Add to Kendra'}</button>`}<button class="btn sm ghost" data-trial="dismiss" data-id="${esc(r.id)}" title="Not a POV (an NFR licence, a duplicate…)">Set aside</button>${r.link ? `<a class="btn sm ghost" href="${esc(r.link)}" target="_blank" rel="noopener">Salesforce</a>` : ''}</div>`,
     },
   ];
   box.innerHTML = `<section class="panel trials-backlog ${noTask ? 'bad-edge' : ''}" style="margin:0 0 12px"><div class="head"><h3>Trials not in Kendra <span class="muted">(${open.length})</span></h3>
@@ -235,7 +235,7 @@ export async function trialsBacklog(box, { always = false } = {}) {
           toast(`${r.se} has it on their to-do list`);
         });
       }
-      if (!ownerId) {
+      if (!ownerId && !row.parked) {
         toast(`Choose the SE of ${row.account}’s POV first${row.se ? ` (${row.se} is not in Kendra by that name)` : ''}.`);
         box.querySelector(`[data-trial-se="${CSS.escape(row.id)}"]`)?.focus();
         return;
@@ -246,9 +246,9 @@ export async function trialsBacklog(box, { always = false } = {}) {
           await load(true);
           await trialsBacklog(box);
         });
-        if (r.noTask) toast(`${row.account} is in Kendra. No POC task in Salesforce yet: its SE is asked to create it at their next sign-in.`);
+        if (r.noTask && !r.restored) toast(`${row.account} is in Kendra. No POC task in Salesforce yet: its SE is asked to create it at their next sign-in.`);
         document.dispatchEvent(new CustomEvent('cc:rerender'));
-      }, `${row.account} added to Kendra`);
+      }, row.parked ? `${row.account} is back in Kendra as it was${row.parked.kept ? `, with ${row.parked.kept}` : ''}` : `${row.account} added to Kendra`);
     }),
   );
 }

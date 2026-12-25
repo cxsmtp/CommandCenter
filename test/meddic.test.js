@@ -768,3 +768,39 @@ test('a warning left on the trials tab by a MEDDIC file read before 1.0.228 is n
   assert.equal(r.diag, null);
   app.db.write('sftrials', t);
 });
+
+test('a POV added from the trials backlog goes back to it whole: out of the Portfolio, back as it was with what the SE wrote', async () => {
+  const HEAD = ['Owner Role', 'Opportunity Owner', 'Sales Engineer', 'Account Name', 'Opportunity Name', 'Stage', 'Close Date', 'Type', 'Trial Status', 'ACV (converted)', 'Opportunity ID'];
+  const ID = '006AB000007TRL9';
+  const r = await upload('Trials report.csv', csv([HEAD, ['Sales Rep', 'Ada Account', 'Administrator', 'Northwind Parked', 'AMA-Northwind Parked', 'Technical Validation', '3/31/2027', 'New Business', 'In Process', '8000', ID]]));
+  assert.equal(r.status, 200);
+  const added = await call('/salesforce/trials', 'POST', { id: ID, act: 'add' });
+  assert.equal(added.status, 201);
+  const id = added.body.id;
+  assert.ok((await call(`/opportunities/${id}/notes`, 'POST', { text: 'Done long ago: the customer chose us in March.' })).status < 300);
+  assert.equal((await call(`/opportunities/${id}`, 'PATCH', { stage: 'completed' })).status, 200);
+  const info = (await call(`/opportunities/${id}/to-backlog`)).body;
+  assert.equal(info.trial, true);
+  assert.equal(info.work.notes, 1);
+  assert.equal(info.work.completed, true, 'the question says the POV is already done');
+  assert.match(info.workText, /1 note/);
+  const moved = await call(`/opportunities/${id}/to-backlog`, 'POST', { why: 'Not a new POV: done in March' });
+  assert.equal(moved.status, 200);
+  assert.equal((await call(`/opportunities/${id}`)).status, 404, 'out of the Portfolio');
+  const row = (await call('/salesforce/trials')).body.rows.find((x) => x.id === ID);
+  assert.equal(row.pov, null);
+  assert.match(row.parked.kept, /1 note/);
+  const audit = JSON.stringify((await call('/audit?limit=50')).body);
+  assert.match(audit, /Moved \\"Northwind Parked\\" back to Trials not in Kendra/);
+  // Added to Kendra again, it comes back as it was: same POV, its note and stage.
+  const back = await call('/salesforce/trials', 'POST', { id: ID, act: 'add' });
+  assert.equal(back.status, 201);
+  assert.equal(back.body.id, id);
+  assert.equal(back.body.restored, true);
+  const opp = (await call(`/opportunities/${id}`)).body.opportunity;
+  assert.equal(opp.stage, 'completed');
+  assert.equal(opp.notes.length, 1);
+  assert.equal((await call('/salesforce/trials')).body.rows.find((x) => x.id === ID).parked, null, 'nothing left waiting');
+  // Only an opportunity of the trials report has a place there.
+  assert.equal((await call(`/opportunities/${oppId}/to-backlog`, 'POST', {})).status, 409);
+});

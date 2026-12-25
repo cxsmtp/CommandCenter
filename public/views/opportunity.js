@@ -2039,7 +2039,7 @@ function editDetails() {
      <label class="field">Salesforce opportunity link<input name="salesforceUrl" type="url" value="${esc(o.salesforceUrl)}"></label>
      <label class="field">SFDC task link${state.session.user.role === 'admin' ? ' <span class="muted">(optional for an Admin)</span>' : ''}<input name="sfTaskUrl" type="url" ${state.session.user.role === 'admin' ? '' : 'required'} value="${esc(o.sfTaskUrl ?? '')}" placeholder="${TASK_HINT}"${(o.sfLocked ?? []).includes('sfTaskUrl') ? ' readonly title="From Salesforce (the POC task)"' : ''}></label>
      <label class="field">SharePoint site link<input name="sharepointUrl" type="url" value="${esc(o.sharepointUrl)}"></label>
-     <div class="row"><button type="button" class="btn ghost danger" id="delOpp">Delete this opportunity</button></div>`,
+     <div class="row">${toBacklogOk() ? '<button type="button" class="btn ghost" id="oppToBacklog">Move back to Trials not in Kendra</button>' : ''}<button type="button" class="btn ghost danger" id="delOpp">Delete this opportunity</button></div>`,
     (b) => api(`/opportunities/${oid()}`, { method: 'PATCH', body: b }),
   ).then(() => {});
 }
@@ -2047,6 +2047,35 @@ async function removeOpportunity() {
   if (!(await ask(`Delete "${current.opportunity.customer}" with all its notes, criteria and stored key? This cannot be undone.`, { ok: 'Delete', danger: true }))) return;
   if (await attempt(() => api(`/opportunities/${oid()}`, { method: 'DELETE' }), 'Deleted')) location.hash = '#/dashboard';
 }
+// Admins and managers (who bring the trials report in) move a POV that came from it back; the server checks the rest.
+function toBacklogOk() {
+  const u = state.session.user;
+  return Boolean(current?.opportunity?.salesforceUrl || current?.opportunity?.salesforce?.id) && ['team_lead', 'leader', 'vp', 'admin'].includes(u?.role);
+}
+document.addEventListener('click', async (e) => {
+  if (e.target.id !== 'oppToBacklog') return;
+  let info;
+  try {
+    info = await api(`/opportunities/${oid()}/to-backlog`);
+  } catch (err) {
+    return toast(err.message);
+  }
+  if (!info.trial) return toast('This opportunity is not in the last trials report, so it cannot go to Trials not in Kendra.');
+  if (info.disabled) return toast(`The MEDDIC gate has ${info.disabled} customer user${info.disabled === 1 ? '' : 's'} disabled on this POV: they are enabled again first.`);
+  const w = info.work;
+  const lines = [
+    `Move "${current.opportunity.customer}" back to Trials not in Kendra?`,
+    w.completed ? 'This POV is already done (completed, won, lost or closed): its result and report go with it.' : '',
+    info.workText ? `${info.owner || 'Its SE'} wrote on it: ${info.workText}. All of it is kept and comes back, as it is, if it is added to Kendra again.` : 'Nothing was written on it yet; it comes back as it is if it is added to Kendra again.',
+    'It leaves the Portfolio, its to-dos and reminders until then.',
+  ].filter(Boolean);
+  const why = await ask(lines[0], { title: 'Back to Trials not in Kendra', detail: lines.slice(1).join(' '), ok: 'Move back', input: '', placeholder: 'Why (optional; its SE is told)' });
+  if (why === null) return;
+  if (await attempt(() => api(`/opportunities/${oid()}/to-backlog`, { method: 'POST', body: { why: typeof why === 'string' ? why : '' } }), 'Moved back to Trials not in Kendra')) {
+    closeDialog();
+    location.hash = '#/dashboard';
+  }
+});
 document.addEventListener('click', async (e) => {
   if (e.target.id !== 'delOpp') return;
   if (!(await ask(`Delete "${current.opportunity.customer}" with all its notes, criteria and stored key? This cannot be undone.`, { ok: 'Delete', danger: true }))) return;

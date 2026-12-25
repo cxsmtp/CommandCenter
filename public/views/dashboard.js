@@ -103,7 +103,8 @@ export async function renderDashboard(main, { crumbs, open = '' }) {
 function paint(main, owner) {
   const o = state.overview;
 
-  if (!o.rows.length && !owner) {
+  // A manager still has the trials backlog with no POV in Kendra (all moved back to it, or none added yet).
+  if (!o.rows.length && !owner && !isManager()) {
     main.innerHTML = `<div class="hero-empty"><h1>Your POVs will live here</h1><p>Add an opportunity: the customer, then the success criteria (a template picks them for you). When the POV starts, paste the tenant's Checkmarx One API key and Kendra follows it by itself.</p>${can('opps.create') ? '<button class="btn primary" data-action="new-opp">New opportunity</button>' : ''}</div>`;
     return;
   }

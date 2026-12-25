@@ -593,6 +593,20 @@ export class Opportunities {
     return opp;
   }
 
+  /** Out of the live list, whole (back to the trials backlog): what the SE wrote goes with it, to come back. */
+  takeOut(id) {
+    const opp = this.get(id);
+    if (opp) this.#save(this.#all().filter((o) => o.id !== id));
+    return opp;
+  }
+
+  /** Back into the live list, as it was taken out. */
+  putBack(opp) {
+    if (!opp?.id || this.get(opp.id)) return null;
+    this.#save([...this.#all(), opp]);
+    return opp;
+  }
+
   // ——— Tenant ———
   /** Another live opportunity already on this tenant, if any. */
   clash(connection, exceptId = null) {

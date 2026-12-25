@@ -2,6 +2,13 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.232 · 2026-12-25
+
+- **A POV added from the trials backlog can go back to it.** Admins and managers find **Move back to Trials not in Kendra** in the POV's Edit details. Before it moves, Kendra says what the SE wrote on it (notes, meetings, criteria, tasks, manager notes, discovery answers) and whether the POV is already done. All of it is kept, not deleted. The POV leaves the Portfolio, its to-dos and reminders. Its SE is told, with the reason if one is given, and the move is in the audit log.
+- In Trials not in Kendra, such a row says **Was in Kendra: … kept**, and **Bring back to Kendra** brings the same POV back exactly as it was: same SE, stage, notes and result.
+- Only an opportunity in the last trials report can be moved back. A POV whose customer users the MEDDIC gate has disabled is enabled again first.
+- A manager with no POV in Kendra still sees the Portfolio tabs, so the trials backlog stays within reach.
+
 ## 1.0.231 · 2026-12-25
 
 - **The SFDC data tab always shows the toolchain.** Source repository, IDE, Bug tracking, Dashboard, Build management and Development languages used to be left out when they had no value. Each now shows, and when it has no value it says why: empty on the POV task in Salesforce, not a column of the POV report, or not read because the POV report has had no row for this opportunity.

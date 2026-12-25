@@ -643,6 +643,16 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     const miss = (r.detail?.unmatched ?? []).slice(0, 10).map((u) => `${u.account || u.name || '?'} (${u.id || 'no ID'})`).join(', ');
     return [{ level: r.unmatched ? 'warn' : 'info', text: `server: ${name} read as the ${kind}: ${bytes} bytes, ${r.rows} rows, ${m.length} matched to a POV${byName ? ` (${byName} by opportunity name)` : ''}${changed ? `, ${changed} with changes` : ''}${meddic}${r.trialChecks ? `, ${r.trialChecks} trials not in Kendra checked for their POC task` : ''}${r.unmatched ? `, ${r.unmatched} not matched: no POV you can edit holds them (${miss})` : ''}` }];
   }
+  /** What people wrote on a POV, counted: asked about before it goes back to the trials backlog, and kept with it. */
+  function workOn(o) {
+    const n = (a) => (Array.isArray(a) ? a.length : 0);
+    const filled = Object.values(o.discovery ?? {}).filter((v) => (typeof v === 'string' ? v.trim() : v && typeof v === 'object' ? Object.keys(v).length : v)).length;
+    return { notes: n(o.notes), sessions: n(o.sessions), criteria: n(o.criteria), tasks: n(o.tasks), managerNotes: n(o.managerNotes), discovery: filled, stage: o.stage, completed: ['won', 'lost', 'completed', 'cancelled'].includes(o.stage) || Boolean(o.povResult) };
+  }
+  const workText = (w) => [w.notes && `${w.notes} note${w.notes === 1 ? '' : 's'}`, w.sessions && `${w.sessions} meeting${w.sessions === 1 ? '' : 's'}`, w.criteria && `${w.criteria} criteri${w.criteria === 1 ? 'on' : 'a'}`, w.tasks && `${w.tasks} task${w.tasks === 1 ? '' : 's'}`, w.managerNotes && `${w.managerNotes} manager note${w.managerNotes === 1 ? '' : 's'}`, w.discovery && `${w.discovery} discovery answer${w.discovery === 1 ? '' : 's'}`].filter(Boolean).join(', ');
+  const parkedPovs = () => db.read('sfParked', {});
+  const parkedOf = (sfId) => Object.entries(parkedPovs()).find(([k]) => sameId(k, sfId))?.[1] ?? null;
+
   /** Bring a Salesforce report in: match its rows to POVs and keep their fields. */
   async function importReport(buf, meta, actor = null, only = null) {
     const rows = await readTable(buf, meta);
@@ -1614,7 +1624,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         const pov = povOfSfId(r.id);
         const se = personNamed(r.se);
         const canGive = se && (user.role === 'admin' || se.id === user.id || users.isBelow(user, se.id));
-        return { ...r, link: oppLinkOf(r.id), pov: pov ? { id: pov.id, customer: pov.customer, link: linkTo(`opp/${pov.id}`) } : null, seUser: se ? { id: se.id, name: se.name, mine: Boolean(canGive) } : null, running: trialRunning(r.trialStatus), taskState: trialTaskOf(r, pov), dismissed: t.dismissed?.[r.id.slice(0, 15)] ?? null };
+        const pk = pov ? null : parkedOf(r.id);
+        return { ...r, parked: pk ? { by: pk.by, at: pk.at, kept: workText(pk.work ?? {}), owner: users.get(pk.opp?.ownerId)?.name ?? '' } : null, link: oppLinkOf(r.id), pov: pov ? { id: pov.id, customer: pov.customer, link: linkTo(`opp/${pov.id}`) } : null, seUser: se ? { id: se.id, name: se.name, mine: Boolean(canGive) } : null, running: trialRunning(r.trialStatus), taskState: trialTaskOf(r, pov), dismissed: t.dismissed?.[r.id.slice(0, 15)] ?? null };
       });
       const team = users.list().filter((u) => u.active !== false && (u.id === user.id || users.isBelow(user, u.id) || user.role === 'admin')).map((u) => ({ id: u.id, name: u.name }));
       // The last time the trials report was asked for, and what came of it (from the Salesforce log), so an empty tab says why.
@@ -1666,6 +1677,19 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       }
       if (b.act !== 'add') throw fail(400, 'Say what to do with the trial.');
       if (povOfSfId(row.id)) throw fail(409, 'This opportunity is already in Kendra.');
+      const parked = parkedOf(row.id);
+      if (parked?.opp) {
+        const back = opps.putBack(parked.opp);
+        const all = parkedPovs();
+        for (const k of Object.keys(all)) if (sameId(k, row.id)) delete all[k];
+        db.write('sfParked', all);
+        if (back) {
+          const kept = workText(parked.work ?? workOn(back));
+          audit.record(user, 'opportunity', `Brought "${back.customer}" back from Trials not in Kendra (${row.id}), as it was${kept ? `, with ${kept}` : ''}`);
+          notify(opps.get(back.id));
+          return send(res, 201, { id: back.id, link: linkTo(`opp/${back.id}`), restored: true, kept });
+        }
+      }
       const se = personNamed(row.se);
       const ownerId = String(b.ownerId ?? '') || se?.id || '';
       if (!ownerId || !users.get(ownerId)) throw fail(400, `Choose the SE of the POV${row.se ? ` (${row.se} is not in Kendra by that name)` : ''}.`);
@@ -3186,6 +3210,35 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         if (sfs.logStages && opp.stage !== stageBefore) logIt({ kind: 'Stage', title: `${STAGES[stageBefore]} → ${STAGES[opp.stage]}`, lines: sfStatus(opp).lines });
         if (sfs.logResults && !wasSuccessful && opp.povResult === 'successful') logIt({ kind: 'POV result', title: 'POV successful', lines: progressOf(opp).total ? [`${progressOf(opp).met} of ${progressOf(opp).total} success criteria completed successfully`] : [] });
         return done(opp);
+      }
+      // Back to the trials backlog (Trials not in Kendra): the POV leaves the live list whole and comes back, with all that
+      // was written on it, when it is added to Kendra again. Only for an opportunity in the last trials report.
+      if (sub === 'to-backlog') {
+        const opp = viewOpp(user, id);
+        if (!readsSalesforce(user) || !opps.canEdit(user, opp, s)) throw fail(403, 'Admins and managers move a POV back to the trials backlog.');
+        const sfId = opportunityIdOf(opp.salesforceUrl) || opp.salesforce?.id || '';
+        const row = sfId ? sfTrials().rows.find((r) => sameId(r.id, sfId)) : null;
+        const w = workOn(opp);
+        if (m === 'GET') return send(res, 200, { trial: Boolean(row), work: w, workText: workText(w), owner: users.get(opp.ownerId)?.name ?? '', disabled: gate.pov(id).disabled?.length ?? 0 });
+        if (m !== 'POST') throw fail(405, 'Not allowed.');
+        if (!row) throw fail(409, 'This opportunity is not in the last trials report, so it has no place in Trials not in Kendra.');
+        if (gate.pov(id).disabled?.length) throw fail(409, 'The MEDDIC gate has customer users disabled on this POV: they are enabled again first (MEDDIC acceptable, or the SE keeps the tenant open).');
+        const b = await readBody(req);
+        const why = text(b.why ?? '', 300);
+        const out = opps.takeOut(id);
+        const parked = parkedPovs();
+        parked[row.id.slice(0, 15)] = { opp: out, by: user.name, at: new Date().toISOString(), why, work: w };
+        db.write('sfParked', parked);
+        const t = sfTrials();
+        if (t.dismissed?.[row.id.slice(0, 15)]) {
+          delete t.dismissed[row.id.slice(0, 15)];
+          db.write('sftrials', t);
+        }
+        const kept = workText(w);
+        audit.record(user, 'opportunity', `Moved "${out.customer}" back to Trials not in Kendra (${row.id})${why ? `: ${why}` : ''}${kept ? `; kept with it: ${kept}` : ''}`);
+        if (out.ownerId && out.ownerId !== user.id) notices.add(out.ownerId, { oppId: null, kind: 'trial-backlog', text: `${user.name} moved ${out.customer} back to Trials not in Kendra${why ? ` (${why})` : ''}. ${kept ? `What you wrote (${kept}) is kept and comes back` : 'It comes back as it was'} if it is added to Kendra again.`, key: `trial-backlog:${row.id}:${Date.now()}` });
+        notify({ id });
+        return send(res, 200, { ok: true });
       }
       if (!sub && m === 'DELETE') {
         opps.remove(user, id, s);
