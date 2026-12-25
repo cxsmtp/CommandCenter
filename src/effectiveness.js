@@ -221,7 +221,7 @@ export const GUIDE = [
   { key: 'manager', title: 'What your manager asked', how: 'On the POV’s Overview: do it, then mark it done.', prefixes: ['manager-'] },
   { key: 'dates', title: 'Keep the dates true', how: 'Start a planned POV on its day; complete a running one by its end date, or move the date with the reason.', keys: ['start-late', 'overdue'] },
   { key: 'tasks', title: 'Your tasks', how: 'Close them, or give them a new date (Notes & tasks).', keys: ['tasks'] },
-  { key: 'close', title: 'At the end', how: 'Complete the POV, record its result and share the results (Results). Then raise a support case to have the tenant disabled: it does not go on after the POV closes, unless it becomes the customer’s production tenant (say so on the to-do). A licence ending during the POV is fine: hold the closure call after.', keys: ['result', 'tenant-close', 'won-lost-open', 'won-lost-tenant'] },
+  { key: 'close', title: 'At the end', how: 'Complete the POV, record its result and share the results (Results). Then raise a support case to have the tenant disabled: it does not go on after the POV closes, unless it becomes the customer’s production tenant (say so on the to-do). A licence ending during the POV is fine: hold the closure call after.', keys: ['result', 'tenant-close', 'won-lost-open', 'won-lost-tenant', 'trial-closed'] },
 ];
 export const guideStepOf = (key) => GUIDE.find((s) => s.keys?.includes(key) || s.prefixes?.some((p) => key.startsWith(p)))?.key ?? 'other';
 

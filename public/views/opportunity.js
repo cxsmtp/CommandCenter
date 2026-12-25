@@ -22,6 +22,12 @@ const TABS = [
   ['email', 'Customer'],
   ['report', 'Results'],
 ];
+/** The tabs in the order an Admin set for everyone (Arrange tabs); any tab not in it keeps its place at the end. */
+const tabsInOrder = () => {
+  const order = state.meta?.oppTabs ?? [];
+  const pos = (k) => (order.includes(k) ? order.indexOf(k) : order.length + TABS.findIndex(([x]) => x === k));
+  return [...TABS].sort((a, b) => pos(a[0]) - pos(b[0]));
+};
 // Where the tabs that were folded into others now live.
 const MOVED = { results: 'report', discovery: 'email', sessions: 'notes', history: 'report' };
 let current = null; // the detail last read
@@ -57,10 +63,11 @@ export async function renderOpportunity(main, id, tab, { crumbs, drawer = null }
       </div>
       <div class="actions">${next ? `<button class="btn primary" data-next="${next.key}">${esc(next.label)}</button>` : ''}${d.canEdit && o.stage !== 'cancelled' && !['won', 'lost'].includes(o.stage) && (o.tenant || ['pov', 'completed', 'on_hold'].includes(o.stage)) ? '<button class="btn" data-act="cancel-pov">Cancel POV</button>' : ''}${d.canEdit ? '<button class="btn" data-act="edit">Edit</button><button class="btn ghost" data-act="opp-menu" aria-label="More">•••</button>' : '<span class="badge">View only</span>'}</div>
     </div>
-    <div class="tabs" role="tablist">${TABS.map(([k, label]) => `<button role="tab" aria-selected="${k === active}" data-tab="${k}">${label}${k === 'criteria' && r.progress.total ? ` <span class="muted">${r.progress.met}/${r.progress.total}</span>` : ''}${k === 'tenant' && r.live ? ` <span class="dot ${r.live.health}"></span>` : ''}</button>`).join('')}</div>
+    <div class="tabs" role="tablist">${tabsInOrder().map(([k, label]) => `<button role="tab" aria-selected="${k === active}" data-tab="${k}">${label}${k === 'criteria' && r.progress.total ? ` <span class="muted">${r.progress.met}/${r.progress.total}</span>` : ''}${k === 'tenant' && r.live ? ` <span class="dot ${r.live.health}"></span>` : ''}</button>`).join('')}${state.session.user.role === 'admin' && !state.session.viewing ? '<button type="button" class="btn ghost small tabs-arrange" data-act="arrange-tabs" title="Arrange the tabs for everyone (Admin)" aria-label="Arrange tabs">⇄</button>' : ''}</div>
     <div id="tabBody">${VIEWS[active](d)}</div>`;
 
   for (const b of $$('[data-tab]', main)) b.addEventListener('click', () => (location.hash = tabHref(b.dataset.tab)));
+  $('[data-act="arrange-tabs"]', main)?.addEventListener('click', () => arrangeTabs(() => document.dispatchEvent(new CustomEvent('cc:rerender'))));
   main.querySelector('[data-copy]')?.addEventListener('click', async (e) => {
     try {
       await navigator.clipboard.writeText(e.currentTarget.dataset.copy);
@@ -2398,4 +2405,45 @@ function editPerson(p, { extra = false } = {}) {
      ${extra && !p ? '<p class="small muted" style="margin:0">For managers on either side who should get the invites and notes but are not part of the POV team. Their name stays out of the slide deck.</p>' : ''}`,
     (b) => api(`/opportunities/${oid()}/stakeholders${p ? `/${p.id}` : ''}`, { method: 'POST', body: b }),
   );
+}
+
+/** Admin: the order of the POV page's tabs, for everyone. Up and down per tab; saved for all; back to the default. */
+function arrangeTabs(done) {
+  const order = tabsInOrder().map(([k]) => k);
+  const label = Object.fromEntries(TABS);
+  const draw = () => {
+    $('#dialog .tab-order').innerHTML = order.map((k, i) => `<li class="row" style="align-items:center;gap:6px;padding:4px 0"><span class="grow">${esc(label[k])}</span><button type="button" class="btn ghost small" data-up="${i}" ${i ? '' : 'disabled'} aria-label="Move ${esc(label[k])} up">↑</button><button type="button" class="btn ghost small" data-down="${i}" ${i < order.length - 1 ? '' : 'disabled'} aria-label="Move ${esc(label[k])} down">↓</button></li>`).join('');
+  };
+  openDialog(`<div class="dbody"><h2>Arrange the tabs</h2><p class="muted small" style="margin:0 0 8px">The order every POV page shows its tabs in, for everyone.</p>
+    <ol class="tab-order" style="list-style:none;padding:0;margin:0"></ol>
+    <div class="dialog-actions"><button type="button" class="btn ghost" data-reset>Default order</button><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn primary" data-save>Save for everyone</button></div></div>`);
+  draw();
+  const dlg = $('#dialog');
+  const onClick = async (e) => {
+    const up = e.target.closest('[data-up]');
+    const down = e.target.closest('[data-down]');
+    if (up || down) {
+      const i = Number(up ? up.dataset.up : down.dataset.down);
+      const j = up ? i - 1 : i + 1;
+      [order[i], order[j]] = [order[j], order[i]];
+      draw();
+      return;
+    }
+    if (e.target.closest('[data-close]')) {
+      dlg.removeEventListener('click', onClick);
+      closeDialog();
+      return;
+    }
+    const reset = e.target.closest('[data-reset]');
+    if (reset || e.target.closest('[data-save]')) {
+      const r = await attempt(() => api('/settings/opp-tabs', { method: 'PUT', body: { order: reset ? [] : order } }));
+      if (!r) return;
+      state.meta.oppTabs = r.order;
+      dlg.removeEventListener('click', onClick);
+      closeDialog();
+      toast(reset ? 'Tabs back in their default order' : 'Tab order saved for everyone');
+      done();
+    }
+  };
+  dlg.addEventListener('click', onClick);
 }

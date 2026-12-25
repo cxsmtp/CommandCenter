@@ -120,7 +120,7 @@ export function meddicCheck(key, value, all = {}) {
   }
   const n = words(v).length;
   const min = MIN_WORDS[key] ?? 5;
-  if (n < min) return { ok: false, why: `Too short (${n} word${n === 1 ? '' : 's'}): explain it in at least ${min} words` };
+  if (n < min) return { ok: false, why: 'Needs more detail' };
   const uniq = new Set(words(v).map((w) => w.toLowerCase())).size;
   if (uniq < Math.ceil(min / 2)) return { ok: false, why: 'The same words repeated: give the real detail' };
   for (const [other, label] of MEDDIC) if (other !== key && KIND[other] === 'detail' && String(all[other] ?? '').trim().toLowerCase() === v.toLowerCase()) return { ok: false, why: `Copied from ${label}: each field needs its own answer` };
@@ -149,10 +149,14 @@ export function techNoteDate(text) {
   return best;
 }
 
+/** The codes every opportunity's status line has (SFDC Technical Status Update process); RFP as the opportunity needs. */
+export const TECH_MIN = ['DEMO', 'POV', 'APMA', 'CONF', 'FTR', 'AI', 'DA'];
+const TECH_NAMES = { DEMO: 'Demo', POV: 'POV', APMA: 'APMA', CONF: 'CONF', FTR: 'FTR', AI: 'AI', DA: 'DA', RFP: 'RFP' };
 const FLAG_STATE = [
   [/^(✅|✔️?|☑️?|🟢)$/u, 'done'],
   [/^(🕐|🕑|🕒|🕓|🕔|🕕|🕖|🕗|🕘|🕙|🕚|🕛|⏳|⌛|🔄|🟡)$/u, 'progress'],
   [/^(❌|✖️?|⛔|🚫|🔴)$/u, 'no'],
+  [/^(🔶|🔸|🟠|🟧|⚠️?)$/u, 'concern'],
   [/^(➖|⚪|N\/A)$/u, 'na'],
 ];
 /**
@@ -184,7 +188,7 @@ export function techStatusFlags(sf, { stage = '', hasApma = false, now = Date.no
   if (stage === 'pov') {
     const at = techNoteDate(txt);
     if (!txt.trim()) out.push({ key: 'tech', level: 'bad', text: 'Technical status and next steps is empty in Salesforce', action: 'Write the status and a dated note in Salesforce (Kendra drafts one: SFDC data → Update in Salesforce)', tab: 'sfdc' });
-    else if (!at || now - Date.parse(at) > 14 * 86_400_000) out.push({ key: 'tech', level: 'warn', text: `Technical status and next steps not updated${at ? ` since ${at}` : ''} (expected every 2 weeks)`, action: 'Add a dated note (25Dec26AB: … Next: …) in Salesforce; Kendra drafts one from the meeting notes (SFDC data → Update in Salesforce)', tab: 'sfdc' });
+    else if (!at || now - Date.parse(at) > 14 * 86_400_000) out.push({ key: 'tech', level: 'warn', text: `Technical status and next steps not updated${at ? ` since ${at}` : ''} (expected every 2 weeks)`, action: 'Add the one-line update under the status line (25 Dec 26 – AB …) in Salesforce; Kendra drafts one from the meeting notes (SFDC data → Update in Salesforce)', tab: 'sfdc' });
   }
   if (techTagsLost(txt)) return out;
   const f = techFlagsOf(txt);
@@ -192,17 +196,32 @@ export function techStatusFlags(sf, { stage = '', hasApma = false, now = Date.no
   if ('demoTask' in sf && !sf.demoTask && f?.DEMO === 'done') out.push({ key: 'demo-task', level: 'warn', text: 'Demo ✅ in Technical status, but the opportunity has no Demo task in Salesforce', action: 'Create the Demo task on the opportunity in Salesforce (Subject with Demo, assigned to you, Completed, on the day of the demo)', tab: 'sfdc' });
   if (!f) return out;
   const bad = [];
+  // The process: the minimum codes on every opportunity, only its codes, the status line first, a ❌'s reason in the
+  // one-line update under it, and 🔶 a concern for the manager (theirs to pick up, not the SE's to-do).
+  const lines = txt.split(/\n/).map((l) => l.trim()).filter(Boolean);
+  const first = techFlagsOf(lines[0] ?? '') ? lines[0] : '';
+  if (!first) bad.push('the status line is not the first line');
+  const legacy = ['T&R', 'FUSION'].filter((k) => k in f);
+  const has = (k) => k in f || (k === 'FTR' && legacy.length);
+  const missing = TECH_MIN.filter((k) => !has(k));
+  if (missing.length) bad.push(`missing ${missing.map((k) => TECH_NAMES[k]).join(', ')}`);
+  if (legacy.length && !('FTR' in f)) bad.push(`FTR replaces ${legacy.map((k) => (k === 'FUSION' ? 'Fusion' : k)).join(' and ')}`);
+  const other = Object.keys(f).filter((k) => !TECH_MIN.includes(k) && !['RFP', 'RFI', 'RFP/RFI', 'T&R', 'FUSION'].includes(k));
+  if (other.length) bad.push(`not the process’s codes: ${other.join(', ')} (agree new ones with your manager)`);
+  const update = lines.find((l, i) => i > 0 && !techFlagsOf(l)) ?? '';
+  const noWhy = Object.entries(f).filter(([k, v]) => v === 'no' && !new RegExp(`\\b${k.replace(/[&/]/g, '.')}\\b`, 'i').test(update)).map(([k]) => TECH_NAMES[k] ?? k);
+  if (noWhy.length) bad.push(`❌ on ${noWhy.join(', ')} without the reason in the one-line update`);
+  const concern = Object.entries(f).filter(([, v]) => v === 'concern').map(([k]) => TECH_NAMES[k] ?? k);
+  if (concern.length) out.push({ key: 'tech-concern', level: 'warn', manager: true, text: `🔶 on ${concern.join(', ')}: the SE wants to discuss it with their manager`, action: 'Talk it through with the SE; the one-line update in Technical status and next steps says what it is about', tab: 'sfdc' });
   if (sf.demoTask?.done && f.DEMO && f.DEMO !== 'done') bad.push('the Demo task is completed in Salesforce but Demo is not ✅');
-  const rfp = f['RFP/RFI'] ?? f.RFP ?? f.RFI;
+  const rfp = f.RFP ?? f['RFP/RFI'] ?? f.RFI;
   if (sf.rfpTask && rfp && rfp !== (sf.rfpTask.done ? 'done' : 'progress')) bad.push(`the RFP / RFI task is ${sf.rfpTask.done ? 'completed' : 'open'} in Salesforce but its flag is not ${sf.rfpTask.done ? '✅' : '🕓'}`);
   const ended = ['completed'].includes(stage);
-  const planned = ['first_call', 'discovery', 'technical', 'on_hold'].includes(stage);
-  if (!f.APMA) bad.push('no APMA flag');
-  if (!f.POV) bad.push('no POV flag');
-  else if (stage === 'pov' && f.POV === 'done') bad.push('POV ✅ (done) while the POV is running');
-  else if (stage === 'pov' && f.POV !== 'progress') bad.push('the POV flag is not 🕓 (in progress) while the POV is running');
+  if (!f.POV) {
+    // already named among the missing codes
+  } else if (stage === 'pov' && f.POV === 'done') bad.push('POV ✅ (done) while the POV is running');
+  else if (stage === 'pov' && !['progress', 'concern'].includes(f.POV)) bad.push('the POV flag is not 🕓 (in progress) while the POV is running');
   else if (ended && f.POV === 'progress') bad.push('POV 🕓 (in progress) though the POV is completed');
-  else if (planned && f.POV === 'progress') bad.push('POV 🕓 (in progress) though the POV has not started in Kendra');
   if (sf.demos === true && f.DEMO && f.DEMO !== 'done') bad.push('Solution Demos is ticked in Salesforce but Demo is not ✅');
   if (f.APMA === 'done' && !hasApma) bad.push('APMA ✅ but no APMA in Kendra (POV plan & APMA)');
   else if (f.APMA && f.APMA !== 'done' && hasApma) bad.push('Kendra has the APMA but its flag is not ✅');

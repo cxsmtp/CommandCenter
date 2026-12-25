@@ -31,6 +31,7 @@ import { Library } from './library.js';
 import { Users, ROLES, PERMISSIONS, DEFAULT_MATRIX, THEMES, validZone } from './users.js';
 import { Catalog, CATEGORIES, tenantFacts, evaluate, provingScans } from './catalog.js';
 import { HELPER_RULES, HELPER_VERSION, HELPER_MIN } from './sf-helper-rules.js';
+import { meddicSuggestions } from './meddic-suggest.js';
 import { Opportunities, SF_CLOSED, sfHeld, sfStageClosed, STAGES, CRITERION_STATUS, SESSION_TYPES, ftrOf, sfOppIdOf, sfLockedKeys, publicOpp, keepProof, track, criterionTimeline, progressOf, wordsOf, isMuted, povTeam, customerText } from './opportunities.js';
 import { Monitor } from './monitor.js';
 import { Mailer, TEMPLATES, draft, cleanMessage, toEml } from './mail.js';
@@ -463,6 +464,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       trialStatus: t(r.trialStatus, 60),
       task: old.get(r.id.slice(0, 15))?.task ?? null,
       checkedAt: old.get(r.id.slice(0, 15))?.checkedAt ?? null,
+      disableAsk: old.get(r.id.slice(0, 15))?.disableAsk ?? null,
     }));
     const at = new Date().toISOString();
     db.write('sftrials', { ...prev, at, by: actor?.name ?? '', rows });
@@ -618,7 +620,24 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     const { records, columns } = recordsOf(rows);
     // The trials report: kept as the trials backlog, not put onto the POVs (the POV report brings their fields).
     if (columns.includes('trialStatus')) {
+      // What Salesforce sent, kept for the trials tab (rows, rows with an Opportunity ID, the columns) and the file
+      // itself for an Admin to open: an empty backlog then says why.
+      const dataRows = rows.slice(1).filter((r) => r.some((c) => String(c ?? '').trim())).length;
+      const withId = records.filter((x) => /^006[A-Za-z0-9]{12}/.test(x.id ?? '')).length;
+      const diag = { at: new Date().toISOString(), name: String(meta?.name ?? ''), bytes: buf.length, dataRows, withId, idColumn: columns.includes('id'), headers: (rows[0] ?? []).slice(0, 40).map((h) => String(h).slice(0, 60)) };
+      if (buf.length <= 4_000_000) db.write('sftrialsFile', { name: diag.name, at: diag.at, b64: Buffer.from(buf).toString('base64') });
+      // An empty read does not wipe a list that had trials: most likely the report showed nothing to who read it.
+      const before = sfTrials();
+      if (!withId && before.rows.length) {
+        db.write('sftrials', { ...before, diag: { ...diag, kept: true } });
+        sfTrail([{ level: 'warn', text: `server: ${diag.name}: ${dataRows} rows, ${withId} with an Opportunity ID${diag.idColumn ? '' : ' (no Opportunity ID column)'}; the ${before.rows.length} trials of the last good read are kept` }]);
+        audit.record(actor, 'salesforce', `The trials report came back with no opportunities (${dataRows} rows); kept the last good read`);
+        notify({ id: null });
+        return { rows: 0, matched: 0, unmatched: 0, trials: { rows: 0, missing: 0, kept: before.rows.length }, detail: { matched: [], unmatched: [] } };
+      }
       const r = saveTrials(records, actor);
+      db.write('sftrials', { ...sfTrials(), diag });
+      sfTrail([{ level: withId ? 'info' : 'warn', text: `server: ${diag.name}: ${diag.bytes} bytes, ${dataRows} rows, ${withId} with an Opportunity ID${diag.idColumn ? '' : ' (no Opportunity ID column)'}` }]);
       audit.record(actor, 'salesforce', `Brought in the trials report: ${r.rows} opportunities with a trial, ${r.missing} not in Kendra`);
       notify({ id: null });
       return { rows: r.rows, matched: r.rows - r.missing, unmatched: r.missing, trials: r, detail: { matched: [], unmatched: [] } };
@@ -1025,7 +1044,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       progress: progressOf(opp),
       live,
       alerts: alertsOf(opp, live, now),
-      hygiene: hygieneOf(opp, now),
+      // For managers: won or lost with the POV or tenant still open, and a 🔶 the SE raised in the status line.
+      hygiene: [...hygieneOf(opp, now), ...(opp.salesforce && !['cancelled', 'won', 'lost'].includes(opp.stage) ? techStatusFlags(opp.salesforce, { stage: opp.stage, hasApma: hasApmaOf(opp), now }).filter((f) => f.manager) : [])],
       sfLocked: sfLockedKeys(opp),
       partner: isPartnerPov(opp.salesforce),
       pocTask: opp.salesforce?.subject ?? null,
@@ -1461,7 +1481,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       return send(res, 200, { ok: true }, { 'Set-Cookie': sessionCookie('', 0) });
     }
     if (route === 'GET /meta') {
-      return send(res, 200, { portfolioColumns: settings().portfolioColumns ?? [], stages: STAGES, criterionStatus: CRITERION_STATUS, sessionTypes: SESSION_TYPES, categories: catalog.categories(), roles: Object.fromEntries(Object.entries(ROLES).map(([k, v]) => [k, v.label])), permissions: PERMISSIONS, templates: TEMPLATES, themes: THEMES, scanWindowDays: SCAN_WINDOW_DAYS, toolchain: TOOLCHAIN, povRoles: POV_ROLES, planDefaults: PLAN_DEFAULTS, devsecops: DEVSECOPS });
+      return send(res, 200, { oppTabs: settings().oppTabs ?? [], portfolioColumns: settings().portfolioColumns ?? [], stages: STAGES, criterionStatus: CRITERION_STATUS, sessionTypes: SESSION_TYPES, categories: catalog.categories(), roles: Object.fromEntries(Object.entries(ROLES).map(([k, v]) => [k, v.label])), permissions: PERMISSIONS, templates: TEMPLATES, themes: THEMES, scanWindowDays: SCAN_WINDOW_DAYS, toolchain: TOOLCHAIN, povRoles: POV_ROLES, planDefaults: PLAN_DEFAULTS, devsecops: DEVSECOPS });
     }
     // ——— Salesforce ———
     if (route === 'GET /me/salesforce') {
@@ -1562,7 +1582,17 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       // The last time the trials report was asked for, and what came of it (from the Salesforce log), so an empty tab says why.
       const tries = db.read('sflog', []).filter((l) => /trials report/i.test(l.text));
       const lastTry = tries.length ? { at: tries.at(-1).at, level: tries.at(-1).level, text: tries.at(-1).text.replace(/^[^:]+: /, '').slice(0, 300) } : null;
-      return send(res, 200, { at: t.at, by: t.by, configured: Boolean(sfReports().trials?.url), rows, team, lastTry });
+      return send(res, 200, { at: t.at, by: t.by, configured: Boolean(sfReports().trials?.url), rows, team, lastTry, diag: t.diag ?? null, hasFile: user.role === 'admin' && Boolean(db.read('sftrialsFile', null)) });
+    }
+    // What Salesforce last sent as the trials report, for an Admin to open (why the backlog is what it is).
+    if (route === 'GET /salesforce/trials/file') {
+      if (user.role !== 'admin') throw fail(403, 'Only an Admin opens what Salesforce sent.');
+      const f = db.read('sftrialsFile', null);
+      if (!f) throw fail(404, 'Nothing from the trials report yet.');
+      audit.record(user, 'salesforce', `Downloaded what Salesforce last sent as the trials report (${f.name})`);
+      const ext = /\.(xlsx?|csv|html?)$/i.exec(f.name)?.[0] ?? '.csv';
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="trials-report-as-received${ext}"`, 'Cache-Control': 'no-store' });
+      return res.end(Buffer.from(f.b64, 'base64'));
     }
     if (route === 'POST /salesforce/trials') {
       if (!readsSalesforce(user)) throw fail(403, 'The trials backlog is for Admins and managers.');
@@ -1578,6 +1608,18 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         db.write('sftrials', t);
         audit.record(user, 'salesforce', `${b.act === 'dismiss' ? 'Set aside' : 'Put back'} the trial of ${row.account} (${row.id})${b.why ? `: ${text(b.why, 300)}` : ''}`);
         return send(res, 200, { ok: true });
+      }
+      // Won or lost in Salesforce and not in Kendra: no POV to add; its SE is asked to have the trial tenant disabled.
+      if (b.act === 'disable') {
+        if (!/closed\s*(won|lost)/i.test(row.stage ?? '')) throw fail(409, 'Only a trial whose deal is won or lost is to be disabled.');
+        const se = users.get(String(b.seId ?? '')) ?? personNamed(row.se);
+        if (!se || se.active === false) throw fail(400, 'Choose the SE who has the tenant disabled.');
+        row.disableAsk = { seId: se.id, seName: se.name, by: user.name, at: new Date().toISOString() };
+        db.write('sftrials', t);
+        notices.add(se.id, { oppId: null, kind: 'trial-disable', text: `${user.name} asked you to have the trial tenant of ${row.account} disabled: the deal is ${/won/i.test(row.stage) ? 'won' : 'lost'} in Salesforce`, key: `trialdis|${key}` });
+        audit.record(user, 'salesforce', `Asked ${se.name} to have the trial tenant of ${row.account} disabled (${row.id}, ${row.stage})`);
+        notify({ id: null });
+        return send(res, 200, { ok: true, se: se.name });
       }
       if (b.act !== 'add') throw fail(400, 'Say what to do with the trial.');
       if (povOfSfId(row.id)) throw fail(409, 'This opportunity is already in Kendra.');
@@ -2871,6 +2913,18 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       audit.record(user, 'settings', who === 'default' ? `Set every SE’s ${label} target: ${what}` : `Set ${users.get(who).name}’s ${label} target: ${what}`);
       return send(res, 200, { ok: true });
     }
+    // The order of a POV page's tabs, for everyone (an Admin sets it; none set: the built-in order).
+    if (route === 'PUT /settings/opp-tabs') {
+      need(user, 'settings.manage');
+      const b = await readBody(req);
+      const order = Array.isArray(b.order) ? [...new Set(b.order.filter((k) => typeof k === 'string' && /^[a-z]{1,16}$/.test(k)))].slice(0, 20) : [];
+      const all = db.read('settings', {});
+      all.oppTabs = order;
+      db.write('settings', all);
+      audit.record(user, 'settings', order.length ? `Changed the order of the POV page’s tabs for everyone: ${order.join(', ')}` : 'Put the POV page’s tabs back in their default order');
+      notify({ id: null });
+      return send(res, 200, { order });
+    }
     if (route === 'PUT /settings/portfolio-columns') {
       need(user, 'settings.manage');
       const b = await readBody(req);
@@ -2901,7 +2955,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const shape = (list) =>
         list
           .filter((p) => p.items.length)
-          .map((p) => ({ id: p.id, customer: p.customer, name: p.name ?? '', stage: p.stage, late: p.late, items: p.items.map(({ level, key, text, action, tab, how, done, production }) => ({ level, key, text, action, how: how ?? '', done: done ?? '', production: Boolean(production), step: title[guideStepOf(key)] ?? 'Other', stepKey: guideStepOf(key), href: `#/opp/${encodeURIComponent(p.id)}/${tab}${/\(Edit details\)\s*$/.test(action) ? '?edit=1' : ''}` })) }))
+          .map((p) => ({ id: p.id, customer: p.customer, name: p.name ?? '', stage: p.stage, late: p.late, external: p.external ?? '', items: p.items.map(({ level, key, text, action, tab, how, done, production, href: out }) => ({ level, key, text, action, how: how ?? '', done: done ?? '', production: Boolean(production), step: title[guideStepOf(key)] ?? 'Other', stepKey: guideStepOf(key), href: out || `#/opp/${encodeURIComponent(p.id)}/${tab}${/\(Edit details\)\s*$/.test(action) ? '?edit=1' : ''}` })) }))
           .sort((a, b) => b.items.filter((i) => i.level === 'bad').length - a.items.filter((i) => i.level === 'bad').length || b.items.length - a.items.length || String(a.customer).localeCompare(String(b.customer)));
       const povs = shape(t.povs);
       // A manager also sees what each SE under them has to put right: one bucket per SE, most to do first.
@@ -3503,6 +3557,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
             sf,
             labels: SF_LABELS,
             meddic: meddicOf(sf),
+            meddicTips: meddicSuggestions(raw),
             flags: sfFlagsOf(sf, { running, ownerName: owner?.name ?? '', tenant: raw.tenant ? monitor.tenantLife(raw.id) : null, stage: raw.stage, hasApma: hasApmaOf(raw) }),
             updates: sfUpdatesOf(raw, { ownerName: owner?.name ?? '' }),
             taskUrl: taskUrlOf(raw.salesforceUrl, raw.salesforce?.taskId),
@@ -4089,7 +4144,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     if (!opp.salesforce || ['won', 'lost', 'cancelled'].includes(opp.stage)) return [];
     // A completed POV is not asked for what comes before or during it (MEDDIC, the toolchain on the POV task).
     return sfFlagsOf(opp.salesforce, { running: opp.stage === 'pov', ownerName: se.name, now, tenant: opp.tenant ? monitor.tenantLife(opp.id) : null, stage: opp.stage, hasApma: hasApmaOf(opp) }).filter((f) => opp.stage !== 'completed' || !['meddic', 'tools'].includes(f.key))
-      .filter((f) => f.key !== 'se')
+      .filter((f) => f.key !== 'se' && !f.manager)
       .map((f) => ({ ...f, action: f.action ?? SF_TODO_ACTION, tab: 'sfdc' }));
   };
   /**
@@ -4152,6 +4207,12 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         return u.length ? [{ level: 'warn', key: 'sf-update', text: `Update Salesforce: ${u.map((x) => x.field).join(', ')}`, action: 'Kendra has the values ready to copy (SFDC data → Update in Salesforce)', tab: 'sfdc' }] : [];
       })(), ...trialTodos(opp), ...sfTodos(opp, se, now), ...complianceOf(opp, r, { now, sharedWith: sharedSfOf(opp) })].map((i) => ({ ...i, link: linkTo(`opp/${opp.id}/${i.tab}`) })).flatMap((i) => todoMarked(opp, i, now)),
     }));
+    // Trials not in Kendra, won or lost in Salesforce, whose manager asked this SE to have the trial tenant disabled
+    // (Trials not in Kendra tab): a card of its own, opening the opportunity in Salesforce, until the trial stops.
+    for (const t of sfTrials().rows.filter((x) => x.disableAsk?.seId === se.id && trialRunning(x.trialStatus) && !povOfSfId(x.id))) {
+      const res = /won/i.test(t.stage) ? 'won' : 'lost';
+      povs.push({ id: `trial-${t.id}`, customer: t.account, name: t.name, stage: res, external: oppLinkOf(t.id), link: oppLinkOf(t.id), late: false, items: [{ level: 'bad', key: 'trial-closed', text: `Closed ${res} in Salesforce, but the trial is still ${t.trialStatus}: ${t.disableAsk.by} asked you to have the tenant disabled`, action: 'Raise a support case to disable the trial tenant, then set the Trial Status in Salesforce', how: res === 'won' ? 'The customer moves to their production tenant; the trial does not go on.' : 'The deal is lost: the trial tenant is disabled.', tab: '', href: oppLinkOf(t.id) }] });
+    }
     const eff = effectivenessOf(list, { now });
     return { se, povs, items: povs.reduce((t, p) => t + p.items.length, 0), ok: povs.every((p) => !p.items.length), eff, running: open.filter(({ opp }) => opp.stage === 'pov').length, late: povs.filter((p) => p.late).length };
   };

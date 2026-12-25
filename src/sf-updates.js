@@ -17,47 +17,91 @@ const short = (s, n) => {
   return t.length > n ? `${t.slice(0, n - 1).trim()}…` : t;
 };
 
-/** "8Dec26HG" for a day and a person. */
+/** "25 Dec 26 – AB": the start of the one-line update, the day and the SE's initials, as the process writes it. */
 export const techStamp = (day, name) => {
   const [y, m, d] = String(day).split('-').map(Number);
-  return `${d}${MON[m - 1]}${String(y).slice(2)}${initials(name)}`;
+  return `${d} ${MON[m - 1]} ${String(y).slice(2)} – ${initials(name)}`;
 };
 
 /** The POV has its APMA in Kendra (POV plan & APMA). */
 export const hasApma = (opp) => Boolean(opp?.apma && (opp.apma.overall || opp.apma.date || opp.apma.file || (opp.apma.dimensions ?? []).some((x) => x.current || x.desired)));
 
-// The tag line every "Technical status and next steps" starts with, as the team writes it by default.
-export const TECH_TAGS = [['Demo', 'progress'], ['POV', 'progress'], ['APMA', 'progress'], ['CONF', 'done'], ['T&R', 'progress'], ['AI', 'progress'], ['DA', 'progress'], ['Fusion', 'progress']];
-const TAG_MARK = { done: '✅', progress: '🕓', no: '❌', na: 'N/A' };
-/**
- * The tag line for a POV: the tags as the SE last set them in Salesforce (the default ones where none is set), with
- * what Kendra knows put right: POV ✅ once the POV is completed, won or lost (🕓 before); Demo ✅ once Solution Demos is
- * ticked in Salesforce; APMA ✅ once Kendra has the APMA; T&R ✅ once Triage and Remediation Assist are proven in the POV
- * (their criteria met), Fusion ✅ once Fusion SAST is. Tags the SE added of their own are kept, after the default ones.
- */
-export function techTagLine(opp, sf = opp?.salesforce ?? {}) {
-  const had = techFlagsOf(sf.techStatus) ?? {};
-  const state = new Map(TECH_TAGS.map(([name, def]) => [name, had[name.toUpperCase()] ?? def]));
-  for (const [k, v] of Object.entries(had)) if (!TECH_TAGS.some(([n]) => n.toUpperCase() === k)) state.set(k, v);
-  state.set('POV', ['completed', 'won', 'lost'].includes(opp?.stage) ? 'done' : 'progress');
-  // Demo: ✅ once the Demo task is completed in Salesforce (or Solution Demos ticked), 🕓 while it is open.
-  if (sf.demoTask) state.set('Demo', sf.demoTask.done ? 'done' : 'progress');
-  if (sf.demos === true) state.set('Demo', 'done');
-  // RFP / RFI: only when the opportunity has such a task; ✅ once completed, 🕓 while open.
-  if (sf.rfpTask) {
-    const key = ['RFP/RFI', 'RFP', 'RFI'].find((k) => state.has(k)) ?? 'RFP/RFI';
-    state.set(key, sf.rfpTask.done ? 'done' : 'progress');
+// The status line every "Technical status and next steps" starts with (SFDC Technical Status Update process): the
+// team's task codes, each with ✅ done, 🕓 planned or in progress, 🔶 a concern for the manager, ❌ tried and not
+// successful (its reason in the one-line update). RFP only where the opportunity has one.
+export const TECH_TAGS = [['Demo', 'progress'], ['POV', 'progress'], ['APMA', 'progress'], ['CONF', 'done'], ['FTR', 'progress'], ['AI', 'progress'], ['DA', 'progress']];
+/** The codes of the process: the minimum expected on every opportunity, and RFP as the opportunity needs. */
+export const TECH_CODES = [...TECH_TAGS.map(([n]) => n.toUpperCase()), 'RFP'];
+/** What proves a code in the POV: its success criteria, every one met. */
+export const TECH_PROOF = { FTR: ['fusion', 'ai-triage', 'ai-remediation'], AI: ['aisc', 'llm-scanner', 'mcp-scanner', 'skills-scanner'], DA: ['dev-assist', 'mcp'] };
+const TAG_MARK = { done: '✅', progress: '🕓', concern: '🔶', no: '❌' };
+const CODE_NAME = { DEMO: 'Demo', POV: 'POV', APMA: 'APMA', CONF: 'CONF', FTR: 'FTR', AI: 'AI', DA: 'DA', RFP: 'RFP' };
+/** Codes written before the process (T&R and Fusion are FTR; RFP/RFI and RFI are RFP), as the process's codes. */
+export function normalTags(had) {
+  const out = { ...had };
+  const old = ['T&R', 'FUSION'].filter((k) => k in out);
+  if (old.length && !('FTR' in out)) {
+    const v = old.map((k) => out[k]);
+    out.FTR = v.includes('no') ? 'no' : v.includes('concern') ? 'concern' : v.every((x) => x === 'done') ? 'done' : 'progress';
   }
-  if (hasApma(opp)) state.set('APMA', 'done');
-  // Proven in the POV: every success criterion of those capabilities met (at least one on the POV).
-  const proven = (ids) => {
-    const cs = (opp?.criteria ?? []).filter((c) => ids.includes(c.capabilityId || c.capRef) && c.status !== 'na');
-    return cs.length > 0 && cs.every((c) => c.status === 'met');
-  };
-  if (proven(['ai-triage', 'ai-remediation'])) state.set('T&R', 'done');
-  if (proven(['fusion'])) state.set('Fusion', 'done');
-  return [...state].map(([n, v]) => `${n}${TAG_MARK[v] ?? '🕓'}`).join(' ');
+  for (const k of old) delete out[k];
+  for (const k of ['RFP/RFI', 'RFI']) if (k in out) {
+    out.RFP ??= out[k];
+    delete out[k];
+  }
+  return out;
 }
+/**
+ * The status line for a POV, as the process wants it: the codes as the SE last set them in Salesforce (the defaults
+ * where none is set), put right from what Kendra knows, and why. What the SE judged is kept: 🔶 (a concern for their
+ * manager) and ❌ stay unless Kendra knows the code is done. Kendra sets:
+ *   - POV ✅ once the POV is over (❌ when its result is unsuccessful), 🕓 while planned or running;
+ *   - Demo ✅ once the Demo task is completed in Salesforce (or Solution Demos ticked), 🕓 while it is open;
+ *   - RFP ✅ / 🕓 by the RFP / RFI task, only where the opportunity has one;
+ *   - APMA ✅ once Kendra has the APMA;
+ *   - FTR, AI, DA ✅ once proven in the POV (every success criterion of their capabilities met), ❌ when the POV is
+ *     over with one of them not met (the reason goes in the one-line update).
+ * Codes marked N/A are left out (the line holds only the applicable codes); codes the SE added are kept.
+ * @returns {{ line: string, changed: string[], reasons: string[] }}
+ */
+export function techTagPlan(opp, sf = opp?.salesforce ?? {}) {
+  const had = normalTags(techFlagsOf(sf.techStatus) ?? {});
+  const state = new Map(TECH_TAGS.map(([name, def]) => [name.toUpperCase(), had[name.toUpperCase()] ?? def]));
+  for (const [k, v] of Object.entries(had)) if (!state.has(k)) state.set(k, v);
+  const changed = [];
+  const reasons = [];
+  const judged = (k) => ['concern', 'no'].includes(state.get(k));
+  const set = (k, v, why) => {
+    if (state.get(k) === v) return;
+    state.set(k, v);
+    if (why) changed.push(why);
+  };
+  const over = ['completed', 'won', 'lost'].includes(opp?.stage);
+  if (over) set('POV', opp?.povResult === 'unsuccessful' ? 'no' : 'done', opp?.povResult === 'unsuccessful' ? 'POV completed, not successful' : 'POV completed');
+  else if (!judged('POV')) set('POV', 'progress');
+  if (over && opp?.povResult === 'unsuccessful') reasons.push('POV: not successful');
+  if (sf.demoTask?.done || sf.demos === true) set('DEMO', 'done', 'demo done');
+  else if (sf.demoTask && !judged('DEMO')) set('DEMO', 'progress');
+  if (sf.rfpTask) {
+    if (sf.rfpTask.done) set('RFP', 'done', 'RFP completed');
+    else if (!judged('RFP')) set('RFP', 'progress');
+  }
+  if (hasApma(opp)) set('APMA', 'done', 'APMA done');
+  for (const [k, ids] of Object.entries(TECH_PROOF)) {
+    const cs = (opp?.criteria ?? []).filter((c) => ids.includes(c.capabilityId || c.capRef) && c.status !== 'na');
+    if (!cs.length) continue;
+    const miss = cs.filter((c) => c.status === 'not_met');
+    if (cs.every((c) => c.status === 'met')) set(k, 'done', `${CODE_NAME[k]} proven in the POV`);
+    else if (over && miss.length) {
+      set(k, 'no');
+      reasons.push(`${CODE_NAME[k]}: ${miss.slice(0, 2).map((c) => c.title).join(', ')} not met`);
+    }
+  }
+  const line = [...state].filter(([, v]) => v !== 'na').map(([k, v]) => `${CODE_NAME[k] ?? k}${TAG_MARK[v] ?? '🕓'}`).join(' ');
+  return { line, changed, reasons };
+}
+/** The status line alone (see techTagPlan). */
+export const techTagLine = (opp, sf) => techTagPlan(opp, sf).line;
 /** The text without its tag line (the first line, when it holds two tags or more). */
 const withoutTags = (text) => {
   const lines = String(text ?? '').split(/\n/);
@@ -99,24 +143,28 @@ export function sfUpdatesOf(opp, { ownerName = '', now = Date.now() } = {}) {
     const today = new Date(now).toISOString().slice(0, 10);
     const met = (opp.sessions ?? []).filter((s) => s.date && s.date <= today && (s.did || s.notes)).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
     const sfAt = techNoteDate(sf.techStatus);
-    // Always starting with the tag line (Demo🕓 POV🕓 APMA🕓 CONF✅ T&R🕓 AI🕓 DA🕓 Fusion🕓), put right from what Kendra knows.
+    // Always starting with the status line (Demo🕓 POV🕓 APMA🕓 CONF✅ FTR🕓 AI🕓 DA🕓), put right from what Kendra knows.
     // A tag line that lost its emoji on the way (an .xls export) is left as it is: Kendra cannot tell its states.
-    const tags = techTagsLost(sf.techStatus) ? '' : techTagLine(opp, sf);
+    const plan = techTagsLost(sf.techStatus) ? { line: '', changed: [], reasons: [] } : techTagPlan(opp, sf);
+    const tags = plan.line;
     const body = withoutTags(sf.techStatus);
     const newNote = met && (!sfAt || sfAt < met.date);
     // Wrong when a tag is missing or in another state (the spacing the SE writes it with does not matter).
     const want = techTagsLost(sf.techStatus) ? {} : techFlagsOf(tags) ?? {};
-    const has = techFlagsOf(String(sf.techStatus ?? '').split(/\n/).find((l) => l.trim()) ?? '') ?? {};
+    const has = normalTags(techFlagsOf(String(sf.techStatus ?? '').split(/\n/).find((l) => l.trim()) ?? '') ?? {});
     const tagsWrong = Object.entries(want).some(([k, v]) => has[k] !== v);
     if (newNote || tagsWrong) {
+      // The one-line update under it: the day, the SE's initials and a short update (the field has a character limit),
+      // with the reason of each ❌ Kendra sets; from the latest meeting, else from what changed in the status line.
       let line = '';
+      const why = plan.reasons.length ? ` ${plan.reasons.join('; ')}.` : '';
       if (newNote) {
-        const open = (opp.tasks ?? []).filter((t) => !t.done).slice(0, 3).map((t) => t.title);
-        const next = [met.ourNext, ...open].filter(Boolean).map((x) => short(x, 120));
-        line = `${techStamp(met.date, ownerName)}: ${short(met.did || met.notes, 300)}${next.length ? ` Next: ${next.join('; ')}.` : ''}`;
-      }
-      const why = [newNote ? `${sfAt ? `Salesforce’s latest note is from ${sfAt}` : 'Salesforce has no dated note'}; Kendra has the ${met.title || 'meeting'} of ${met.date}` : '', tagsWrong ? `the tag line should read ${tags}` : ''].filter(Boolean).join('; ');
-      out.push({ key: 'tech', field: 'Technical status and next steps', salesforce: sf.techStatus ?? '', kendra: [tags, line, body].filter((x) => String(x).trim()).join('\n'), why });
+        const open = (opp.tasks ?? []).filter((t) => !t.done).slice(0, 2).map((t) => t.title);
+        const next = [met.ourNext, ...open].filter(Boolean).map((x) => short(x, 80));
+        line = `${techStamp(met.date, ownerName)} ${short(met.did || met.notes, 180)}${next.length ? ` Next: ${next.join('; ')}.` : ''}${why}`;
+      } else if (plan.changed.length || why) line = `${techStamp(today, ownerName)} ${plan.changed.length ? `${plan.changed.join('; ')}.` : ''}${why}`.replace(/\s+/g, ' ').trim();
+      const reason = [newNote ? `${sfAt ? `Salesforce’s latest note is from ${sfAt}` : 'Salesforce has no dated note'}; Kendra has the ${met.title || 'meeting'} of ${met.date}` : '', tagsWrong ? `the tag line should read ${tags}` : ''].filter(Boolean).join('; ');
+      out.push({ key: 'tech', field: 'Technical status and next steps', salesforce: sf.techStatus ?? '', kendra: [tags, line, body].filter((x) => String(x).trim()).join('\n'), why: reason });
     }
   }
   return out;

@@ -690,3 +690,6 @@ a.btn.disabled { pointer-events: none; opacity: .5; }
 /* Trials not in Kendra (Portfolio): a running trial without a POC task in Salesforce. */
 .trials-backlog.bad-edge { border-left: 3px solid var(--bad); }
 .trials-backlog tr.row-bad td { background: color-mix(in srgb, var(--bad) 8%, transparent); }
+
+.sf-tip { margin-top: 4px; padding: 6px 8px; border-left: 3px solid var(--accent, #2a6df4); background: var(--panel-2); border-radius: 4px; }
+.linkish { background: none; border: 0; padding: 0; color: var(--accent, #2a6df4); cursor: pointer; font: inherit; text-decoration: underline; }

@@ -84,11 +84,20 @@ export async function mountSfdc(box, oppId) {
     </div></section>`;
   }
 
+  // What to write in a field that does not count yet: Kendra's draft from what is there and what it knows (copy it,
+  // check it, paste it in Salesforce), and talking points to ask the customer.
+  function tipHtml(f) {
+    const t = d.meddicTips?.[f.key];
+    const head = `<span class="bad-t small">${esc(f.why)}</span>`;
+    if (!t) return head;
+    return `${head}${t.text ? `<div class="sf-tip"><div style="white-space:pre-wrap">${esc(t.text)}</div><div class="small muted">From ${esc(t.from)} · <button type="button" class="linkish" data-tipcopy="${esc(f.key)}">Copy</button></div></div>` : ''}${t.points?.length ? `<div class="small" style="margin-top:4px"><b>Talking points</b><ul style="margin:2px 0 0;padding-left:18px">${t.points.map((p) => `<li>${esc(p)}</li>`).join('')}</ul></div>` : ''}`;
+  }
+
   function meddicPanel() {
     const md = d.meddic;
     return `<section class="panel"><div class="head"><h3>MEDDIC</h3><span class="${md.complete ? 'ok-t' : md.known ? 'bad-t' : 'muted'}">${md.known ? `<b>${md.filled} of ${md.total}</b> acceptable · read ${esc(when(md.at))}` : 'Not read from Salesforce yet'}</span></div>
-      <div class="table-wrap"><table class="sf-meddic"><thead><tr><th>Field</th><th>In Salesforce</th><th>Verdict</th></tr></thead><tbody>
-      ${md.fields.map((f) => `<tr class="${f.ok ? '' : 'sf-bad'}"><td><b>${esc(f.label)}</b></td><td>${f.key === 'demos' ? (f.value ? 'Ticked' : 'Not ticked') : f.value ? para(f.value) : '<span class="muted">empty</span>'}</td><td data-v="${f.ok ? 'Acceptable' : 'Not acceptable'}">${f.ok ? '<span class="ok-t">✓ Acceptable</span>' : `<span class="bad-t">✗ ${esc(f.why)}</span>`}</td></tr>`).join('')}
+      <div class="table-wrap"><table class="sf-meddic"><thead><tr><th>Field</th><th>In Salesforce</th><th>What to write</th></tr></thead><tbody>
+      ${md.fields.map((f) => `<tr class="${f.ok ? '' : 'sf-bad'}"><td><b>${esc(f.label)}</b></td><td>${f.key === 'demos' ? (f.value ? 'Ticked' : 'Not ticked') : f.value ? para(f.value) : '<span class="muted">empty</span>'}</td><td data-v="${f.ok ? 'Acceptable' : 'Not acceptable'}">${f.ok ? '<span class="ok-t">✓ Acceptable</span>' : tipHtml(f)}</td></tr>`).join('')}
       </tbody></table></div></section>`;
   }
 
@@ -118,6 +127,14 @@ export async function mountSfdc(box, oppId) {
   }
 
   function wire() {
+    box.querySelectorAll('[data-tipcopy]').forEach((b) => b.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(d.meddicTips[b.dataset.tipcopy].text);
+        toast('Copied: check it, then paste it in Salesforce');
+      } catch {
+        toast('Copy did not work: select the text and copy it');
+      }
+    }));
     box.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', async () => {
       const u = d.updates[Number(b.dataset.copy)];
       try {

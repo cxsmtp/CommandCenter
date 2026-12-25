@@ -26,7 +26,7 @@ function itemHtml(i, first, oppId, other = false) {
   const notes = i.key.startsWith('send-notes-') ? i.key.slice('send-notes-'.length) : '';
   const acts = notes
     ? `<span class="td-acts"><button type="button" class="btn ${first ? 'primary' : ''} td-go" data-eml="${esc(notes)}" data-opp="${esc(oppId)}" title="Opens in Outlook or your mail app with the notes PDF attached: check it and press Send there">Download the email (.eml)</button><button type="button" class="btn ghost td-go" data-sent="${esc(notes)}" data-opp="${esc(oppId)}">Already sent</button><a class="btn ghost td-go" href="${esc(i.href)}" title="Open the meeting">Open</a></span>`
-    : `<span class="td-acts"><a class="btn ${first ? 'primary' : ''} td-go" href="${esc(i.href)}">${esc(what)} ${ARROW}</a>${doneButtons(i, oppId)}</span>`;
+    : `<span class="td-acts"><a class="btn ${first ? 'primary' : ''} td-go" href="${esc(i.href)}"${/^https:/.test(i.href) ? ' target="_blank" rel="noopener noreferrer"' : ''}>${esc(what)} ${ARROW}</a>${doneButtons(i, oppId)}</span>`;
   return `<li class="td-item ${i.level}">
     <span class="td-dot" aria-hidden="true"></span>
     <div class="td-text"><b>${esc(i.text)}</b>${i.how ? `<span class="small">${esc(i.how)}</span>` : ''}<span class="small muted">${esc(i.step)}${where && !notes ? ` · ${esc(where)}` : notes ? ' · download the draft and send it from your own mail' : ''}</span></div>
@@ -64,7 +64,7 @@ function guideHtml(d) {
 /** One POV's card: its name, stage, whether it is late, and what is to be put right. */
 function povCard(p, mkItem) {
   return `<section class="panel td-pov">
-        <header><a href="#/opp/${encodeURIComponent(p.id)}" class="td-name">${esc(oppTitle(p))}</a>${stageBadge(p.stage)}${p.late ? '<span class="badge bad">Past its end date</span>' : ''}<span class="td-n">${p.items.length}</span></header>
+        <header>${p.external ? `<a href="${esc(p.external)}" target="_blank" rel="noopener noreferrer" class="td-name">${esc(oppTitle(p))} ↗</a><span class="badge">Not in Kendra</span>` : `<a href="#/opp/${encodeURIComponent(p.id)}" class="td-name">${esc(oppTitle(p))}</a>`}${stageBadge(p.stage)}${p.late ? '<span class="badge bad">Past its end date</span>' : ''}<span class="td-n">${p.items.length}</span></header>
         <ul class="td-list">${p.items.map(mkItem).join('')}</ul>
       </section>`;
 }
@@ -129,7 +129,7 @@ function pageHtml(d) {
         return h;
       });
       return `<section class="panel td-pov">
-        <header><a href="#/opp/${encodeURIComponent(p.id)}" class="td-name">${esc(oppTitle(p))}</a>${stageBadge(p.stage)}${p.late ? '<span class="badge bad">Past its end date</span>' : ''}<span class="td-n">${p.items.length}</span></header>
+        <header>${p.external ? `<a href="${esc(p.external)}" target="_blank" rel="noopener noreferrer" class="td-name">${esc(oppTitle(p))} ↗</a><span class="badge">Not in Kendra</span>` : `<a href="#/opp/${encodeURIComponent(p.id)}" class="td-name">${esc(oppTitle(p))}</a>`}${stageBadge(p.stage)}${p.late ? '<span class="badge bad">Past its end date</span>' : ''}<span class="td-n">${p.items.length}</span></header>
         <ul class="td-list">${items.join('')}</ul>
       </section>`;
     })

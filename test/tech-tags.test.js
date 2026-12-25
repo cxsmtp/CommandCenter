@@ -1,33 +1,59 @@
-// "Technical status and next steps" suggestions start with the team's tag line, put right from what Kendra knows.
+// "Technical status and next steps" as the SFDC Technical Status Update process wants it: the status line first
+// (Demo POV APMA CONF FTR AI DA, RFP as needed; ✅ 🕓 🔶 ❌), then a one-line update "25 Dec 26 – AB …".
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sfUpdatesOf, techTagLine } from '../src/sf-updates.js';
+import { sfUpdatesOf, techTagLine, techStamp } from '../src/sf-updates.js';
+import { techStatusFlags, techFlagsOf } from '../src/salesforce.js';
 
 const NOW = Date.parse('2026-12-25T12:00:00Z');
 const tech = (opp) => sfUpdatesOf(opp, { ownerName: 'Ada Bee', now: NOW }).find((u) => u.key === 'tech');
+const crit = (capabilityId, status, title = capabilityId) => ({ id: capabilityId, capabilityId, status, title });
 
-test('the default tag line starts every suggestion', () => {
-  assert.equal(techTagLine({ stage: 'pov', salesforce: { techStatus: '' } }), 'Demo🕓 POV🕓 APMA🕓 CONF✅ T&R🕓 AI🕓 DA🕓 Fusion🕓');
-  const u = tech({ stage: 'pov', sessions: [{ date: '2026-12-20', did: 'Scanned the repos', title: 'Session 2' }], tasks: [], salesforce: { techStatus: '1Dec26AB: kickoff' } });
-  assert.equal(u.kendra.split('\n')[0], 'Demo🕓 POV🕓 APMA🕓 CONF✅ T&R🕓 AI🕓 DA🕓 Fusion🕓');
-  assert.equal(u.kendra.split('\n')[1], '20Dec26AB: Scanned the repos');
-  assert.equal(u.kendra.split('\n')[2], '1Dec26AB: kickoff');
+test('the default status line starts every suggestion; the one-line update is "25 Dec 26 – AB …"', () => {
+  assert.equal(techStamp('2026-12-08', 'Jordan Mills'), '8 Dec 26 – JM');
+  assert.equal(techTagLine({ stage: 'pov', salesforce: { techStatus: '' } }), 'Demo🕓 POV🕓 APMA🕓 CONF✅ FTR🕓 AI🕓 DA🕓');
+  const u = tech({ stage: 'pov', sessions: [{ date: '2026-12-20', did: 'Scanned the repos', title: 'Session 2' }], tasks: [], salesforce: { techStatus: '1 Dec 26 – AB kickoff' } });
+  assert.deepEqual(u.kendra.split('\n'), ['Demo🕓 POV🕓 APMA🕓 CONF✅ FTR🕓 AI🕓 DA🕓', '20 Dec 26 – AB Scanned the repos', '1 Dec 26 – AB kickoff']);
 });
 
-test('POV, Demo and APMA turn green from Kendra and Salesforce; the SE’s own tags are kept', () => {
-  const opp = { stage: 'completed', apma: { overall: 3 }, sessions: [], salesforce: { demos: true, techStatus: 'Demo🕓POV🕓APMA🕓 CONF✅ T&R ✅AI🕓 DA 🕓Fusion🕓 SCA✅\n1Dec26AB: kickoff' } };
-  assert.equal(techTagLine(opp), 'Demo✅ POV✅ APMA✅ CONF✅ T&R✅ AI🕓 DA🕓 Fusion🕓 SCA✅');
+test('POV, Demo and APMA turn green from Kendra and Salesforce; T&R and Fusion become FTR; the SE’s own codes stay', () => {
+  const opp = { stage: 'completed', apma: { overall: 3 }, sessions: [], salesforce: { demos: true, techStatus: 'Demo🕓POV🕓APMA🕓 CONF✅ T&R ✅AI🕓 DA 🕓Fusion✅ SCA✅\n1 Dec 26 – AB kickoff' } };
+  assert.equal(techTagLine(opp), 'Demo✅ POV✅ APMA✅ CONF✅ FTR✅ AI🕓 DA🕓 SCA✅');
   const u = tech(opp);
-  assert.equal(u.kendra, 'Demo✅ POV✅ APMA✅ CONF✅ T&R✅ AI🕓 DA🕓 Fusion🕓 SCA✅\n1Dec26AB: kickoff');
+  assert.deepEqual(u.kendra.split('\n'), ['Demo✅ POV✅ APMA✅ CONF✅ FTR✅ AI🕓 DA🕓 SCA✅', '25 Dec 26 – AB POV completed; demo done; APMA done.', '1 Dec 26 – AB kickoff']);
 });
 
-test('the same tags written with other spacing ask for nothing', () => {
-  assert.equal(tech({ stage: 'pov', sessions: [], salesforce: { techStatus: 'Demo🕓POV🕓APMA🕓 CONF✅ T&R 🕓AI🕓 DA 🕓Fusion🕓\n24Dec26AB: x' } }), undefined);
+test('the same codes written with other spacing ask for nothing', () => {
+  assert.equal(tech({ stage: 'pov', sessions: [], salesforce: { techStatus: 'Demo🕓POV🕓APMA🕓 CONF✅ FTR 🕓AI🕓 DA 🕓\n24 Dec 26 – AB x' } }), undefined);
 });
 
-test('T&R and Fusion turn green once proven in the POV (their criteria met)', () => {
+test('FTR, AI and DA turn green once proven in the POV; ❌ with its reason when the POV ended without', () => {
   const base = { stage: 'pov', salesforce: { techStatus: '' } };
-  const crit = (capabilityId, status) => ({ id: capabilityId, capabilityId, status });
-  assert.match(techTagLine({ ...base, criteria: [crit('ai-triage', 'met'), crit('ai-remediation', 'in_progress'), crit('fusion', 'met')] }), /T&R🕓 .*Fusion✅/);
-  assert.match(techTagLine({ ...base, criteria: [crit('ai-triage', 'met'), crit('ai-remediation', 'met')] }), /T&R✅ .*Fusion🕓/);
+  assert.match(techTagLine({ ...base, criteria: [crit('ai-triage', 'met'), crit('ai-remediation', 'in_progress'), crit('fusion', 'met')] }), /FTR🕓/);
+  assert.match(techTagLine({ ...base, criteria: [crit('ai-triage', 'met'), crit('fusion', 'met'), crit('llm-scanner', 'met'), crit('dev-assist', 'met')] }), /FTR✅ AI✅ DA✅/);
+  const over = { stage: 'completed', sessions: [], criteria: [crit('fusion', 'not_met', 'Fusion finds the injected flaws')], salesforce: { techStatus: 'Demo✅ POV🕓 APMA🕓 CONF✅ FTR🕓 AI🕓 DA🕓\n1 Dec 26 – AB x' } };
+  const u = tech(over);
+  assert.equal(u.kendra.split('\n')[0], 'Demo✅ POV✅ APMA🕓 CONF✅ FTR❌ AI🕓 DA🕓');
+  assert.match(u.kendra.split('\n')[1], /^25 Dec 26 – AB POV completed\. FTR: Fusion finds the injected flaws not met\.$/);
+});
+
+test('what the SE judged stays: 🔶 and ❌ are not turned back to 🕓', () => {
+  assert.equal(techTagLine({ stage: 'pov', salesforce: { techStatus: 'Demo❌ POV🔶 APMA🕓 CONF🔶 FTR🕓 AI🕓 DA🕓', demoTask: { done: false } } }), 'Demo❌ POV🔶 APMA🕓 CONF🔶 FTR🕓 AI🕓 DA🕓');
+  assert.deepEqual(techFlagsOf('Demo✅ POV🔶'), { DEMO: 'done', POV: 'concern' });
+});
+
+test('the checks of the process: minimum codes, only its codes, first line, a ❌ with its reason, 🔶 for the manager', () => {
+  const flags = (techStatus) => techStatusFlags({ techStatus: `${techStatus}`, demoTask: null }, { stage: 'technical' });
+  const text = (t) => flags(t).find((f) => f.key === 'tech-flags')?.text ?? '';
+  assert.equal(text('Demo🕓 POV🕓 APMA🕓 CONF✅ FTR🕓 AI🕓 DA🕓\n25 Dec 26 – AB x'), '');
+  assert.match(text('Demo🕓 POV🕓 CONF✅\n25 Dec 26 – AB x'), /missing APMA, FTR, AI, DA/);
+  assert.match(text('Demo🕓 POV🕓 APMA🕓 CONF✅ T&R🕓 Fusion🕓 AI🕓 DA🕓\nx'), /FTR replaces T&R and Fusion/);
+  assert.doesNotMatch(text('Demo🕓 POV🕓 APMA🕓 CONF✅ T&R🕓 Fusion🕓 AI🕓 DA🕓\nx'), /missing/);
+  assert.match(text('Demo🕓 POV🕓 APMA🕓 CONF✅ FTR🕓 AI🕓 DA🕓 XYZ✅\nx'), /not the process’s codes: XYZ/);
+  assert.match(text('25 Dec 26 – AB x\nDemo🕓 POV🕓 APMA🕓 CONF✅ FTR🕓 AI🕓 DA🕓'), /not the first line/);
+  assert.match(text('Demo🕓 POV🕓 APMA🕓 CONF✅ FTR❌ AI🕓 DA🕓\n25 Dec 26 – AB moving on'), /❌ on FTR without the reason/);
+  assert.equal(text('Demo🕓 POV🕓 APMA🕓 CONF✅ FTR❌ AI🕓 DA🕓\n25 Dec 26 – AB FTR: customer has no Jira'), '');
+  const c = flags('Demo🕓 POV🕓 APMA🕓 CONF🔶 FTR🕓 AI🕓 DA🕓\n25 Dec 26 – AB CONF: no access to the CISO').find((f) => f.key === 'tech-concern');
+  assert.ok(c?.manager);
+  assert.match(c.text, /🔶 on CONF/);
 });

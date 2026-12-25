@@ -2,6 +2,22 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.224 · 2026-12-25
+
+- **Technical status follows the team's process (SFDC Technical Status Update).**
+  - **Codes:** the status line uses `Demo POV APMA CONF FTR AI DA`, plus `RFP` where the opportunity has one. FTR (Fusion, Triage & Remediation) replaces the separate T&R and Fusion tags; lines written with the old tags are read as FTR, and RFP/RFI as RFP.
+  - **Symbols:** ✅ done, 🕓 scheduled or in progress, 🔶 a concern for the manager, ❌ tried and not successful.
+  - **One-line update:** under the status line, the update reads `25 Dec 26 – AB …`.
+  - **What Kendra sets:** POV ✅ once over (❌ when not successful), Demo and RFP from their Salesforce tasks, APMA ✅ once Kendra has it. FTR, AI and DA turn ✅ once proven in the POV: every success criterion of Fusion / Triage / Remediation Assist; AI Inventory / LLM / MCP / Skills Scanner; Developer Assist / Checkmarx MCP. When the POV ends with one of them not met, Kendra writes ❌ with the reason.
+  - **What Kendra keeps:** an SE's 🔶 and ❌ are kept as they are. A tag change with no new meeting still gets a dated one-line update saying what changed.
+  - **Checks:** the line must be first, carry all minimum codes and use only the process's codes, and every ❌ needs its reason in the one-line update. POV 🕓 on a planned POV is now correct: 🕓 also means scheduled.
+  - **🔶 goes to managers:** a 🔶 shows on the Portfolio's "Hygiene & 🔶 concerns" tab, not on the SE's own to-do.
+- **MEDDIC: what to write instead of word counts.** A field that does not count gets a draft built from what is already there, the discovery notes, the toolchain, the success criteria, the customer contacts and the dates, with a Copy button. It also gets talking points to ask the customer when Kendra knows too little. Placeholders such as "n/a" are left out of drafts. The verdict now says "Needs more detail" instead of a word count.
+- **Trials not in Kendra.**
+  - **Empty reads:** when Salesforce sends the columns but no rows, the tab says so and why (most likely the report's owner scope or folder sharing). An Admin can open the file Salesforce sent, and an empty read no longer wipes the last good list. Dropping the exported report under Get Salesforce data works the same way.
+  - **Won or lost deals:** they offer **Ask the SE to disable the tenant** in place of Add to Kendra. The SE gets it on their to-do list (opening the opportunity in Salesforce) and a notification, until the trial stops.
+- **Admins arrange the POV page's tabs** for everyone (⇄ at the end of the tabs): up and down, Save for everyone, or back to the default order.
+
 ## 1.0.223 · 2026-12-25
 
 - **A licence ending during the POV is fine.** The tenant may stop before the POV task ends, because the closure call can be held after the tenant is disabled. The warnings "the tenant stops during the POV", "the licence ends before the POV does" and "the licence ended and the POV is still running" are gone.

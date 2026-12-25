@@ -65,3 +65,33 @@ test('a closed POV, read no more, still takes its name and owner from Salesforce
   assert.ok(after.sfNamedAt);
   assert.equal(after.closeQuarter, '2026-Q1', 'nothing else');
 });
+
+test('MEDDIC: a field that does not count gets a draft from discovery, the toolchain and the criteria, and talking points', async () => {
+  const { meddicSuggestions } = await import('../src/meddic-suggest.js');
+  const opp = {
+    discovery: { painPoints: 'Findings sit in Jira for weeks', goals: 'Pass the PCI audit', teamSize: '120', timeline: 'before the Q2 audit', aiAssistants: 'GitHub Copilot' },
+    toolchain: { scm: { tools: ['GitHub'] }, cicd: { tools: ['Jenkins'] }, feedback: { tools: ['Jira'] }, languages: 'Java, Go' },
+    criteria: [{ title: 'Scan 20 Java services', priority: 'must', status: 'met' }],
+    stakeholders: [{ side: 'customer', name: 'Ann Lee', povRole: 'Champion', title: 'AppSec lead' }, { side: 'customer', name: 'Raj Patel', title: 'CISO' }],
+    salesforce: { meddicAt: '2026-12-20T00:00:00Z', painPoints: 'slow triage', champion: '', ciso: 'TBD', useCases: '', closeQuarter: '2027-Q2' },
+  };
+  const t = meddicSuggestions(opp);
+  assert.match(t.painPoints.text, /^slow triage\. Findings sit in Jira for weeks\. Pass the PCI audit$/);
+  assert.equal(t.painPoints.from, 'discovery notes');
+  assert.ok(t.painPoints.points.length);
+  assert.equal(t.champion.text, 'Ann Lee');
+  assert.equal(t.ciso.text, 'Raj Patel');
+  assert.match(t.useCases.text, /Scan 20 Java services; Scan GitHub in Jenkins pipelines with findings sent to Jira/);
+  assert.match(t.compelling.text, /before the Q2 audit/);
+  assert.match(t.priorities.text, /GitHub Copilot/);
+  assert.match(t.painMetrics.text, /120 developers/);
+  const empty = meddicSuggestions({ salesforce: { meddicAt: '2026-12-20T00:00:00Z' } });
+  assert.equal(empty.painPoints.text, '', 'nothing known: no draft, only talking points');
+  assert.ok(empty.painPoints.points.length >= 2);
+});
+
+test('MEDDIC drafts leave a placeholder out', async () => {
+  const { meddicSuggestions } = await import('../src/meddic-suggest.js');
+  const t = meddicSuggestions({ discovery: { teamSize: '120' }, salesforce: { meddicAt: '2026-12-20T00:00:00Z', painMetrics: 'n/a' } });
+  assert.match(t.painMetrics.text, /^120 developers/);
+});

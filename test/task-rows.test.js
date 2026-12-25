@@ -33,13 +33,13 @@ test('the POC row gives the POV task and dates; Demo and RFP / RFI are kept apar
 
 test('tags: Demo from the Demo task, RFP / RFI from its task; Demo ✅ with no Demo task asks for one', () => {
   const [a, b] = recordsOf(rows).records;
-  assert.equal(techTagLine({ stage: 'pov', salesforce: a }), 'Demo✅ POV🕓 APMA🕓 CONF✅ T&R🕓 AI🕓 DA🕓 Fusion🕓 RFP/RFI🕓');
+  assert.equal(techTagLine({ stage: 'pov', salesforce: a }), 'Demo✅ POV🕓 APMA🕓 CONF✅ FTR🕓 AI🕓 DA🕓 RFP🕓');
   assert.equal(techTagLine({ stage: 'technical', salesforce: b }).split(' ')[0], 'Demo🕓');
   const none = { ...a, demoTask: null };
   assert.ok(techStatusFlags(none, { stage: 'pov' }).some((f) => f.key === 'demo-task'));
   assert.ok(!techStatusFlags(a, { stage: 'pov' }).some((f) => f.key === 'demo-task'));
   // Done RFP: ✅.
-  assert.match(techTagLine({ stage: 'pov', salesforce: { ...a, rfpTask: { ...a.rfpTask, done: true } } }), /RFP\/RFI✅$/);
+  assert.match(techTagLine({ stage: 'pov', salesforce: { ...a, rfpTask: { ...a.rfpTask, done: true } } }), /RFP✅$/);
 });
 
 test('a tag line that lost its emoji (Salesforce .xls) is neither checked nor rewritten', () => {

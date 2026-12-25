@@ -165,7 +165,7 @@ test('end to end: the POV report fills the POV, the gate disables the customer, 
   v = (await call(`/opportunities/${oppId}/sfdc/check`, 'POST', {})).body;
   assert.equal(v.meddic.known, true);
   assert.equal(v.meddic.filled, 9);
-  assert.match(v.meddic.fields.find((f) => f.key === 'painPoints').why, /Too short/);
+  assert.match(v.meddic.fields.find((f) => f.key === 'painPoints').why, /Needs more detail/);
   assert.equal(v.gate.state, 'block');
   assert.equal(v.sf.id, SF_ID, 'the MEDDIC report (no ID column) keeps the Opportunity ID');
   assert.equal(v.sf.primarySolution, 'Cx1-SAST', 'the MEDDIC report keeps what the POV report brought');
@@ -272,7 +272,7 @@ test('a POV task In Progress in Salesforce moves a planned POV to POV', async ()
 
 test('what the SE should update in Salesforce: toolchain, success criteria, technical status from the meeting notes', async () => {
   const { sfUpdatesOf, techStamp } = await import('../src/sf-updates.js');
-  assert.equal(techStamp('2026-12-08', 'Jordan Mills'), '8Dec26JM');
+  assert.equal(techStamp('2026-12-08', 'Jordan Mills'), '8 Dec 26 – JM');
   const now = Date.parse('2026-12-20T09:00:00Z');
   const opp = {
     stage: 'pov',
@@ -287,9 +287,9 @@ test('what the SE should update in Salesforce: toolchain, success criteria, tech
   assert.equal(u['tool-ide'], undefined, 'VS Code is Visual Studio Code: already there');
   assert.equal(u['tool-languages'].kendra, 'Java; Go');
   assert.equal(u.success.kendra, 'Yes');
-  assert.match(u.tech.kendra, /^Demo🕓 POV🕓 APMA🕓 CONF✅ T&R🕓 AI🕓 DA🕓 Fusion🕓\n15Dec26JM: Scanned 12 repositories, triaged the top findings with the team\. Next: Show the SCA results; Send the API guide\.\n8Dec26JM: POV started$/);
+  assert.match(u.tech.kendra, /^Demo🕓 POV🕓 APMA🕓 CONF✅ FTR🕓 AI🕓 DA🕓\n15 Dec 26 – JM Scanned 12 repositories, triaged the top findings with the team\. Next: Show the SCA results; Send the API guide\.\n8Dec26JM: POV started$/);
   // Salesforce up to date: nothing to do.
-  const done = { ...opp, salesforce: { scm: 'GitHub; GitLab', ide: 'Visual Studio Code', languages: 'Java; Go', successMet: 'Yes', techStatus: 'Demo🕓 POV🕓 APMA🕓 CONF✅ T&R🕓 AI🕓 DA🕓 Fusion🕓\n16Dec26JM: all good' } };
+  const done = { ...opp, salesforce: { scm: 'GitHub; GitLab', ide: 'Visual Studio Code', languages: 'Java; Go', successMet: 'Yes', techStatus: 'Demo🕓 POV🕓 APMA🕓 CONF✅ FTR🕓 AI🕓 DA🕓\n16Dec26JM: all good' } };
   assert.deepEqual(sfUpdatesOf(done, { ownerName: 'Jordan Mills', now }), []);
 });
 
@@ -448,10 +448,10 @@ test('Technical status and next steps: every 2 weeks while running, and its flag
   const keys = (t, o) => techStatusFlags({ techStatus: t }, { now, ...o }).map((x) => `${x.key}:${x.text}`);
   assert.deepEqual(techFlagsOf('Demo✅ APMA✅ T&R✅ AI✅ DA✅ POV🕓\n20Dec26HG: x'), { DEMO: 'done', APMA: 'done', 'T&R': 'done', AI: 'done', DA: 'done', POV: 'progress' });
   assert.equal(techFlagsOf('A plain note, 20Dec26HG: running well'), null);
-  assert.deepEqual(keys('Demo✅ APMA✅ POV🕓\n20Dec26HG: x', { stage: 'pov', hasApma: true }), []);
-  assert.match(keys('Demo✅ APMA✅ POV🕓\n1Dec26HG: x', { stage: 'pov', hasApma: true }).join(), /^tech:.*since 2026-12-01 \(expected every 2 weeks\)$/);
-  assert.match(keys('Demo✅ POV✅\n20Dec26HG: x', { stage: 'pov' }).join(), /no APMA flag; POV ✅ \(done\) while the POV is running/);
-  assert.match(keys('Demo✅ APMA✅ POV🕓\n20Dec26HG: x', { stage: 'completed', hasApma: false }).join(), /POV 🕓 \(in progress\) though the POV is completed; APMA ✅ but no APMA in Kendra/);
+  assert.deepEqual(keys('Demo✅ APMA✅ CONF✅ FTR🕓 AI🕓 DA🕓 POV🕓\n20Dec26HG: x', { stage: 'pov', hasApma: true }), []);
+  assert.match(keys('Demo✅ APMA✅ CONF✅ FTR🕓 AI🕓 DA🕓 POV🕓\n1Dec26HG: x', { stage: 'pov', hasApma: true }).join(), /^tech:.*since 2026-12-01 \(expected every 2 weeks\)$/);
+  assert.match(keys('Demo✅ POV✅\n20Dec26HG: x', { stage: 'pov' }).join(), /missing APMA, CONF, FTR, AI, DA; POV ✅ \(done\) while the POV is running/);
+  assert.match(keys('Demo✅ APMA✅ CONF✅ FTR🕓 AI🕓 DA🕓 POV🕓\n20Dec26HG: x', { stage: 'completed', hasApma: false }).join(), /POV 🕓 \(in progress\) though the POV is completed; APMA ✅ but no APMA in Kendra/);
   assert.deepEqual(keys('A plain note, 20Dec26HG: x', { stage: 'pov' }), [], 'no flag line: only the date is checked');
 });
 
@@ -467,7 +467,7 @@ test('the POV report a manager reads: each empty field and wrong flag is a to-do
   assert.ok(keys.includes('report-gaps'), keys.join());
   assert.match(mine.items.find((i) => i.key === 'report-gaps').text, /Closed Quarter, Product\/s Interested In/);
   assert.ok(keys.includes('tech'), 'not updated in 2 weeks');
-  assert.match(mine.items.find((i) => i.key === 'tech-flags').text, /no APMA flag; POV ✅ \(done\) while the POV is running/);
+  assert.match(mine.items.find((i) => i.key === 'tech-flags').text, /missing APMA, CONF, FTR, AI, DA; POV ✅ \(done\) while the POV is running/);
   assert.ok(mine.items.every((i) => i.action));
 });
 
@@ -650,4 +650,38 @@ test('a closed POV kept for production: recorded, and its tenant is no longer to
   assert.equal(r.status, 200);
   const opp = (await call(`/opportunities/${id}`)).body.opportunity;
   assert.ok(opp.history.some((h) => /production tenant/.test(h.what)));
+});
+
+test('trials report: an empty read keeps the last good trials and says why; Admins can open what Salesforce sent', async () => {
+  const head = ['Owner Role', 'Opportunity Owner', 'Sales Engineer', 'Account Name', 'Opportunity Name', 'Stage', 'Trial Status', 'ACV (converted)', 'Opportunity ID'];
+  const good = await upload('Trials report.csv', csv([head, ['AMA Rep', 'Ann Owner', 'Nobody Here', 'Northwind Kept', 'Northwind Kept - CxOne', 'Proposal', 'In Process', '1000', '006AB000009KEPTYA4']]));
+  assert.equal(good.body.trials.rows, 1);
+  const empty = await upload('Trials report.csv', csv([head]));
+  assert.equal(empty.body.trials.kept, 1, 'the last good read is kept');
+  const t = (await call('/salesforce/trials')).body;
+  assert.ok(t.rows.some((r) => r.account === 'Northwind Kept'));
+  assert.deepEqual([t.diag.dataRows, t.diag.withId, t.diag.kept, t.diag.idColumn], [0, 0, true, true]);
+  assert.ok(t.hasFile);
+  const f = await fetch(`${base}/salesforce/trials/file`, { headers: { 'X-Requested-With': 'Kendra', Cookie: cookie } });
+  assert.equal(f.status, 200);
+  assert.match(await f.text(), /Trial Status/);
+});
+
+test('Trials not in Kendra: a won or lost deal is not added; its manager asks the SE to have the trial tenant disabled', async () => {
+  const me = (await call('/session')).body.user;
+  const head = ['Owner Role', 'Opportunity Owner', 'Sales Engineer', 'Account Name', 'Opportunity Name', 'Stage', 'Trial Status', 'ACV (converted)', 'Opportunity ID'];
+  await upload('Trials report.csv', csv([head, ['AMA Rep', 'Ann Owner', me.name, 'Northwind Trialwon', 'Northwind Trialwon - CxOne', 'Closed Won', 'In Process', '1000', '006AB00000WONXYA4'], ['AMA Rep', 'Ann Owner', me.name, 'Northwind Open', 'Northwind Open - CxOne', 'Proposal', 'In Process', '1000', '006AB0000OPENXYA4']]));
+  const todo = async () => (await call('/todo')).body.povs;
+  assert.ok(!(await todo()).some((p) => p.customer === 'Northwind Trialwon'), 'nothing until the manager asks');
+  assert.equal((await call('/salesforce/trials', 'POST', { id: '006AB0000OPENXYA4', act: 'disable', seId: me.id })).status, 409, 'an open deal is added, not disabled');
+  assert.equal((await call('/salesforce/trials', 'POST', { id: '006AB00000WONXYA4', act: 'disable', seId: me.id })).status, 200);
+  const card = (await todo()).find((p) => p.customer === 'Northwind Trialwon');
+  assert.ok(card, 'on the SE’s to-do list');
+  assert.match(card.external, /Opportunity\/006AB00000WONXYA4/);
+  assert.match(card.items[0].text, /Closed won in Salesforce, but the trial is still In Process/);
+  // A new read keeps the ask; the trial stopping ends it.
+  await upload('Trials report.csv', csv([head, ['AMA Rep', 'Ann Owner', me.name, 'Northwind Trialwon', 'Northwind Trialwon - CxOne', 'Closed Won', 'In Process', '1000', '006AB00000WONXYA4']]));
+  assert.ok((await todo()).some((p) => p.customer === 'Northwind Trialwon'));
+  await upload('Trials report.csv', csv([head, ['AMA Rep', 'Ann Owner', me.name, 'Northwind Trialwon', 'Northwind Trialwon - CxOne', 'Closed Won', 'Expired', '1000', '006AB00000WONXYA4']]));
+  assert.ok(!(await todo()).some((p) => p.customer === 'Northwind Trialwon'), 'gone once the trial stopped');
 });
