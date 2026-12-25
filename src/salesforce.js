@@ -33,7 +33,7 @@ export const SF_FIELDS = {
   lastActivity: ['last activity', 'last activity date', 'last modified date'],
   // The POV report (one row per POV / POC task on the opportunity).
   subject: ['subject', 'task subject'],
-  taskId: ['activity id', 'task id', 'activity: activity id', 'task: task id'],
+  taskId: ['activity id', 'task id', 'activity: activity id', 'task: task id', 'classic url', 'task: classic url', 'activity: classic url'],
   taskStatus: ['status', 'task status'],
   se: ['assigned to: full name', 'assigned to', 'solution engineer'],
   closeQuarter: ['closed quarter', 'close quarter', 'fiscal period'],
@@ -423,7 +423,9 @@ export function recordsOf(rows) {
     if (m.cols.demos !== undefined) rec.demos = /^(1|true|yes|checked|x|✓|✔)$/i.test(get('demos'));
     if (get('closeQuarter')) rec.closeQuarter = quarterOf(get('closeQuarter'));
     // The POV task's own ID (an "Activity ID" column): kept only when it is a Salesforce task ID.
-    if (/^00T[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$/.test(get('taskId'))) rec.taskId = get('taskId');
+    // Or out of its "Classic URL" (https://<org>.my.salesforce.com/00T…, sometimes wrapped in a link).
+    const taskId = /(?:^|[^A-Za-z0-9])(00T[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?)(?![A-Za-z0-9])/.exec(get('taskId'))?.[1];
+    if (taskId) rec.taskId = taskId;
     if (get('probability')) rec.probability = Number(get('probability').replace(/[^0-9.]/g, '')) || 0;
     out.push(rec);
   }

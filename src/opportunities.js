@@ -418,10 +418,10 @@ export class Opportunities {
         kendra.push(`Opportunity name: ${opp.name || '—'} → ${sfName}`);
         opp.name = sfName;
       }
-      // The POC task's link, from the report's Activity ID, while the POV has none.
+      // The POC task's link, from the report's Classic URL (or Activity ID): Salesforce's, in place of one typed.
       const taskLink = taskUrlOf(opp.salesforceUrl, rec.taskId);
-      if (taskLink && !opp.sfTaskUrl) {
-        kendra.push('SFDC task link: from Salesforce');
+      if (taskLink && taskLink !== opp.sfTaskUrl) {
+        kendra.push(opp.sfTaskUrl ? 'SFDC task link: replaced by the POC task’s link from Salesforce' : 'SFDC task link: from Salesforce');
         opp.sfTaskUrl = taskLink;
       }
       // The POV task In Progress in Salesforce: the POV is running (a planned or on-hold POV moves to POV).
@@ -1051,12 +1051,13 @@ export function publicOpp(opp) {
  * The fields Salesforce gives a POV (from the last Get Salesforce data): kept as Salesforce has them and not edited
  * in Kendra, as the next read would bring Salesforce's value back. Changed in Salesforce.
  */
-export const SF_LOCK_LABELS = { name: 'The opportunity name', startDate: 'POV start', endDate: 'POV end', closeQuarter: 'Closing quarter', acv: 'ACV' };
+export const SF_LOCK_LABELS = { name: 'The opportunity name', sfTaskUrl: 'The SFDC task link', startDate: 'POV start', endDate: 'POV end', closeQuarter: 'Closing quarter', acv: 'ACV' };
 export function sfLockedKeys(opp) {
   const sf = opp?.salesforce;
   if (!sf) return [];
   const out = [];
   if (String(sf.name ?? '').trim()) out.push('name');
+  if (/^00T[A-Za-z0-9]{12}/.test(sf.taskId ?? '')) out.push('sfTaskUrl');
   if (/^\d{4}-\d{2}-\d{2}$/.test(sf.startDate ?? '')) out.push('startDate');
   if (/^\d{4}-\d{2}-\d{2}$/.test(sf.endDate ?? '')) out.push('endDate');
   if (/^\d{4}-Q[1-4]$/.test(sf.closeQuarter ?? '')) out.push('closeQuarter');

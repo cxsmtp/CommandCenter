@@ -2,6 +2,15 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.208 · 2026-12-25
+
+**The POC task's link from the report's Classic URL**
+
+- The POV report's Classic URL column (the POC task's address, plain or as a link) gives the task: Kendra builds its
+  Lightning link, shows "Open the POV task in Salesforce" on the SFDC data tab, and puts it in the POV's SFDC task link,
+  in place of one typed when they differ (in the POV's history). Then the task link is locked like the other
+  Salesforce fields
+
 ## 1.0.207 · 2026-12-25
 
 **New POV without reading Salesforce; Salesforce brought in by Admins and managers only**

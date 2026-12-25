@@ -372,6 +372,11 @@ test('the POC task: its link from an Activity ID column, and a partner POV when 
   assert.equal(taskUrlOf('https://northwind.lightning.force.com/lightning/r/Opportunity/006AB000001XyZ1YAK/view', rec.taskId), 'https://northwind.lightning.force.com/lightning/r/Task/00TAB000001abcdEAA/view');
   const [bad] = recordsOf([head, [...povRow(), 'not an id']]).records;
   assert.equal(bad.taskId, undefined);
+  // The report's Classic URL column: the task's address, plain or wrapped in a link.
+  const classic = [...POV_HEAD, 'Classic URL'];
+  for (const v of ['https://northwind.my.salesforce.com/00TAB000002wxyz', '<a href="https://northwind.my.salesforce.com/00TAB000002wxyz" target="_blank">https://northwind.my.salesforce.com/00TAB000002wxyz</a>']) {
+    assert.equal(recordsOf([classic, [...povRow(), v]]).records[0].taskId, '00TAB000002wxyz');
+  }
 });
 
 test('New POV: the link checked, nothing read; the batch read brings Salesforce in and its opportunity name', async () => {
@@ -385,13 +390,16 @@ test('New POV: the link checked, nothing read; the batch read brings Salesforce 
   assert.equal(made.status, 201);
   const id = made.body.opportunity.id;
   assert.equal(made.body.opportunity.name, 'Retail typed by the SE');
+  await call(`/opportunities/${id}`, 'PATCH', { sfTaskUrl: 'https://northwind.lightning.force.com/lightning/r/Task/00TAB000009typed/view' });
   assert.equal((await call(`/salesforce/lookup?url=${encodeURIComponent(link)}`)).body.usedBy[0].customer, 'Northwind Retail');
   // The batch read (an Admin here): Salesforce's opportunity name replaces the typed one, and is locked.
-  const r = await upload('POV report.csv', csv([POV_HEAD, povRow({ 'Opp ID': NEW, 'Account name': 'Northwind Retail', 'Opportunity Name': 'Northwind Retail-2027', Status: 'Not Started' })]));
+  const r = await upload('POV report.csv', csv([[...POV_HEAD, 'Classic URL'], [...povRow({ 'Opp ID': NEW, 'Account name': 'Northwind Retail', 'Opportunity Name': 'Northwind Retail-2027', Status: 'Not Started' }), 'https://northwind.my.salesforce.com/00TAB000002wxyz']]));
   assert.equal(r.status, 200);
   const opp = (await call(`/opportunities/${id}`)).body.opportunity;
   assert.equal(opp.name, 'Northwind Retail-2027');
   assert.ok(opp.sfLocked.includes('name'));
+  assert.equal(opp.sfTaskUrl, 'https://northwind.lightning.force.com/lightning/r/Task/00TAB000002wxyz/view', 'Salesforce’s task link replaces the typed one');
+  assert.ok(opp.sfLocked.includes('sfTaskUrl'));
   assert.ok(opp.history.some((h) => /Opportunity name: Retail typed by the SE → Northwind Retail-2027/.test(h.what)));
   const renamed = await call(`/opportunities/${id}`, 'PATCH', { name: 'Something else' });
   assert.equal(renamed.status, 409);

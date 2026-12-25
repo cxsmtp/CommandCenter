@@ -285,7 +285,7 @@ async function revivePov(to = 'pov') {
     `<form id="revivePov" class="dbody stack" style="gap:10px"><h2>Revive the POV</h2>
       <p class="muted" style="margin:0">${esc(o.customer)} goes back to <b>${esc(state.meta.stages[to] ?? 'POV running')}</b> on new dates. Its cancellation stays in the history.${o.outcome?.reason ? ` It was cancelled because: ${esc(o.outcome.reason)}` : ''}</p>
       <div class="row"><label class="field">New POV start<input type="date" name="startDate" required value="${plusDays(0)}"></label><label class="field">New POV end<input type="date" name="endDate" required value="${plusDays(was)}"></label></div>
-      <label class="field">SFDC task link${admin ? ' <span class="muted">(optional for an Admin)</span>' : ''}<input name="sfTaskUrl" type="url" ${admin ? '' : 'required'} value="${esc(o.sfTaskUrl ?? '')}" placeholder="${TASK_HINT}"></label>
+      <label class="field">SFDC task link${admin ? ' <span class="muted">(optional for an Admin)</span>' : ''}<input name="sfTaskUrl" type="url" ${admin ? '' : 'required'} value="${esc(o.sfTaskUrl ?? '')}" placeholder="${TASK_HINT}"${(o.sfLocked ?? []).includes('sfTaskUrl') ? ' readonly title="From Salesforce (the POC task)"' : ''}></label>
       <p class="form-error" id="reviveErr" role="alert"></p>
       <div class="dialog-actions"><button type="button" class="btn ghost" data-close>Keep it cancelled</button><button class="btn primary">Revive the POV</button></div></form>`,
     {
@@ -2028,7 +2028,7 @@ function editDetails() {
      <label class="field">ACV <span class="muted small">US dollars, for example 120K</span><input name="acv" inputmode="decimal" value="${esc(acvInput(o.acv))}" placeholder="120K"${(o.sfLocked ?? []).includes('acv') ? ' disabled title="From Salesforce: change it there"' : ''}></label>
      <label class="field">Closing quarter <span class="small muted">as in Salesforce</span>${(o.sfLocked ?? []).includes('closeQuarter') ? quarterSelect('closeQuarter', o.closeQuarter ?? '').replace('<select', '<select disabled title="From Salesforce: change it there"') : quarterSelect('closeQuarter', o.closeQuarter ?? '')}</label>
      <label class="field">Salesforce opportunity link<input name="salesforceUrl" type="url" value="${esc(o.salesforceUrl)}"></label>
-     <label class="field">SFDC task link${state.session.user.role === 'admin' ? ' <span class="muted">(optional for an Admin)</span>' : ''}<input name="sfTaskUrl" type="url" ${state.session.user.role === 'admin' ? '' : 'required'} value="${esc(o.sfTaskUrl ?? '')}" placeholder="${TASK_HINT}"></label>
+     <label class="field">SFDC task link${state.session.user.role === 'admin' ? ' <span class="muted">(optional for an Admin)</span>' : ''}<input name="sfTaskUrl" type="url" ${state.session.user.role === 'admin' ? '' : 'required'} value="${esc(o.sfTaskUrl ?? '')}" placeholder="${TASK_HINT}"${(o.sfLocked ?? []).includes('sfTaskUrl') ? ' readonly title="From Salesforce (the POC task)"' : ''}></label>
      <label class="field">SharePoint site link<input name="sharepointUrl" type="url" value="${esc(o.sharepointUrl)}"></label>
      <div class="row"><button type="button" class="btn ghost danger" id="delOpp">Delete this opportunity</button></div>`,
     (b) => api(`/opportunities/${oid()}`, { method: 'PATCH', body: b }),
