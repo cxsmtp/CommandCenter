@@ -426,7 +426,7 @@ export class Opportunities {
       const before = opp.salesforce ?? null;
       // A report changes only the columns it has: a narrower report keeps what an earlier one brought in.
       const merged = { ...rec };
-      if (before && meta.columns) for (const k of Object.keys(before)) if (!meta.columns.includes(k) && !(k in merged) && !['reportAt', 'importedAt', 'source', 'file'].includes(k)) merged[k] = before[k];
+      if (before && meta.columns) for (const k of Object.keys(before)) if (!meta.columns.includes(k) && !(k in merged) && !['reportAt', 'importedAt', 'source', 'file', 'from'].includes(k)) merged[k] = before[k];
       if (!merged.id && before?.id) merged.id = before.id;
       rec = merged;
       const changes = changesOf(before, rec);
@@ -434,7 +434,11 @@ export class Opportunities {
       const meddicAt = meta.columns?.some((k) => MEDDIC_KEYS.includes(k)) ? now : (before?.meddicAt ?? rec.meddicAt ?? null);
       // When the stage was last read: the MEDDIC gate holds a running POV whose opportunity is not far enough only on a fresh read.
       const stageAt = meta.columns?.includes('stage') ? now : (before?.stageAt ?? null);
-      opp.salesforce = { ...rec, meddicAt, ...(stageAt ? { stageAt } : {}), reportAt: meta.at ?? now, importedAt: now, source: meta.source, file: text(meta.name, 200) };
+      // Which file and which read each field came from: what Kendra says about a field can name its source.
+      const from = { ...(before?.from ?? {}) };
+      for (const k of meta.columns ?? []) from[k] = { file: text(meta.name ?? '', 200), at: now };
+      delete rec.from;
+      opp.salesforce = { ...rec, meddicAt, ...(stageAt ? { stageAt } : {}), reportAt: meta.at ?? now, importedAt: now, source: meta.source, file: text(meta.name, 200), from };
       // Salesforce's own values fill Kendra's fields: the POV dates from the POV task, the closing quarter, the ACV.
       const kendra = [];
       const put = (k, v, label) => {

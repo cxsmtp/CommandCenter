@@ -290,8 +290,21 @@ export function sfFlagsOf(sf, { running = false, ownerName = '', now = Date.now(
   // One item per Salesforce record: what is filled on the opportunity, and what on the POV task.
   const oppGaps = emptyInReport.filter((l) => SF_WHERE_FIELD[l] === 'opportunity');
   const taskGaps = emptyInReport.filter((l) => SF_WHERE_FIELD[l] !== 'opportunity');
-  if (oppGaps.length && !['won', 'lost', 'cancelled'].includes(stage)) out.push({ key: 'report-gaps-opp', where: 'opportunity', level: 'bad', text: `Empty in the Salesforce POV report: ${oppGaps.join(', ')}`, action: 'Fill them on the opportunity in Salesforce: the POV report your manager reads shows them', tab: 'sfdc' });
-  if (taskGaps.length && !['won', 'lost', 'cancelled'].includes(stage)) out.push({ key: 'report-gaps', level: 'bad', text: `Empty in the Salesforce POV report: ${taskGaps.join(', ')}`, action: 'Fill them on the POC task (or the opportunity) in Salesforce: the POV report your manager reads shows them empty' });
+  // Where each empty field was read: the file and the read that last had its column for this opportunity.
+  const keyOf = Object.fromEntries(REPORT.map(([k, l]) => [l, k]));
+  const sourceOf = (labels) => {
+    const by = new Map();
+    for (const l of labels) {
+      const f = sf.from?.[keyOf[l]];
+      const at = f?.at ? `${new Date(f.at).toISOString().slice(0, 16).replace('T', ' ')} UTC` : '';
+      const where = f?.file ? `“${f.file}”${at ? `, read ${at}` : ''}` : '';
+      if (where) by.set(where, [...(by.get(where) ?? []), l]);
+    }
+    if (!by.size) return '';
+    return by.size === 1 ? ` (column empty in ${[...by.keys()][0]})` : ` (${[...by].map(([w, ls]) => `${ls.join(', ')}: column empty in ${w}`).join('; ')})`;
+  };
+  if (oppGaps.length && !['won', 'lost', 'cancelled'].includes(stage)) out.push({ key: 'report-gaps-opp', where: 'opportunity', level: 'bad', text: `Empty in the Salesforce POV report: ${oppGaps.join(', ')}${sourceOf(oppGaps)}`, action: 'Fill them on the opportunity in Salesforce: the POV report your manager reads shows them', tab: 'sfdc' });
+  if (taskGaps.length && !['won', 'lost', 'cancelled'].includes(stage)) out.push({ key: 'report-gaps', level: 'bad', text: `Empty in the Salesforce POV report: ${taskGaps.join(', ')}${sourceOf(taskGaps)}`, action: 'Fill them on the POC task (or the opportunity) in Salesforce: the POV report your manager reads shows them empty' });
   // The toolchain on the POV task: each field empty in Salesforce is missing there.
   const TOOLS = [['scm', 'Source Repository'], ['ide', 'IDE'], ['bugTracking', 'Bug tracking'], ['build', 'Build management'], ['languages', 'Development languages']];
   const noTools = TOOLS.filter(([k]) => has(k) && !String(sf[k] ?? '').trim()).map(([, l]) => l);

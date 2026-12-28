@@ -2,6 +2,10 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.235 · 2026-12-28
+
+- **"Empty in the Salesforce POV report" names where it was read.** The item now says which file and which read the empty column came from, for example: Presales Stage, Product/s Interested In (column empty in “POV report 2.csv”, read 2026-12-28 06:44 UTC). Kendra keeps, for each Salesforce field of a POV, the file and the time of the read that last brought it in. The source shows from the next read.
+
 ## 1.0.234 · 2026-12-28
 
 - **SFDC data groups what to put right by Salesforce record.** Instead of one "Needs attention" list and one "Update in Salesforce" table, the tab shows:

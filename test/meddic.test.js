@@ -466,6 +466,7 @@ test('the POV report a manager reads: each empty field and wrong flag is a to-do
   const keys = mine.items.map((i) => i.key);
   assert.ok(keys.includes('report-gaps-opp'), keys.join());
   assert.match(mine.items.find((i) => i.key === 'report-gaps-opp').text, /Closed Quarter, Product\/s Interested In/);
+  assert.match(mine.items.find((i) => i.key === 'report-gaps-opp').text, /column empty in “POV report\.csv”, read \d{4}-\d\d-\d\d \d\d:\d\d UTC/, 'names the file and the read');
   assert.ok(keys.includes('tech'), 'not updated in 2 weeks');
   assert.match(mine.items.find((i) => i.key === 'tech-flags').text, /missing APMA, CONF, FTR, AI, DA; POV ✅ \(done\) while the POV is running/);
   assert.ok(mine.items.every((i) => i.action));
