@@ -116,6 +116,9 @@ const withoutTags = (text) => {
   return first >= 0 && techFlagsOf(lines[first]) ? lines.slice(first + 1).join('\n').replace(/^\s*\n/, '') : String(text ?? '');
 };
 
+/** Tools of the Azure DevOps family: one "Azure DevOps (on-prem)" in Salesforce covers them all. */
+const AZURE_DEVOPS = /^azure\s*(devops|pipelines?|repos|boards|artifacts|test\s*plans|devops\s*server|tfs)\b|^(tfs|team\s*foundation)/i;
+
 export function sfUpdatesOf(opp, { ownerName = '', now = Date.now() } = {}) {
   const sf = opp?.salesforce;
   if (!sf) return [];
@@ -126,9 +129,12 @@ export function sfUpdatesOf(opp, { ownerName = '', now = Date.now() } = {}) {
     if (!SF_FIELD[c.key] || !(c.key === 'feedback' ? 'bugTracking' in sf : c.key === 'cicd' ? 'build' in sf : c.key in sf)) continue;
     const ours = opp.toolchain?.[c.key]?.tools ?? [];
     const theirs = there[c.key]?.tools ?? [];
-    const missing = ours.filter((t) => !theirs.includes(t));
+    const now = sf[c.key === 'feedback' ? 'bugTracking' : c.key === 'cicd' ? 'build' : c.key] ?? '';
+    // Salesforce's picklists have one Azure option, "Azure DevOps (on-prem)": it stands for every Azure DevOps tool
+    // (Pipelines, Repos, Boards, Artifacts, Azure DevOps itself), so none of them is asked for on top of it.
+    const azureThere = /azure\s*devops/i.test(String(now));
+    const missing = ours.filter((t) => !theirs.includes(t) && !(azureThere && AZURE_DEVOPS.test(t)));
     if (missing.length) {
-      const now = sf[c.key === 'feedback' ? 'bugTracking' : c.key === 'cicd' ? 'build' : c.key] ?? '';
       out.push({ key: `tool-${c.key}`, field: SF_FIELD[c.key], salesforce: now, kendra: [...new Set([...String(now).split(/;\s*/).filter(Boolean), ...missing])].join('; '), why: `Kendra’s toolchain has ${missing.join(', ')}` });
     }
   }

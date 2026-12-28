@@ -87,3 +87,10 @@ test('Demo is done only by a completed Demo task the SE created, never by Soluti
   assert.match(techTagPlan({ stage: 'pov', criteria: [] }, { techStatus: 'Demo✅ POV🕓 APMA🕓 CONF✅ FTR🕓 AI🕓 DA🕓' }).line, /^Demo✅/, 'no Demo task rows read at all: left as the SE set it');
   assert.ok(techStatusFlags(done, { stage: 'pov', now: Date.parse('2026-12-28') }).some((f) => /a Demo task is in Salesforce but Demo is not ✅/.test(f.text)));
 });
+
+test('"Azure DevOps (on-prem)" in Salesforce stands for every Azure DevOps tool: nothing of that family is asked for on top of it', () => {
+  const opp = { stage: 'pov', sessions: [], toolchain: { cicd: { tools: ['Azure Pipelines'] }, scm: { tools: ['Azure Repos', 'GitHub'] } }, salesforce: { build: 'Azure DevOps (on-prem); Other', scm: 'Azure DevOps (on-prem)' } };
+  const ups = sfUpdatesOf(opp).filter((u) => u.key.startsWith('tool-'));
+  assert.ok(!ups.some((u) => u.field === 'Build management'), JSON.stringify(ups));
+  assert.equal(ups.find((u) => u.field === 'Source Repository')?.kendra, 'Azure DevOps (on-prem); GitHub', 'another tool is still asked for');
+});

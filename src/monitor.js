@@ -142,7 +142,8 @@ export class Monitor extends EventEmitter {
     const err = entry.error;
     const dead = Boolean(err && (['tenant-disabled', 'tenant-gone'].includes(err.kind) || err.status === 400));
     const refused = Boolean(err && (err.kind === 'key-invalid' || [401, 403].includes(err.status)));
-    const end = summarize(entry.snapshot)?.license?.end ?? '';
+    // Only the licence dates are needed (the whole summary goes through every user and scan of the tenant).
+    const end = entry.snapshot?.identity?.license?.end ?? '';
     const now = Date.now();
     if (['completed', 'won', 'lost'].includes(stage) || (!stage && this.#source.closed?.(id) && stage !== 'cancelled')) {
       if (dead || refused) return { mode: 'stopped', why: 'POV finished, tenant disabled', ms: STOPPED_MS };
@@ -171,7 +172,7 @@ export class Monitor extends EventEmitter {
     const entry = this.#entry(id);
     const err = entry.error;
     const dead = Boolean(err && (['tenant-disabled', 'tenant-gone'].includes(err.kind) || err.status === 400 || err.kind === 'key-invalid' || [401, 403].includes(err.status)));
-    const lic = summarize(entry.snapshot)?.license;
+    const lic = entry.snapshot?.identity?.license ?? null;
     return { start: lic?.start ?? '', end: lic?.end ?? '', answering: Boolean(entry.snapshot) && !dead, readAt: entry.error?.at ?? entry.snapshot?.at ?? null };
   }
 
@@ -313,7 +314,13 @@ export class Monitor extends EventEmitter {
   /** What the dashboards show of one tenant. */
   live(id, now = Date.now()) {
     const entry = this.#entry(id);
-    const summary = summarize(entry.snapshot, entry.previous, now);
+    // Worked out once per read and per 30 s: every list, page and count asks for the same tenant again and again.
+    const bucket = Math.floor(now / 30_000);
+    const memo = entry.memo;
+    const summary =
+      memo && memo.snapshot === entry.snapshot && memo.previous === entry.previous && memo.bucket === bucket
+        ? memo.summary
+        : (entry.memo = { snapshot: entry.snapshot, previous: entry.previous, bucket, summary: summarize(entry.snapshot, entry.previous, now) }).summary;
     return {
       health: entry.refreshing && !summary ? 'loading' : healthOf(summary, entry.error, now),
       summary,

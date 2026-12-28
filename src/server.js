@@ -503,10 +503,22 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     const gated = gateApplies(opp) && opp.tenant;
     return [{ level: 'bad', key: 'sf-stage', tab: 'sfdc', text: `Critical: the POV started with the opportunity "${st.stage}" in Salesforce, not Technical Validation${gated ? ' — the customer’s users will be disabled in a few minutes' : ''}`, action: `Speak with ${am} (account manager) and get the opportunity to Technical Validation in Salesforce ASAP`, how: `Not compliant: a POV runs only with its opportunity in Technical Validation (Qualification → Requirements Definition → Technical Validation).${gated ? ' The MEDDIC gate disables the customer’s users in the POV tenant until the next Salesforce read shows Technical Validation.' : ''}` }];
   };
+  // Trials report rows by opportunity ID (first 15 characters), built once per report.
+  const trialsByIdKept = new WeakMap();
+  const trialRowOf = (id) => {
+    const rows = sfTrials().rows;
+    let index = trialsByIdKept.get(rows);
+    if (!index) {
+      index = new Map();
+      for (const r of rows) if (r.id && !index.has(r.id.slice(0, 15))) index.set(r.id.slice(0, 15), r);
+      trialsByIdKept.set(rows, index);
+    }
+    return index.get(String(id).slice(0, 15)) ?? null;
+  };
   const trialTodos = (opp) => {
     if (['won', 'lost', 'cancelled', 'completed'].includes(opp.stage)) return [];
     const id = opportunityIdOf(opp.salesforceUrl) || opp.salesforce?.id || '';
-    const row = id ? sfTrials().rows.find((r) => sameId(r.id, id)) : null;
+    const row = id ? trialRowOf(id) : null;
     if (!row || !trialRunning(row.trialStatus) || trialTaskOf(row, opp) !== 'no') return [];
     return [{ level: 'bad', key: 'trial-no-task', text: 'Urgent: the trial is running in Salesforce but the opportunity has no POC task', action: 'Create the POC task on the opportunity in Salesforce now (Subject with POC, assigned to you, with its start and end dates)', tab: 'sfdc' }];
   };
@@ -4279,9 +4291,22 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   };
   /** The POV has its APMA in Kendra (POV plan & APMA). */
   const hasApmaOf = hasApma;
+  // POVs by Salesforce opportunity ID, built once per change to the list (it was a pass over every POV for each POV).
+  const bySfIdKept = new WeakMap();
   const sharedSfOf = (opp) => {
     const id = sfOppIdOf(opp);
-    return id ? opps.raw().filter((o) => o.id !== opp.id && sfOppIdOf(o) === id).map((o) => o.customer) : [];
+    if (!id) return [];
+    const all = opps.raw();
+    let index = bySfIdKept.get(all);
+    if (!index) {
+      index = new Map();
+      for (const o of all) {
+        const k = sfOppIdOf(o);
+        if (k) index.set(k, [...(index.get(k) ?? []), o]);
+      }
+      bySfIdKept.set(all, index);
+    }
+    return (index.get(id) ?? []).filter((o) => o.id !== opp.id).map((o) => o.customer);
   };
   /**
    * What the SE can mark done on the to-do list itself: what is done in Salesforce (Kendra sees it at the next
@@ -4298,7 +4323,21 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     const back = d ? (kind === 'sf' ? ` — still so in Salesforce after you marked it done on ${d.at.slice(0, 10)}` : ` — support case raised on ${d.at.slice(0, 10)}, and the tenant still works`) : '';
     return [{ ...i, text: i.text + back, done: kind }];
   };
-  const seToday = (se, now = Date.now()) => {
+  // Team to do, My to do, the side menu's counts and the daily emails all ask for the same SE's list, often several
+  // times a second (every open page asks again after each change): it is worked out once and kept until something is
+  // saved, a tenant is read, or a minute passes (days left, lateness).
+  const seTodayKept = new Map();
+  const seToday = (se, now) => {
+    if (now !== undefined) return seTodayOf(se, now);
+    const t = Date.now();
+    const key = `${db.writes}|${monitor.stats.reads}|${monitor.stats.failures}|${Math.floor(t / 60_000)}|${se.name}|${se.managerId ?? ''}`;
+    const hit = seTodayKept.get(se.id);
+    if (hit?.key === key) return hit.value;
+    const value = seTodayOf(se, t);
+    seTodayKept.set(se.id, { key, value });
+    return value;
+  };
+  const seTodayOf = (se, now = Date.now()) => {
     const owned = opps.raw().filter((o) => o.ownerId === se.id && !o.insightsOff);
     const list = owned.map((o) => ({ opp: o, row: row(o, now) }));
     // A finished POV comes back only for its tenant: still working after the POV closed.

@@ -2,6 +2,14 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.241 · 2026-12-28
+
+- **Kendra does far less work for each page.** Team to do, My to do, the side menu's counts and the daily emails share one list per SE. It is worked out again only when something is saved, a tenant is read, or a minute passes. Before, every open page worked out the whole team again after each change. Repeat requests are about 6 times faster in tests, and the side menu's counts about 40 times.
+- **Tenants are summarised once per read, not on every request.** The licence dates (for to-dos and the read schedule) come straight from the tenant read, not from a full summary of every user and scan.
+- **Trials and shared Salesforce IDs are looked up directly.** Before, every POV checked every row of the trials report.
+- **Save shows that it is saving.** The button reads "Saving…" and cannot be pressed twice. If the server is slow, the dialog says the save is on its way, so it no longer looks stuck.
+- **Azure DevOps (on-prem) counts for every Azure DevOps tool.** Salesforce's picklists have this one Azure option, so Azure Pipelines, Repos, Boards or Artifacts are no longer asked to be added next to it.
+
 ## 1.0.240 · 2026-12-28
 
 - **The menu answers at once, even while a page is still loading.** Kendra drew pages one after another, so a click on the menu waited for the page being loaded. A manager's Team to do, with hundreds of items across a team, could take long enough that clicking Get Salesforce data seemed to do nothing and Kendra looked frozen. Going to another page now never waits. The page left behind is not drawn over it when its data arrives: Team to do, My to do, the Portfolio, Insights, Audit and Settings all check it. Get Salesforce data is drawn again after a read only if it is still open.

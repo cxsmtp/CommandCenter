@@ -137,7 +137,11 @@ export class Db {
   onWrite = null;
   #shadow = new Map();
 
+  /** Counts the writes: anything worked out from the data stays right while this number has not changed. */
+  writes = 0;
+
   write(name, value) {
+    this.writes += 1;
     this.#cache.set(name, value);
     const file = path.join(this.#dir, `${name}.json`);
     const json = JSON.stringify(value);
@@ -164,6 +168,7 @@ export class Db {
 
   /** Forget what is held in memory (after a restore). */
   reload() {
+    this.writes += 1;
     this.#cache.clear();
     this.#shadow.clear();
   }

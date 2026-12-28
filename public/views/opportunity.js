@@ -2013,12 +2013,26 @@ function dialogForm(id, title, inner, onSubmit, { wide = false, onOpen = null } 
       onOpen?.(d);
       d.querySelector('form').addEventListener('submit', async (e) => {
         e.preventDefault();
+        // Saving shows at once and cannot be pressed twice; a slow server says so instead of looking stuck.
+        const btn = e.submitter ?? e.target.querySelector('.dialog-actions .primary, .dialog-actions [type="submit"], .dialog-actions button:not([data-close])');
+        if (btn?.dataset.saving) return;
+        const label = btn?.textContent;
+        if (btn) (btn.dataset.saving = '1'), (btn.disabled = true), (btn.textContent = 'Saving…');
+        const err = $(`#${id}Err`);
+        if (err) err.textContent = '';
+        const slow = setTimeout(() => {
+          if (err && !err.textContent) err.innerHTML = '<span class="muted">Kendra is busy: the save is on its way, keep this open.</span>';
+        }, 4000);
         try {
           await onSubmit(formData(e.target), e.target);
+          clearTimeout(slow);
           closeDialog('ok');
           rerender();
         } catch (error) {
-          $(`#${id}Err`).textContent = error.message;
+          clearTimeout(slow);
+          if (err) err.textContent = error.message;
+        } finally {
+          if (btn?.isConnected) (btn.disabled = false), (btn.textContent = label), delete btn.dataset.saving;
         }
       });
     },
