@@ -428,6 +428,20 @@ export class Opportunities {
       const merged = { ...rec };
       if (before && meta.columns) for (const k of Object.keys(before)) if (!meta.columns.includes(k) && !(k in merged) && !['reportAt', 'importedAt', 'source', 'file', 'from'].includes(k)) merged[k] = before[k];
       if (!merged.id && before?.id) merged.id = before.id;
+      // Two reports with the same field (Opportunity Type in the POV report, Type in the MEDDIC report): an empty cell
+      // in one never wipes out what the other brought in, or each read would flip it back and forth.
+      const kindOf = (cols) => (cols?.some((k) => MEDDIC_KEYS.includes(k)) ? 'meddic' : cols?.includes('trialStatus') ? 'trials' : cols?.some((k) => ['subject', 'taskStatus', 'taskId'].includes(k)) ? 'pov' : 'report');
+      const kind = kindOf(meta.columns);
+      const kept = [];
+      if (before) for (const k of Object.keys(merged)) {
+        const empty = merged[k] === '' || merged[k] === null || merged[k] === undefined;
+        const had = before[k] !== '' && before[k] !== null && before[k] !== undefined && !(typeof before[k] === 'object' && !Array.isArray(before[k]) && !Object.keys(before[k]).length);
+        const src = before.from?.[k];
+        if (empty && had && src?.kind && src.kind !== kind) {
+          merged[k] = before[k];
+          kept.push(k);
+        }
+      }
       rec = merged;
       const changes = changesOf(before, rec);
       // When MEDDIC was last read: the MEDDIC gate acts only on a fresh read.
@@ -436,7 +450,7 @@ export class Opportunities {
       const stageAt = meta.columns?.includes('stage') ? now : (before?.stageAt ?? null);
       // Which file and which read each field came from: what Kendra says about a field can name its source.
       const from = { ...(before?.from ?? {}) };
-      for (const k of meta.columns ?? []) from[k] = { file: text(meta.name ?? '', 200), at: now };
+      for (const k of meta.columns ?? []) if (!kept.includes(k)) from[k] = { file: text(meta.name ?? '', 200), at: now, kind };
       delete rec.from;
       opp.salesforce = { ...rec, meddicAt, ...(stageAt ? { stageAt } : {}), reportAt: meta.at ?? now, importedAt: now, source: meta.source, file: text(meta.name, 200), from };
       // Salesforce's own values fill Kendra's fields: the POV dates from the POV task, the closing quarter, the ACV.

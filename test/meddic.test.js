@@ -806,3 +806,14 @@ test('a POV added from the trials backlog goes back to it whole: out of the Port
   // Only an opportunity of the trials report has a place there.
   assert.equal((await call(`/opportunities/${oppId}/to-backlog`, 'POST', {})).status, 409);
 });
+
+test('two reports with the same field do not flip it on every read: an empty Opportunity Type in the POV report keeps the MEDDIC report’s Type', async () => {
+  const changesOfRead = (r) => JSON.stringify((r.body.detail?.matched ?? []).flatMap((x) => x.changes ?? []));
+  await upload('POV report.csv', csv([POV_HEAD, povRow()]));
+  await upload('MEDDIC report.csv', csv([MEDDIC_HEAD, meddicRow()]));
+  const pov = await upload('POV report.csv', csv([POV_HEAD, povRow()]));
+  assert.doesNotMatch(changesOfRead(pov), /Type/, changesOfRead(pov));
+  const md = await upload('MEDDIC report.csv', csv([MEDDIC_HEAD, meddicRow()]));
+  assert.doesNotMatch(changesOfRead(md), /Type/, changesOfRead(md));
+  assert.equal((await call(`/opportunities/${oppId}/sfdc`)).body.sf.type, 'New Business');
+});

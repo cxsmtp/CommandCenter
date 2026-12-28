@@ -2,6 +2,10 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.239 · 2026-12-28
+
+- **Salesforce values no longer flip on every read.** When two reports carry the same field and one sends it empty, the empty cell no longer wipes out what the other report brought in. For example, the POV report's Opportunity Type (empty) no longer clears the MEDDIC report's Type (New Business). Before, every Read everything turned Type to empty and back, and listed "Type: New Business → —" for every POV. Kendra now also records which kind of report gave each field. The first read after this update settles each such field; the reads after it list no change.
+
 ## 1.0.238 · 2026-12-28
 
 - **A stall says what was running.** Kendra labels its work while it runs (each request, with the file name and size for an upload; each backup; each tenant read). When the server stops answering for more than a second, it records what ran during that time. Settings → System shows it: "The server was blocked for 2.2 s while: backup (auto)".
