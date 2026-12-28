@@ -21,6 +21,7 @@ import { EventEmitter } from 'node:events';
 import { collect, summarize, healthOf, scansSince, rangeView, rangeFrom, RANGES } from './collector.js';
 import { CxClient } from './cxone/client.js';
 import { Vault } from './vault.js';
+import { begin } from './busy.js';
 import { mergeProof, historyFrom, proofScans } from './proof.js';
 
 const SLOW_EVERY_MS = 60 * 60_000;
@@ -239,6 +240,7 @@ export class Monitor extends EventEmitter {
     entry.refreshing ??= (async () => {
       this.emit('update', { id, refreshing: true });
       const started = Date.now();
+      const done = begin(`tenant read (${this.#source.connection?.(id)?.tenant ?? id})`);
       try {
         const connection = this.#source.connection(id);
         const slow = force || !entry.snapshot || Date.now() - entry.slowAt >= SLOW_EVERY_MS;
@@ -272,6 +274,7 @@ export class Monitor extends EventEmitter {
         try {
           this.#persist(id, entry);
         } catch {}
+        done();
         this.schedule(id);
         this.emit('update', { id });
       }

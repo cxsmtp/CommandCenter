@@ -9,6 +9,7 @@
  * chain broken) is shown as a check with what to do.
  */
 import { monitorEventLoopDelay } from 'node:perf_hooks';
+import { stallsSince } from './busy.js';
 
 const MINUTE = 60_000;
 
@@ -19,6 +20,7 @@ export class Watchdog {
   #highMemory = 0;
   #lastReads = -1;
   #lastProgressAt = Date.now();
+  #lastTickAt = Date.now();
   corrections = [];
   maxLoopMs = 0;
 
@@ -77,7 +79,14 @@ export class Watchdog {
     const maxMs = this.#loop.max / 1e6;
     this.#loop.reset();
     if (maxMs > this.maxLoopMs) this.maxLoopMs = Math.round(maxMs);
-    if (maxMs > 2000) this.#note(`The server was blocked for ${(maxMs / 1000).toFixed(1)} s`, 'recorded');
+    // Each stall over 2 s since the last tick, with what ran during it (src/busy.js): something to act on.
+    const since = this.#lastTickAt;
+    this.#lastTickAt = now;
+    const st = stallsSince(since).list.filter((s) => s.ms > 2000);
+    if (st.length) {
+      const s = st[0];
+      this.#note(`The server was blocked for ${(s.ms / 1000).toFixed(1)} s${st.length > 1 ? ` (and ${st.length - 1} shorter stall${st.length > 2 ? 's' : ''} this minute)` : ''} while: ${s.during.length ? s.during.join(', ') : 'nothing Kendra labels was running (garbage collection, the disk or the machine itself)'}`, 'recorded');
+    } else if (maxMs > 2000) this.#note(`The server was blocked for ${(maxMs / 1000).toFixed(1)} s while: nothing Kendra labels was running (garbage collection, the disk or the machine itself)`, 'recorded');
   }
 }
 

@@ -405,3 +405,39 @@ test('software integrity: a changed file shows as a bad health check, a genuine 
   assert.match(integrityCheck({ at, ok: true, checked: false, changed: [] }, '1.0.9').text, /image’s own version/);
   assert.equal(integrityCheck(null, '1.0.9'), null);
 });
+
+test('a stall says what ran during it: the watchdog note names it, and the Admins get a daily summary instead of "fixed by itself"', async () => {
+  const busy = await import('../src/busy.js');
+  const { Watchdog } = await import('../src/health.js');
+  const { AdminAlerts } = await import('../src/stability.js');
+  busy.stalls.length = 0;
+  const notes = [];
+  const wd = new Watchdog({ monitor: { load: () => ({ reads: 0, tenants: 0, intervalMinutes: 15 }) }, onNote: (w, a) => notes.push(`${w} — ${a}`) });
+  // A real stall: the event loop held for 2.3 s inside a labelled backup.
+  busy.startSampler(50, 1000);
+  await new Promise((r) => setTimeout(r, 120));
+  busy.track('backup (auto)', () => {
+    const until = Date.now() + 2300;
+    while (Date.now() < until);
+  });
+  await new Promise((r) => setTimeout(r, 120));
+  busy.stopSampler();
+  assert.ok(busy.stalls[0], 'stall recorded');
+  assert.ok(busy.stalls[0].ms > 2000, String(busy.stalls[0].ms));
+  assert.deepEqual(busy.stalls[0].during, ['backup (auto)']);
+  wd.tick(Date.now());
+  assert.ok(notes.some((n) => /The server was blocked for 2\.\d s while: backup \(auto\) — recorded/.test(n)), notes.join(' | '));
+  // Two more, so the day's summary goes out.
+  busy.noteStall(Date.now() - 5000, 2600);
+  busy.noteStall(Date.now() - 3000, 2100);
+  const sent = [];
+  const db = new Db(tmp());
+  const alerts = new AdminAlerts({ db, org: 'Kendra', mailer: { configured: true, send: async (m) => sent.push(m) }, admins: () => ['ops@x.com'], checks: () => [], corrections: () => wd.corrections });
+  await alerts.tick();
+  assert.equal(sent.length, 1);
+  assert.doesNotMatch(sent[0].body, /Fixed by itself/, 'a stall is not fixed, only recorded');
+  assert.match(sent[0].subject, /Slow spots/);
+  assert.match(sent[0].body, /stopped answering 3 times for more than 2 s[\s\S]*backup \(auto\): \d times?[\s\S]*What to do: most stalls come with a backup/);
+  await alerts.tick();
+  assert.equal(sent.length, 1, 'once a day');
+});

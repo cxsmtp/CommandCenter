@@ -2,6 +2,11 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.238 · 2026-12-28
+
+- **A stall says what was running.** Kendra labels its work while it runs (each request, with the file name and size for an upload; each backup; each tenant read). When the server stops answering for more than a second, it records what ran during that time. Settings → System shows it: "The server was blocked for 2.2 s while: backup (auto)".
+- **No more "Fixed by itself" emails for stalls.** A stall was never fixed, only recorded. The Admins now get at most one **Slow spots** email a day, and only when it matters: 3 or more stalls over 2 s in a day, or one of 5 s or more. It lists what was running each time (most frequent first), the longest stalls with their time, and what to do. Real self-fixes (the tenant reader or the server restarted) are still mailed as before.
+
 ## 1.0.237 · 2026-12-28
 
 - **Demo follows the Demo task.** Both tasks are followed: the POC task (the POV) and the Demo task.

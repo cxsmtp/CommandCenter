@@ -81,6 +81,7 @@ import { CxClient } from './cxone/client.js';
 import { deriveConnection, publicConnection, scrubText } from './cxone/endpoints.js';
 import { tenantColours } from '../public/tenant-colour.js';
 import { linkGet, peerCertificate, isCertError } from './link-fetch.js';
+import { track as busyTrack, startSampler, stopSampler } from './busy.js';
 
 // Whole calendar days from today (UTC) to a date: 27 Nov → 18 Dec is 21, whatever the hour.
 const daysTo = (date, now = Date.now()) => Math.round((Date.parse(`${String(date).slice(0, 10)}T00:00:00Z`) - Date.parse(`${new Date(now).toISOString().slice(0, 10)}T00:00:00Z`)) / 86_400_000);
@@ -4639,7 +4640,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       }
       // Where people open Kendra, for the links in emails when CC_PUBLIC_URL is not set.
       if (!seenOrigin && url.pathname.startsWith('/api/') && /^[\w.-]+(:\d+)?$/.test(req.headers.host ?? '')) seenOrigin = `${req.socket.encrypted || req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http'}://${req.headers.host}`;
-      if (url.pathname.startsWith('/api/')) await acting.run({ req, rid: randomUUID(), path: url.pathname.replace(/[0-9a-f-]{36}/gi, ':id') }, () => api(req, res, url));
+      if (url.pathname.startsWith('/api/')) await busyTrack(`${req.method} ${url.pathname.replace(/[0-9a-f-]{36}/gi, ':id')}${req.headers['x-file-name'] ? ` (${String(req.headers['x-file-name']).slice(0, 80)}, ${Math.round(Number(req.headers['content-length'] || 0) / 1024)} KB)` : ''}`, () => acting.run({ req, rid: randomUUID(), path: url.pathname.replace(/[0-9a-f-]{36}/gi, ':id') }, () => api(req, res, url)));
       else if (req.method === 'GET' && url.pathname.startsWith('/link/ftr')) linkRoute(req, res, url);
       else if (req.method === 'GET' && url.pathname === '/backup/pull') backupPull(req, res);
       else if (url.pathname.startsWith('/saml/')) await samlRoute(req, res, url);
@@ -4974,7 +4975,10 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     setInterval(() => trail.maintain(), 6 * 3_600_000).unref();
   }
   const watchdog = new Watchdog({ monitor, launched: updater.launched, restart: () => gracefulExit(RESTART_CODE, 'watchdog'), onNote: (what, action) => errorLog.write('watchdog', `${what} — ${action}`) });
-  if (startBackground) watchdog.start();
+  if (startBackground) {
+    watchdog.start();
+    startSampler();
+  }
   if (startBackground) sfMailbox.start();
   if (startBackground) setInterval(sfApiTick, 5 * 60_000).unref();
 
@@ -5002,6 +5006,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     trail.stop();
     sfMailbox.stop();
     watchdog.stop();
+    stopSampler();
     monitor.stop();
     clearInterval(hourly);
   });

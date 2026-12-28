@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { stateError } from './db.js';
+import { stallsSince } from './busy.js';
 
 // ——— One server per data folder ———
 const alive = (pid) => {
@@ -142,12 +143,33 @@ export class AdminAlerts {
       }
       st.checks[c.key] = next;
     }
-    const corr = this.#o.corrections();
+    // What the watchdog really fixed (restarted the reader, restarted cleanly): at most every 6 hours. A stall is not
+    // fixed, only recorded: it is not mailed as such.
+    const corr = this.#o.corrections().filter((x) => x.action !== 'recorded');
     if (corr[0] && corr[0].at !== st.lastCorrection && now - (st.correctionsMailedAt ?? 0) > 6 * 3_600_000) {
       const fresh = corr.filter((x) => !st.lastCorrection || x.at > st.lastCorrection).slice(0, 5);
       mails.push(`Fixed by itself — ${fresh.map((x) => `${x.what} (${x.action})`).join('; ')}`);
       st.correctionsMailedAt = now;
       st.lastCorrection = corr[0].at;
+    }
+    // Stalls: once a day at most, and only when they matter (3 or more over 2 s in a day, or one of 5 s or more), with
+    // what was running each time, so whoever reads it knows where to look.
+    const day = stallsSince(now - 86_400_000);
+    const big = day.list.filter((x) => x.ms > 2000);
+    if (big.length && (big.length >= 3 || big[0].ms >= 5000) && now - (st.stallsMailedAt ?? 0) > 86_400_000) {
+      const fmt = (ms) => `${(ms / 1000).toFixed(1)} s`;
+      const causes = stallsSince(now - 86_400_000).causes.slice(0, 6).map((c) => `  - ${c.cause}: ${c.count} time${c.count === 1 ? '' : 's'}, longest ${fmt(c.longestMs)}`);
+      const worst = big.slice(0, 5).map((x) => `  - ${x.at.slice(0, 16).replace('T', ' ')} UTC, ${fmt(x.ms)}, while: ${x.during.join(', ') || 'nothing Kendra labels (garbage collection, the disk or the machine itself)'}`);
+      const backup = day.causes[0]?.cause.startsWith('backup');
+      mails.push([
+        `Slow spots — the server stopped answering ${big.length} time${big.length === 1 ? '' : 's'} for more than 2 s in the last 24 hours (longest ${fmt(big[0].ms)}). People see the page wait for that long.`,
+        'Running at the time, most often first:',
+        ...causes,
+        'The longest:',
+        ...worst,
+        `What to do: ${backup ? 'most stalls come with a backup, which is written in one go; if the data folder is large, give the container more CPU or set CC_BACKUP_HOURS higher (fewer backups).' : 'if one item above comes back each time, send this email to whoever looks after Kendra: it names the request or job to make faster. Stalls with nothing running usually mean the machine itself is short of CPU or memory.'}`,
+      ].join('\n'));
+      st.stallsMailedAt = now;
     }
     db.write('alerts', st);
     const to = this.#o.admins();

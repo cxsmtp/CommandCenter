@@ -17,6 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { Vault } from './vault.js';
+import { track } from './busy.js';
 
 const SKIP_TOP = new Set(['app', 'backups', 'snapshots', 'secret.key']);
 const SKIP_FILE = /\.(tmp|prev)$|\.damaged-\d+$/;
@@ -44,7 +45,12 @@ export class Backups {
   }
 
   /** Take one now; returns its name. Throws when it could not be written. */
-  take(label = 'manual', { version = '' } = {}) {
+  take(label = 'manual', opts = {}) {
+    // Written in one go (the server waits for it): labelled, so a stall during a backup says so.
+    return track(`backup (${label})`, () => this.#take(label, opts));
+  }
+
+  #take(label = 'manual', { version = '' } = {}) {
     const at = new Date();
     const name = `${at.toISOString().replace(/[:.]/g, '-')}-${String(label).replace(/[^\w.-]+/g, '_')}`;
     const dest = path.join(this.root, name);
