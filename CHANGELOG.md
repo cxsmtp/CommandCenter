@@ -2,6 +2,10 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.233 · 2026-12-28
+
+- **INF is retired from the technical status line.** A status line that still has INF is no longer flagged as an unknown code to "agree with your manager". It now says INF is retired and asks to take it off the status line. The status line Kendra drafts (SFDC data → Update in Salesforce) leaves INF out.
+
 ## 1.0.232 · 2026-12-25
 
 - **A POV added from the trials backlog can go back to it.** Admins and managers find **Move back to Trials not in Kendra** in the POV's Edit details. Before it moves, Kendra says what the SE wrote on it (notes, meetings, criteria, tasks, manager notes, discovery answers) and whether the POV is already done. All of it is kept, not deleted. The POV leaves the Portfolio, its to-dos and reminders. Its SE is told, with the reason if one is given, and the move is in the audit log.

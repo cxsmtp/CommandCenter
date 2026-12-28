@@ -7,7 +7,7 @@
  *     ("8Dec26HG: …"), when Salesforce's is empty or older than Kendra's latest notes
  */
 import { TOOLCHAIN, toolchainFromSalesforce } from './toolchain.js';
-import { techNoteDate, techFlagsOf, techTagsLost } from './salesforce.js';
+import { techNoteDate, techFlagsOf, techTagsLost, TECH_RETIRED } from './salesforce.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const SF_FIELD = { scm: 'Source Repository', ide: 'IDE', feedback: 'Bug tracking', cicd: 'Build management' };
@@ -45,6 +45,7 @@ export function normalTags(had) {
     out.FTR = v.includes('no') ? 'no' : v.includes('concern') ? 'concern' : v.every((x) => x === 'done') ? 'done' : 'progress';
   }
   for (const k of old) delete out[k];
+  for (const k of TECH_RETIRED) delete out[k];
   for (const k of ['RFP/RFI', 'RFI']) if (k in out) {
     out.RFP ??= out[k];
     delete out[k];
@@ -152,7 +153,8 @@ export function sfUpdatesOf(opp, { ownerName = '', now = Date.now() } = {}) {
     // Wrong when a tag is missing or in another state (the spacing the SE writes it with does not matter).
     const want = techTagsLost(sf.techStatus) ? {} : techFlagsOf(tags) ?? {};
     const has = normalTags(techFlagsOf(String(sf.techStatus ?? '').split(/\n/).find((l) => l.trim()) ?? '') ?? {});
-    const tagsWrong = Object.entries(want).some(([k, v]) => has[k] !== v);
+    const retiredOn = Object.keys(techFlagsOf(String(sf.techStatus ?? '').split(/\n/).find((l) => l.trim()) ?? '') ?? {}).filter((k) => TECH_RETIRED.includes(k));
+    const tagsWrong = Object.entries(want).some(([k, v]) => has[k] !== v) || retiredOn.length > 0;
     if (newNote || tagsWrong) {
       // The one-line update under it: the day, the SE's initials and a short update (the field has a character limit),
       // with the reason of each ❌ Kendra sets; from the latest meeting, else from what changed in the status line.
@@ -163,7 +165,7 @@ export function sfUpdatesOf(opp, { ownerName = '', now = Date.now() } = {}) {
         const next = [met.ourNext, ...open].filter(Boolean).map((x) => short(x, 80));
         line = `${techStamp(met.date, ownerName)} ${short(met.did || met.notes, 180)}${next.length ? ` Next: ${next.join('; ')}.` : ''}${why}`;
       } else if (plan.changed.length || why) line = `${techStamp(today, ownerName)} ${plan.changed.length ? `${plan.changed.join('; ')}.` : ''}${why}`.replace(/\s+/g, ' ').trim();
-      const reason = [newNote ? `${sfAt ? `Salesforce’s latest note is from ${sfAt}` : 'Salesforce has no dated note'}; Kendra has the ${met.title || 'meeting'} of ${met.date}` : '', tagsWrong ? `the tag line should read ${tags}` : ''].filter(Boolean).join('; ');
+      const reason = [newNote ? `${sfAt ? `Salesforce’s latest note is from ${sfAt}` : 'Salesforce has no dated note'}; Kendra has the ${met.title || 'meeting'} of ${met.date}` : '', tagsWrong ? `the tag line should read ${tags}${retiredOn.length ? ` (${retiredOn.join(', ')} retired)` : ''}` : ''].filter(Boolean).join('; ');
       out.push({ key: 'tech', field: 'Technical status and next steps', salesforce: sf.techStatus ?? '', kendra: [tags, line, body].filter((x) => String(x).trim()).join('\n'), why: reason });
     }
   }

@@ -181,6 +181,8 @@ export function techNoteDate(text) {
 
 /** The codes every opportunity's status line has (SFDC Technical Status Update process); RFP as the opportunity needs. */
 export const TECH_MIN = ['DEMO', 'POV', 'APMA', 'CONF', 'FTR', 'AI', 'DA'];
+/** Codes the process no longer has: taken off the status line (Kendra's drafted line leaves them out). */
+export const TECH_RETIRED = ['INF'];
 const TECH_NAMES = { DEMO: 'Demo', POV: 'POV', APMA: 'APMA', CONF: 'CONF', FTR: 'FTR', AI: 'AI', DA: 'DA', RFP: 'RFP' };
 const FLAG_STATE = [
   [/^(✅|✔️?|☑️?|🟢)$/u, 'done'],
@@ -236,7 +238,9 @@ export function techStatusFlags(sf, { stage = '', hasApma = false, now = Date.no
   const missing = TECH_MIN.filter((k) => !has(k));
   if (missing.length) bad.push(`missing ${missing.map((k) => TECH_NAMES[k]).join(', ')}`);
   if (legacy.length && !('FTR' in f)) bad.push(`FTR replaces ${legacy.map((k) => (k === 'FUSION' ? 'Fusion' : k)).join(' and ')}`);
-  const other = Object.keys(f).filter((k) => !TECH_MIN.includes(k) && !['RFP', 'RFI', 'RFP/RFI', 'T&R', 'FUSION'].includes(k));
+  const retired = Object.keys(f).filter((k) => TECH_RETIRED.includes(k));
+  if (retired.length) bad.push(`${retired.join(', ')} ${retired.length === 1 ? 'is' : 'are'} retired (take ${retired.length === 1 ? 'it' : 'them'} off the status line)`);
+  const other = Object.keys(f).filter((k) => !TECH_MIN.includes(k) && !TECH_RETIRED.includes(k) && !['RFP', 'RFI', 'RFP/RFI', 'T&R', 'FUSION'].includes(k));
   if (other.length) bad.push(`not the process’s codes: ${other.join(', ')} (agree new ones with your manager)`);
   const update = lines.find((l, i) => i > 0 && !techFlagsOf(l)) ?? '';
   const noWhy = Object.entries(f).filter(([k, v]) => v === 'no' && !new RegExp(`\\b${k.replace(/[&/]/g, '.')}\\b`, 'i').test(update)).map(([k]) => TECH_NAMES[k] ?? k);

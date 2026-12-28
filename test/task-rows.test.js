@@ -47,3 +47,12 @@ test('a tag line that lost its emoji (Salesforce .xls) is neither checked nor re
   assert.deepEqual(techStatusFlags(sf, { stage: 'technical' }), []);
   assert.deepEqual(sfUpdatesOf({ stage: 'technical', sessions: [], salesforce: sf }).filter((u) => u.key === 'tech'), []);
 });
+
+test('INF is retired: flagged to be taken off the status line, and left out of the line Kendra drafts', async () => {
+  const { techTagPlan } = await import('../src/sf-updates.js');
+  const sf = { techStatus: 'Demo✅ POV🕓 APMA🕓 CONF✅ FTR🕓 AI🕓 DA🕓 INF✅\n20Dec26AB: kickoff done' };
+  const texts = techStatusFlags(sf, { stage: 'pov', now: Date.parse('2026-12-28') }).map((f) => f.text);
+  assert.ok(texts.some((t) => /INF is retired \(take it off the status line\)/.test(t)), texts.join(' | '));
+  assert.ok(!texts.some((t) => /not the process/.test(t)), 'not an unknown code any more');
+  assert.equal(techTagPlan({ stage: 'pov', criteria: [] }, sf).line, 'Demo✅ POV🕓 APMA🕓 CONF✅ FTR🕓 AI🕓 DA🕓');
+});
