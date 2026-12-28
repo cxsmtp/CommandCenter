@@ -641,7 +641,19 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       meddic = `; MEDDIC acceptable on ${ok} of ${m.length}`;
     }
     const miss = (r.detail?.unmatched ?? []).slice(0, 10).map((u) => `${u.account || u.name || '?'} (${u.id || 'no ID'})`).join(', ');
-    return [{ level: r.unmatched ? 'warn' : 'info', text: `server: ${name} read as the ${kind}: ${bytes} bytes, ${r.rows} rows, ${m.length} matched to a POV${byName ? ` (${byName} by opportunity name)` : ''}${changed ? `, ${changed} with changes` : ''}${meddic}${r.trialChecks ? `, ${r.trialChecks} trials not in Kendra checked for their POC task` : ''}${r.unmatched ? `, ${r.unmatched} not matched: no POV you can edit holds them (${miss})` : ''}` }];
+    // Both tasks are followed: the POC task (the POV) and the Demo task. A POV report read with no Demo task row at all
+    // is most likely filtered to POC tasks, and every POV would then look as if it had no demo.
+    let tasks = '';
+    const extra = [];
+    if (kind === 'POV report' && cols.includes('subject') && m.length) {
+      const sfOf = (x) => opps.raw().find((o) => o.id === x.id)?.salesforce;
+      const poc = m.filter((x) => (sfOf(x)?.povTasks ?? 0) > 0).length;
+      const demo = m.filter((x) => sfOf(x)?.demoTask).length;
+      const demoDone = m.filter((x) => sfOf(x)?.demoTask?.done).length;
+      tasks = `; tasks: POC task on ${poc} of ${m.length}, Demo task on ${demo} (${demoDone} completed)`;
+      if (!demo) extra.push({ level: 'warn', text: `server: ${name} has no Demo task row for any of its ${m.length} opportunities: if the POV report is filtered to POC tasks, add Demo to its Subject filter (Subject contains POC, Demo) so Kendra follows both tasks; until then Demo stays as the SE set it` });
+    }
+    return [{ level: r.unmatched ? 'warn' : 'info', text: `server: ${name} read as the ${kind}: ${bytes} bytes, ${r.rows} rows, ${m.length} matched to a POV${byName ? ` (${byName} by opportunity name)` : ''}${changed ? `, ${changed} with changes` : ''}${meddic}${r.trialChecks ? `, ${r.trialChecks} trials not in Kendra checked for their POC task` : ''}${tasks}${r.unmatched ? `, ${r.unmatched} not matched: no POV you can edit holds them (${miss})` : ''}` }, ...extra];
   }
   /** What people wrote on a POV, counted: asked about before it goes back to the trials backlog, and kept with it. */
   function workOn(o) {

@@ -34,7 +34,7 @@ test('the POC row gives the POV task and dates; Demo and RFP / RFI are kept apar
 test('tags: Demo from the Demo task, RFP / RFI from its task; Demo ✅ with no Demo task asks for one', () => {
   const [a, b] = recordsOf(rows).records;
   assert.equal(techTagLine({ stage: 'pov', salesforce: a }), 'Demo✅ POV🕓 APMA🕓 CONF✅ FTR🕓 AI🕓 DA🕓 RFP🕓');
-  assert.equal(techTagLine({ stage: 'technical', salesforce: b }).split(' ')[0], 'Demo🕓');
+  assert.equal(techTagLine({ stage: 'technical', salesforce: b }).split(' ')[0], 'Demo✅', 'an open Demo task is seen: green');
   const none = { ...a, demoTask: null };
   assert.ok(techStatusFlags(none, { stage: 'pov' }).some((f) => f.key === 'demo-task'));
   assert.ok(!techStatusFlags(a, { stage: 'pov' }).some((f) => f.key === 'demo-task'));
@@ -79,5 +79,11 @@ test('Demo is done only by a completed Demo task the SE created, never by Soluti
   assert.ok(!techStatusFlags(ticked, { stage: 'pov', now: Date.parse('2026-12-28') }).some((f) => /Solution Demos/.test(f.text)));
   const done = { techStatus: line, demos: false, demoTask: { subject: 'Demo', status: 'Completed', done: true } };
   assert.match(techTagPlan({ stage: 'pov', criteria: [] }, done).line, /^Demo✅/);
-  assert.ok(techStatusFlags(done, { stage: 'pov', now: Date.parse('2026-12-28') }).some((f) => /Demo task is completed in Salesforce but Demo is not ✅/.test(f.text)));
+  // Seen is enough: an open Demo task makes Demo green too; none in a report that holds Demo tasks turns it off.
+  assert.match(techTagPlan({ stage: 'pov', criteria: [] }, { techStatus: line, demoTask: { subject: 'Demo', status: 'Open', done: false } }).line, /^Demo✅/);
+  const none = techTagPlan({ stage: 'pov', criteria: [] }, { techStatus: 'Demo✅ POV🕓 APMA🕓 CONF✅ FTR🕓 AI🕓 DA🕓', demoTask: null });
+  assert.match(none.line, /^Demo❌/);
+  assert.ok(none.reasons.includes('Demo: no Demo task in Salesforce'));
+  assert.match(techTagPlan({ stage: 'pov', criteria: [] }, { techStatus: 'Demo✅ POV🕓 APMA🕓 CONF✅ FTR🕓 AI🕓 DA🕓' }).line, /^Demo✅/, 'no Demo task rows read at all: left as the SE set it');
+  assert.ok(techStatusFlags(done, { stage: 'pov', now: Date.parse('2026-12-28') }).some((f) => /a Demo task is in Salesforce but Demo is not ✅/.test(f.text)));
 });

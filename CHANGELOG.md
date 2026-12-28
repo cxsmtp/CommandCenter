@@ -2,6 +2,15 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.237 · 2026-12-28
+
+- **Demo follows the Demo task.** Both tasks are followed: the POC task (the POV) and the Demo task.
+  - Demo turns ✅ as soon as a Demo task the SE created is seen in Salesforce, whatever its status.
+  - Demo is ❌ while the POV report holds no Demo task for the opportunity, with "Demo: no Demo task in Salesforce" as the reason in the drafted one-line update.
+  - Solution Demos in the MEDDIC report plays no part.
+- **A POV report without Demo task rows says nothing about demos.** When a read has no Demo task row at all, the report is most likely filtered to POC tasks. Kendra then leaves Demo as the SE set it, raises no "no Demo task" item, and the read log warns: add Demo to the report's Subject filter (Subject contains POC, Demo) so Kendra follows both tasks.
+- Each POV report read logs how many opportunities have a POC task and a Demo task.
+
 ## 1.0.236 · 2026-12-28
 
 - **Product/s Interested In and Presales Stage are no longer used.** Kendra does not read, check or show them: no "Empty in the Salesforce POV report" item, no to-do and no row on SFDC data for either. Values read before stay stored as they were, unused.

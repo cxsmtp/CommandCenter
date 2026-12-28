@@ -38,7 +38,7 @@ test('FTR, AI and DA turn green once proven in the POV; ❌ with its reason when
 });
 
 test('what the SE judged stays: 🔶 and ❌ are not turned back to 🕓', () => {
-  assert.equal(techTagLine({ stage: 'pov', salesforce: { techStatus: 'Demo❌ POV🔶 APMA🕓 CONF🔶 FTR🕓 AI🕓 DA🕓', demoTask: { done: false } } }), 'Demo❌ POV🔶 APMA🕓 CONF🔶 FTR🕓 AI🕓 DA🕓');
+  assert.equal(techTagLine({ stage: 'pov', salesforce: { techStatus: 'Demo❌ POV🔶 APMA🕓 CONF🔶 FTR🕓 AI🕓 DA🕓' } }), 'Demo❌ POV🔶 APMA🕓 CONF🔶 FTR🕓 AI🕓 DA🕓');
   assert.deepEqual(techFlagsOf('Demo✅ POV🔶'), { DEMO: 'done', POV: 'concern' });
 });
 

@@ -255,7 +255,7 @@ export function techStatusFlags(sf, { stage = '', hasApma = false, now = Date.no
   else if (stage === 'pov' && !['progress', 'concern'].includes(f.POV)) bad.push('the POV flag is not 🕓 (in progress) while the POV is running');
   else if (ended && f.POV === 'progress') bad.push('POV 🕓 (in progress) though the POV is completed');
   // Demo is done only by a completed Demo task the SE created in Salesforce, never by Solution Demos (MEDDIC report).
-  if ('demoTask' in sf && sf.demoTask?.done && f.DEMO && f.DEMO !== 'done') bad.push('the Demo task is completed in Salesforce but Demo is not ✅');
+  if (sf.demoTask && f.DEMO && f.DEMO !== 'done') bad.push('a Demo task is in Salesforce but Demo is not ✅');
   if (f.APMA === 'done' && !hasApma) bad.push('APMA ✅ but no APMA in Kendra (POV plan & APMA)');
   else if (f.APMA && f.APMA !== 'done' && hasApma) bad.push('Kendra has the APMA but its flag is not ✅');
   if (bad.length) out.push({ key: 'tech-flags', level: 'warn', text: `Technical status flags: ${bad.join('; ')}`, action: fix, tab: 'sfdc' });
@@ -664,6 +664,10 @@ function onePerOpportunity(records) {
     groups.get(key).push(r);
   }
   const anySubject = records.some((r) => 'subject' in r);
+  // A file with no Demo (or RFP) task row at all is likely filtered to POC tasks: it says nothing about demos, so the
+  // Demo task is left as last known instead of read as missing.
+  const anyDemo = records.some((r) => taskKindOf(r.subject) === 'demo');
+  const anyRfp = records.some((r) => taskKindOf(r.subject) === 'rfp');
   const latest = (rows) => rows.slice().sort((a, b) => String(b.startDate ?? '').localeCompare(String(a.startDate ?? '')))[0];
   const brief = (r) => (r ? { subject: r.subject ?? '', status: r.taskStatus ?? '', done: taskDone(r.taskStatus), id: r.taskId ?? '', start: r.startDate ?? '', end: r.endDate ?? '' } : null);
   return out.map((key) => {
@@ -675,8 +679,8 @@ function onePerOpportunity(records) {
     const rec = { ...(poc.length ? latest(poc) : rows[0]) };
     if (!poc.length) for (const k of TASK_FIELDS) delete rec[k];
     rec.povTasks = poc.length;
-    rec.demoTask = brief(latest(of('demo')));
-    rec.rfpTask = brief(latest(of('rfp')));
+    if (anyDemo) rec.demoTask = brief(latest(of('demo')));
+    if (anyRfp) rec.rfpTask = brief(latest(of('rfp')));
     return rec;
   });
 }
