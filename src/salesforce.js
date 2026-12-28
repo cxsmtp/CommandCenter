@@ -287,7 +287,11 @@ export function sfFlagsOf(sf, { running = false, ownerName = '', now = Date.now(
   const REPORT = [['startDate', 'Start Date'], ['endDate', 'End Date'], ['closeQuarter', 'Closed Quarter'], ['presalesStage', 'Presales Stage'], ['products', 'Product/s Interested In'], ['taskStatus', 'Status']];
   if (stage === 'completed') REPORT.push(['successMet', 'Success Criteria Met']);
   const emptyInReport = REPORT.filter(([k]) => has(k) && !String(sf[k] ?? '').trim()).map(([, l]) => l);
-  if (emptyInReport.length && !['won', 'lost', 'cancelled'].includes(stage)) out.push({ key: 'report-gaps', level: 'bad', text: `Empty in the Salesforce POV report: ${emptyInReport.join(', ')}`, action: 'Fill them on the POC task (or the opportunity) in Salesforce: the POV report your manager reads shows them empty' });
+  // One item per Salesforce record: what is filled on the opportunity, and what on the POV task.
+  const oppGaps = emptyInReport.filter((l) => SF_WHERE_FIELD[l] === 'opportunity');
+  const taskGaps = emptyInReport.filter((l) => SF_WHERE_FIELD[l] !== 'opportunity');
+  if (oppGaps.length && !['won', 'lost', 'cancelled'].includes(stage)) out.push({ key: 'report-gaps-opp', where: 'opportunity', level: 'bad', text: `Empty in the Salesforce POV report: ${oppGaps.join(', ')}`, action: 'Fill them on the opportunity in Salesforce: the POV report your manager reads shows them', tab: 'sfdc' });
+  if (taskGaps.length && !['won', 'lost', 'cancelled'].includes(stage)) out.push({ key: 'report-gaps', level: 'bad', text: `Empty in the Salesforce POV report: ${taskGaps.join(', ')}`, action: 'Fill them on the POC task (or the opportunity) in Salesforce: the POV report your manager reads shows them empty' });
   // The toolchain on the POV task: each field empty in Salesforce is missing there.
   const TOOLS = [['scm', 'Source Repository'], ['ide', 'IDE'], ['bugTracking', 'Bug tracking'], ['build', 'Build management'], ['languages', 'Development languages']];
   const noTools = TOOLS.filter(([k]) => has(k) && !String(sf[k] ?? '').trim()).map(([, l]) => l);
@@ -296,8 +300,25 @@ export function sfFlagsOf(sf, { running = false, ownerName = '', now = Date.now(
   if (running && /^(completed|closed|done)/i.test(String(sf.taskStatus ?? ''))) out.push({ key: 'status', level: 'warn', text: `The POV task is ${sf.taskStatus} in Salesforce while the POV is running here` });
   const md = meddicOf(sf, now);
   if (md.known && !md.complete) out.push({ key: 'meddic', level: 'bad', text: `MEDDIC not acceptable: ${md.missing.length} of ${md.total} fields (${md.missing.join(', ')})` });
+  for (const f of out) f.where ??= SF_WHERE_FLAG[f.key] ?? 'other';
   return out;
 }
+
+/**
+ * Where in Salesforce each thing is put right: on the opportunity, on the POV (POC) task, or elsewhere (Kendra, the
+ * manager). The SFDC data tab groups them that way, one list per record.
+ */
+export const SF_WHERE_FIELD = {
+  'Start Date': 'task', 'End Date': 'task', Status: 'task', 'Success Criteria Met': 'task', 'Primary Solution': 'task', 'Secondary Solution': 'task',
+  'Source Repository': 'task', IDE: 'task', 'Bug tracking': 'task', Dashboard: 'task', 'Build management': 'task', 'Development languages': 'task',
+  'Closed Quarter': 'opportunity', 'Presales Stage': 'opportunity', 'Product/s Interested In': 'opportunity', 'Technical status and next steps': 'opportunity',
+};
+const SF_WHERE_FLAG = {
+  tech: 'opportunity', 'tech-flags': 'opportunity', 'demo-task': 'opportunity', type: 'opportunity', meddic: 'opportunity',
+  solutions: 'task', tools: 'task', status: 'task', 'report-gaps': 'task', 'task-before-tenant': 'task', 'task-not-started': 'task', se: 'task',
+  'tech-concern': 'other', nomoney: 'other',
+};
+export const sfWhereOfField = (field) => SF_WHERE_FIELD[field] ?? (/^(source repository|ide|bug tracking|dashboard|build management)$/i.test(field) ? 'task' : 'other');
 /**
  * The POV task in Salesforce against the POV's tenant (its licence, as the tenant's key shows it):
  *   - the task may not start before the tenant's licence starts, nor end after it ends (the tenant would stop

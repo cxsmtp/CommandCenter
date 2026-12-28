@@ -56,3 +56,16 @@ test('INF is retired: flagged to be taken off the status line, and left out of t
   assert.ok(!texts.some((t) => /not the process/.test(t)), 'not an unknown code any more');
   assert.equal(techTagPlan({ stage: 'pov', criteria: [] }, sf).line, 'Demo✅ POV🕓 APMA🕓 CONF✅ FTR🕓 AI🕓 DA🕓');
 });
+
+test('what to put right in Salesforce says on which record: the opportunity or the POV task', async () => {
+  const { sfFlagsOf } = await import('../src/salesforce.js');
+  const sf = { startDate: '', products: '', closeQuarter: '2027-Q1', taskStatus: 'In Progress', ide: '', build: '', techStatus: 'Demo✅ POV🕓 APMA🕓 CONF✅ FTR🕓 AI🕓 DA🕓 INF✅\n20Dec26AB: kickoff' };
+  const flags = sfFlagsOf(sf, { running: true, stage: 'pov', now: Date.parse('2026-12-28') });
+  const at = (where) => flags.filter((f) => f.where === where).map((f) => f.text).join(' | ');
+  assert.match(at('opportunity'), /Product\/s Interested In/);
+  assert.doesNotMatch(at('opportunity'), /Start Date/);
+  assert.match(at('opportunity'), /INF is retired/);
+  assert.match(at('task'), /Start Date/);
+  assert.match(at('task'), /IDE, Build management/);
+  assert.ok(flags.every((f) => ['opportunity', 'task', 'other'].includes(f.where)));
+});

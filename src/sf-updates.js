@@ -7,7 +7,7 @@
  *     ("8Dec26HG: …"), when Salesforce's is empty or older than Kendra's latest notes
  */
 import { TOOLCHAIN, toolchainFromSalesforce } from './toolchain.js';
-import { techNoteDate, techFlagsOf, techTagsLost, TECH_RETIRED } from './salesforce.js';
+import { techNoteDate, techFlagsOf, techTagsLost, TECH_RETIRED, sfWhereOfField } from './salesforce.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const SF_FIELD = { scm: 'Source Repository', ide: 'IDE', feedback: 'Bug tracking', cicd: 'Build management' };
@@ -169,5 +169,6 @@ export function sfUpdatesOf(opp, { ownerName = '', now = Date.now() } = {}) {
       out.push({ key: 'tech', field: 'Technical status and next steps', salesforce: sf.techStatus ?? '', kendra: [tags, line, body].filter((x) => String(x).trim()).join('\n'), why: reason });
     }
   }
+  for (const u of out) u.where ??= sfWhereOfField(u.field);
   return out;
 }

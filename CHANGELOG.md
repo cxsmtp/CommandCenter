@@ -2,6 +2,15 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.234 · 2026-12-28
+
+- **SFDC data groups what to put right by Salesforce record.** Instead of one "Needs attention" list and one "Update in Salesforce" table, the tab shows:
+  - **Update on the opportunity**, with a link to the opportunity: Technical status and next steps (its status line and dated note), Closed Quarter, Presales Stage, Product/s Interested In, the Demo task, Opportunity Type and MEDDIC.
+  - **Update on the POV task**, with a link to the task: dates, Status, Primary and Secondary Solution, the toolchain and Success Criteria Met.
+  - **Also needs attention**: what is for the manager or Kendra.
+  Each group holds what is missing and the values Kendra has ready to copy.
+- The to-do "Empty in the Salesforce POV report" is split the same way: one item for the opportunity's fields, one for the POV task's.
+
 ## 1.0.233 · 2026-12-28
 
 - **INF is retired from the technical status line.** A status line that still has INF is no longer flagged as an unknown code to "agree with your manager". It now says INF is retired and asks to take it off the status line. The status line Kendra drafts (SFDC data → Update in Salesforce) leaves INF out.

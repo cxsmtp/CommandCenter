@@ -464,8 +464,8 @@ test('the POV report a manager reads: each empty field and wrong flag is a to-do
   const mine = todo.povs.find((p) => p.id === id);
   assert.ok(mine, 'the POV is on the to-do list');
   const keys = mine.items.map((i) => i.key);
-  assert.ok(keys.includes('report-gaps'), keys.join());
-  assert.match(mine.items.find((i) => i.key === 'report-gaps').text, /Closed Quarter, Product\/s Interested In/);
+  assert.ok(keys.includes('report-gaps-opp'), keys.join());
+  assert.match(mine.items.find((i) => i.key === 'report-gaps-opp').text, /Closed Quarter, Product\/s Interested In/);
   assert.ok(keys.includes('tech'), 'not updated in 2 weeks');
   assert.match(mine.items.find((i) => i.key === 'tech-flags').text, /missing APMA, CONF, FTR, AI, DA; POV ✅ \(done\) while the POV is running/);
   assert.ok(mine.items.every((i) => i.action));

@@ -103,7 +103,28 @@ export async function mountSfdc(box, oppId) {
       </tbody></table></div></section>`;
   }
 
+  // What needs doing in Salesforce, one panel per record: everything to put right on the opportunity together, and
+  // everything on the POV task together (what is missing, and what Kendra has ready to copy).
+  const WHERE_OF = () => [
+    ['opportunity', 'Update on the opportunity', 'Open the opportunity in Salesforce', d.oppUrl],
+    ['task', 'Update on the POV task', 'Open the POV task in Salesforce', d.taskUrl],
+    ['other', 'Also needs attention', '', ''],
+  ];
+  let WHERE = [];
+  function wherePanel(where, title, linkText, url, flags) {
+    const fl = flags.filter((f) => (f.where ?? 'other') === where);
+    const ups = (d.updates ?? []).map((u, i) => [u, i]).filter(([u]) => (u.where ?? 'other') === where);
+    if (!fl.length && !ups.length) return '';
+    return `<section class="panel"><div class="head"><h3>${esc(title)}</h3>${url ? `<a class="small" href="${esc(url)}" target="_blank" rel="noopener">${esc(linkText)}</a>` : ''}</div><div class="body">
+      ${fl.length ? `<ul class="sf-flags">${fl.map((f) => `<li class="${f.level === 'bad' ? 'bad-t' : 'warn-t'}">${esc(f.text)}</li>`).join('')}</ul>` : ''}
+      ${ups.length ? `<p class="small muted" style="margin:8px 0">Kendra knows more than Salesforce here: copy each value in; the next read checks it.</p>
+      <div class="table-wrap"><table class="table"><thead><tr><th>Salesforce field</th><th>Salesforce says</th><th>Put</th><th>Why</th><th></th></tr></thead><tbody>
+      ${ups.map(([u, i]) => `<tr><td><b>${esc(u.field)}</b></td><td class="small" style="white-space:pre-wrap">${esc(u.salesforce || '—')}</td><td class="small" style="white-space:pre-wrap">${esc(u.kendra)}</td><td class="small muted">${esc(u.why)}</td><td><button class="btn" data-copy="${i}">Copy</button></td></tr>`).join('')}
+      </tbody></table></div>` : ''}</div></section>`;
+  }
+
   function draw() {
+    WHERE = WHERE_OF();
     const s = d.sf;
     if (!s) {
       box.innerHTML = `${gatePanel()}<section class="panel"><div class="body"><p style="margin:0">Nothing from Salesforce yet for this POV.</p><p class="small muted">An Admin brings the POV report and the MEDDIC report in (Get Salesforce data): they are matched to this POV by its Opportunity ID${d.sfId ? ` <code>${esc(d.sfId)}</code>` : ' (add the Salesforce link first)'}.</p></div></section>`;
@@ -120,12 +141,7 @@ export async function mountSfdc(box, oppId) {
       else rows.push([label, { why: key in s ? 'Empty in Salesforce: fill it on the POV task' : povRead ? 'Not in the POV report: add the column to the report' : 'Not read: the POV report has had no row for this opportunity (see Get Salesforce data)' }]);
     }
     box.innerHTML = `${gatePanel()}
-      ${(d.updates ?? []).length ? `<section class="panel"><div class="head"><h3>Update in Salesforce</h3></div><div class="body">
-        <p class="small muted" style="margin:0 0 8px">Kendra knows more than Salesforce here. Copy each value into the POV task or the opportunity in Salesforce; the next read checks it.</p>
-        <div class="table-wrap"><table class="table"><thead><tr><th>Salesforce field</th><th>Salesforce says</th><th>Put</th><th>Why</th><th></th></tr></thead><tbody>
-        ${d.updates.map((u, i) => `<tr><td><b>${esc(u.field)}</b></td><td class="small" style="white-space:pre-wrap">${esc(u.salesforce || '—')}</td><td class="small" style="white-space:pre-wrap">${esc(u.kendra)}</td><td class="small muted">${esc(u.why)}</td><td><button class="btn" data-copy="${i}">Copy</button></td></tr>`).join('')}
-        </tbody></table></div></div></section>` : ''}
-      ${flags.length ? `<section class="panel"><div class="head"><h3>Needs attention</h3></div><div class="body"><ul class="sf-flags">${flags.map((f) => `<li class="${f.level === 'bad' ? 'bad-t' : 'warn-t'}">${esc(f.text)}</li>`).join('')}</ul></div></section>` : ''}
+      ${WHERE.map(([where, title, linkText, url]) => wherePanel(where, title, linkText, url, flags)).join('')}
       ${meddicPanel()}
       ${s.techStatus !== undefined ? `<section class="panel"><div class="head"><h3>Technical status and next steps</h3><span class="small muted">mandatory in Salesforce</span></div><div class="body">${s.techStatus ? `<p style="margin:0">${para(s.techStatus)}</p>` : '<p class="bad-t" style="margin:0">Empty</p>'}</div></section>` : ''}
       <section class="panel"><div class="head"><h3>From Salesforce</h3><span class="small muted">brought in ${esc(when(s.importedAt))}${s.file ? ` · ${esc(s.file)}` : ''}${d.taskUrl ? ` · <a href="${esc(d.taskUrl)}" target="_blank" rel="noopener">Open the POV task in Salesforce</a>` : ' · <span title="Add the Classic URL column (the POC task’s address) to the POV report">no task link yet</span>'}</span></div>
