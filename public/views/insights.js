@@ -35,7 +35,10 @@ export async function renderInsights(main, { crumbs }) {
   crumbs('<h2 style="font-size:16px">Insights</h2>');
   const q = new URLSearchParams();
   if (ui.region) q.set('region', ui.region);
+  const hereAt = location.hash;
   const d = await api(`/insights?${q}`);
+  // Gone to another page while this one loaded: it is not drawn over that page.
+  if (location.hash !== hereAt) return;
   const t = d.totals;
   const m = d.more;
   const rv = d.revenue;

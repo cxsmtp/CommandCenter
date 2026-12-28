@@ -119,7 +119,10 @@ export async function renderSettings(main, tab, { crumbs, applyLook }) {
   const want = ALIAS[tab] ?? tab;
   const active = all.some(([k]) => k === want) ? want : all.some(([k]) => k === 'people') && !tab ? 'people' : 'profile';
   if (tab !== active && location.hash.startsWith('#/settings')) history.replaceState(null, '', `#/settings/${active}`);
+  const hereAt = location.hash;
   const data = await api('/settings');
+  // Gone to another page while this one loaded: it is not drawn over that page.
+  if (location.hash !== hereAt) return;
   const [sub, inline] = META[active] ?? [''];
   const title = all.find(([k]) => k === active)[1];
   main.innerHTML = `<div class="set-layout"><nav class="set-nav" aria-label="Settings">${groups.map(([g, items]) => `<div class="set-group">${esc(g)}</div>${items.map(([k, l]) => `<a href="#/settings/${k}" class="${k === active ? 'on' : ''}" ${k === active ? 'aria-current="page"' : ''}>${esc(l)}</a>`).join('')}`).join('')}</nav>

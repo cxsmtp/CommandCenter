@@ -10,7 +10,10 @@ export async function renderAudit(main, { crumbs }) {
   crumbs('<h2 style="font-size:16px">Audit</h2>');
   more = [];
   const q = query();
+  const hereAt = location.hash;
   const d = await api(`/audit?${q}`);
+  // Gone to another page while this one loaded: it is not drawn over that page.
+  if (location.hash !== hereAt) return;
   const chain = d.chain;
   main.innerHTML = `
     <div class="st-head"><h1>Audit</h1><span class="st-sub">Every change, small or big, by everyone and by Kendra itself: each field of a POV, person, role, setting, template or capability with its value before and after, and every action (sign-ins, exports, updates, backups, anything refused, with the reason). Newest first. Secrets are never shown, only that they changed. Each entry is chained to the one before, so a changed or removed entry is found.</span></div>

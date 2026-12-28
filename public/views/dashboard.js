@@ -90,12 +90,14 @@ export async function renderDashboard(main, { crumbs, open = '' }) {
       state.overviewKey = owner;
       paint(main, owner);
     }
+    const hereAt = location.hash;
     const [fresh, editable] = await Promise.all([api(`/overview${owner ? `?owner=${encodeURIComponent(owner)}` : ''}`), api('/overview/editable').catch(() => ({ ids: [] }))]);
     state.overview = fresh;
     state.overviewKey = owner;
     state.editable = new Set(editable.ids ?? []);
     keepSnapshot(owner, fresh);
-    if (snap && (!main.isConnected || !onPortfolio())) return;
+    // Gone to another page while the list loaded: it is not drawn over that page.
+    if (!main.isConnected || location.hash !== hereAt) return;
   }
   paint(main, owner);
 }

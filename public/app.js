@@ -189,8 +189,19 @@ const crumbs = (html) => {
 };
 
 let rendering = Promise.resolve();
+let renderingHash = null;
 export function render() {
-  rendering = rendering.then(renderNow).catch((e) => toast(e.message, { bad: true }));
+  // Drawing the same page again waits its turn; going to another page never waits for one still loading (a big
+  // team's Team to do took long enough that a click on the menu seemed to do nothing). The page left behind is not
+  // drawn when its data comes (each page checks it is still the one open).
+  const go = () => {
+    renderingHash = location.hash;
+    return renderNow().finally(() => {
+      if (renderingHash === location.hash) renderingHash = null;
+    });
+  };
+  const leaving = renderingHash !== null && renderingHash !== location.hash;
+  rendering = (leaving ? go() : rendering.then(go)).catch((e) => toast(e.message, { bad: true }));
   return rendering;
 }
 async function renderNow() {
@@ -198,6 +209,7 @@ async function renderNow() {
   if (!$('#main')) shell();
   refreshGuide();
   const r = route();
+  const startHash = location.hash;
   for (const a of document.querySelectorAll('.nav a[href^="#/"]')) a.toggleAttribute('aria-current', a.getAttribute('href') === `#/${r.view}` || (r.view === 'opp' && a.getAttribute('href') === '#/dashboard'));
   for (const a of document.querySelectorAll('.tabbar a[href^="#/"]')) a.toggleAttribute('aria-current', a.getAttribute('href') === `#/${r.view}` || (r.view === 'opp' && a.getAttribute('href') === '#/dashboard') || (r.view === 'settings' && ['people', 'teams'].includes(r.id) && a.getAttribute('href') === '#/settings/people'));
   document.querySelector('.tabbar [data-action="more"]')?.toggleAttribute('aria-current', r.view === 'settings' && !['people', 'teams'].includes(r.id));
@@ -233,6 +245,8 @@ async function renderNow() {
   else if (r.view === 'audit' && can('audit.view')) await renderAudit($('#main'), { crumbs });
   else await renderDashboard($('#main'), { crumbs, open: r.open });
   keep?.put();
+  // Someone went to another page while this one loaded: that page draws itself (and its drawer).
+  if (location.hash !== startHash) return;
   const drawerFolds = folds && document.getElementById('drawer') ? foldsOf(document.getElementById('drawer')) : null;
   await renderDrawer(r);
   if (drawerFolds) restoreFolds(document.getElementById('drawer'), drawerFolds);

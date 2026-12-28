@@ -144,7 +144,9 @@ Remote code: none. Data: report files go only to the Kendra page that asked; not
     // Kept (in this browser) until the next read, so the page's redraws never take it away.
     local.set(LAST_READ, { at: new Date().toISOString(), html: `<ul style="margin:0;padding-left:18px">${out.join('')}</ul>${missedHtml(results, files)}` });
     body.querySelector('#sfResult').innerHTML = lastReadHtml();
-    setTimeout(() => meddicPage(body), 1500);
+    // Drawn again only while the page is still open (never over another page someone went to meanwhile).
+    const here = location.hash;
+    setTimeout(() => location.hash === here && document.body.contains(body) && meddicPage(body), 1500);
     return results;
   };
   // After a read: the POVs Kendra asked for that Salesforce did not return, and those it could not ask for.

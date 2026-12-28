@@ -148,7 +148,11 @@ export async function renderTodo(main, { crumbs, team = false }) {
   };
   main.tdDraw = draw;
   draw();
-  last = await api('/todo');
+  // The list can take a while for a big team: if someone has gone to another page meanwhile, it is not drawn over it.
+  const here = location.hash;
+  const fresh = await api('/todo');
+  if (location.hash !== here) return;
+  last = fresh;
   draw();
   if (main.tdWired) return;
   main.tdWired = true;

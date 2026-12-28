@@ -2,6 +2,11 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.240 · 2026-12-28
+
+- **The menu answers at once, even while a page is still loading.** Kendra drew pages one after another, so a click on the menu waited for the page being loaded. A manager's Team to do, with hundreds of items across a team, could take long enough that clicking Get Salesforce data seemed to do nothing and Kendra looked frozen. Going to another page now never waits. The page left behind is not drawn over it when its data arrives: Team to do, My to do, the Portfolio, Insights, Audit and Settings all check it. Get Salesforce data is drawn again after a read only if it is still open.
+- **Dashboard is optional.** On SFDC data, an empty Dashboard shows as "Optional: not filled in Salesforce", no longer as something to fix. It never raised a to-do.
+
 ## 1.0.239 · 2026-12-28
 
 - **Salesforce values no longer flip on every read.** When two reports carry the same field and one sends it empty, the empty cell no longer wipes out what the other report brought in. For example, the POV report's Opportunity Type (empty) no longer clears the MEDDIC report's Type (New Business). Before, every Read everything turned Type to empty and back, and listed "Type: New Business → —" for every POV. Kendra now also records which kind of report gave each field. The first read after this update settles each such field; the reads after it list no change.
