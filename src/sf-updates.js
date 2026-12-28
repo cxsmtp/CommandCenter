@@ -57,7 +57,7 @@ export function normalTags(had) {
  * where none is set), put right from what Kendra knows, and why. What the SE judged is kept: 🔶 (a concern for their
  * manager) and ❌ stay unless Kendra knows the code is done. Kendra sets:
  *   - POV ✅ once the POV is over (❌ when its result is unsuccessful), 🕓 while planned or running;
- *   - Demo ✅ once the Demo task is completed in Salesforce (or Solution Demos ticked), 🕓 while it is open;
+ *   - Demo ✅ once the Demo task the SE created is completed in Salesforce (never from Solution Demos), 🕓 while it is open;
  *   - RFP ✅ / 🕓 by the RFP / RFI task, only where the opportunity has one;
  *   - APMA ✅ once Kendra has the APMA;
  *   - FTR, AI, DA ✅ once proven in the POV (every success criterion of their capabilities met), ❌ when the POV is
@@ -81,7 +81,8 @@ export function techTagPlan(opp, sf = opp?.salesforce ?? {}) {
   if (over) set('POV', opp?.povResult === 'unsuccessful' ? 'no' : 'done', opp?.povResult === 'unsuccessful' ? 'POV completed, not successful' : 'POV completed');
   else if (!judged('POV')) set('POV', 'progress');
   if (over && opp?.povResult === 'unsuccessful') reasons.push('POV: not successful');
-  if (sf.demoTask?.done || sf.demos === true) set('DEMO', 'done', 'demo done');
+  // Only a completed Demo task the SE created marks the demo done (Solution Demos in the MEDDIC report does not).
+  if (sf.demoTask?.done) set('DEMO', 'done', 'demo done');
   else if (sf.demoTask && !judged('DEMO')) set('DEMO', 'progress');
   if (sf.rfpTask) {
     if (sf.rfpTask.done) set('RFP', 'done', 'RFP completed');

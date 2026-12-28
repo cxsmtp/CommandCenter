@@ -64,7 +64,7 @@ function draftFor(key, k, current) {
       return { text: clean(text, 500), from: facts.length ? 'discovery and the POV toolchain' : '', pts };
     }
     case 'priorities': {
-      const from = [clean(d.goals, 250), d.aiAssistants && `secure the code written with ${clean(d.aiAssistants, 80)}`, sf.products && `interested in ${clean(sf.products, 120)}`].filter(Boolean);
+      const from = [clean(d.goals, 250), d.aiAssistants && `secure the code written with ${clean(d.aiAssistants, 80)}`].filter(Boolean);
       add('What is on the CISO’s or CTO’s plan this year (audit, cloud move, AI coding, platform consolidation)?', d.aiAssistants ? `How do they govern code written with ${clean(d.aiAssistants, 60)}?` : 'Do developers use AI coding assistants, and is that governed?', d.competition && `Why look beyond ${clean(d.competition, 60)} now?`);
       return { text: clean(from.length ? `${kept}${from.join('; ')}` : '', 500), from: from.length ? 'discovery and Salesforce' : '', pts };
     }

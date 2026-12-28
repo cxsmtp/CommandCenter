@@ -17,7 +17,7 @@ test('the default status line starts every suggestion; the one-line update is "2
 });
 
 test('POV, Demo and APMA turn green from Kendra and Salesforce; T&R and Fusion become FTR; the SE’s own codes stay', () => {
-  const opp = { stage: 'completed', apma: { overall: 3 }, sessions: [], salesforce: { demos: true, techStatus: 'Demo🕓POV🕓APMA🕓 CONF✅ T&R ✅AI🕓 DA 🕓Fusion✅ SCA✅\n1 Dec 26 – AB kickoff' } };
+  const opp = { stage: 'completed', apma: { overall: 3 }, sessions: [], salesforce: { demoTask: { subject: 'Demo', status: 'Completed', done: true }, techStatus: 'Demo🕓POV🕓APMA🕓 CONF✅ T&R ✅AI🕓 DA 🕓Fusion✅ SCA✅\n1 Dec 26 – AB kickoff' } };
   assert.equal(techTagLine(opp), 'Demo✅ POV✅ APMA✅ CONF✅ FTR✅ AI🕓 DA🕓 SCA✅');
   const u = tech(opp);
   assert.deepEqual(u.kendra.split('\n'), ['Demo✅ POV✅ APMA✅ CONF✅ FTR✅ AI🕓 DA🕓 SCA✅', '25 Dec 26 – AB POV completed; demo done; APMA done.', '1 Dec 26 – AB kickoff']);

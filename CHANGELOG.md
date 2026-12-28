@@ -2,6 +2,11 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.236 · 2026-12-28
+
+- **Product/s Interested In and Presales Stage are no longer used.** Kendra does not read, check or show them: no "Empty in the Salesforce POV report" item, no to-do and no row on SFDC data for either. Values read before stay stored as they were, unused.
+- **Demo is done only by a Demo task.** Kendra marks Demo ✅ only when the Demo task the SE created is completed in Salesforce. A ticked Solution Demos in the MEDDIC report no longer turns Demo ✅, and no longer raises "Solution Demos is ticked but Demo is not ✅". When the Demo task is completed and the status line still says otherwise, Kendra says so and drafts the line with Demo ✅.
+
 ## 1.0.235 · 2026-12-28
 
 - **"Empty in the Salesforce POV report" names where it was read.** The item now says which file and which read the empty column came from, for example: Presales Stage, Product/s Interested In (column empty in “POV report 2.csv”, read 2026-12-28 06:44 UTC). Kendra keeps, for each Salesforce field of a POV, the file and the time of the read that last brought it in. The source shows from the next read.

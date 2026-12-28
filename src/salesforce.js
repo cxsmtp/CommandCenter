@@ -39,9 +39,7 @@ export const SF_FIELDS = {
   closeQuarter: ['closed quarter', 'close quarter', 'fiscal period'],
   startDate: ['start date'],
   endDate: ['end date'],
-  presalesStage: ['presales stage'],
   techStatus: ['technical status and next steps', 'technical status'],
-  products: ['product/s interested in', 'products interested in'],
   // ACV only as Salesforce converts it to US dollars: a column in the deal's own currency is never taken.
   acvNew: ['acv new business (converted)'],
   acvUpsell: ['acv upsell (converted)'],
@@ -95,7 +93,7 @@ export function isTrialsReport(columns, name = '') {
   if (/meddic|pov report/i.test(name)) return false;
   return columns.includes('trialStatus') && !columns.some((k) => MEDDIC_KEYS.includes(k)) && !columns.some((k) => ['subject', 'taskId', 'taskStatus'].includes(k));
 }
-const TEXT_KEYS = ['trialStatus', 'ownerRole', 'leadSource', 'stage', 'forecast', 'nextStep', 'owner', 'type', 'subject', 'taskStatus', 'se', 'presalesStage', 'techStatus', 'products', 'scm', 'ide', 'bugTracking', 'dashboard', 'build', 'languages', 'successMet', 'primarySolution', 'secondarySolution', 'painPoints', 'compelling', 'painMetrics', 'priorities', 'champion', 'useCases', 'ciso', 'dtChampion', 'economicBuyer'];
+const TEXT_KEYS = ['trialStatus', 'ownerRole', 'leadSource', 'stage', 'forecast', 'nextStep', 'owner', 'type', 'subject', 'taskStatus', 'se', 'techStatus', 'scm', 'ide', 'bugTracking', 'dashboard', 'build', 'languages', 'successMet', 'primarySolution', 'secondarySolution', 'painPoints', 'compelling', 'painMetrics', 'priorities', 'champion', 'useCases', 'ciso', 'dtChampion', 'economicBuyer'];
 
 // What each MEDDIC field must hold to count. People: a name (one or more words, letters, not "TBD"); the rest: real
 // detail, so a word or two, a placeholder or a copy of another field does not count.
@@ -256,7 +254,8 @@ export function techStatusFlags(sf, { stage = '', hasApma = false, now = Date.no
   } else if (stage === 'pov' && f.POV === 'done') bad.push('POV ✅ (done) while the POV is running');
   else if (stage === 'pov' && !['progress', 'concern'].includes(f.POV)) bad.push('the POV flag is not 🕓 (in progress) while the POV is running');
   else if (ended && f.POV === 'progress') bad.push('POV 🕓 (in progress) though the POV is completed');
-  if (sf.demos === true && f.DEMO && f.DEMO !== 'done') bad.push('Solution Demos is ticked in Salesforce but Demo is not ✅');
+  // Demo is done only by a completed Demo task the SE created in Salesforce, never by Solution Demos (MEDDIC report).
+  if ('demoTask' in sf && sf.demoTask?.done && f.DEMO && f.DEMO !== 'done') bad.push('the Demo task is completed in Salesforce but Demo is not ✅');
   if (f.APMA === 'done' && !hasApma) bad.push('APMA ✅ but no APMA in Kendra (POV plan & APMA)');
   else if (f.APMA && f.APMA !== 'done' && hasApma) bad.push('Kendra has the APMA but its flag is not ✅');
   if (bad.length) out.push({ key: 'tech-flags', level: 'warn', text: `Technical status flags: ${bad.join('; ')}`, action: fix, tab: 'sfdc' });
@@ -284,7 +283,7 @@ export function sfFlagsOf(sf, { running = false, ownerName = '', now = Date.now(
   }
   out.push(...techStatusFlags(sf, { stage: stage ?? (running ? 'pov' : ''), hasApma, now }));
   // The POV report as a manager reads it: each of its fields left empty for this POV (the report has the column).
-  const REPORT = [['startDate', 'Start Date'], ['endDate', 'End Date'], ['closeQuarter', 'Closed Quarter'], ['presalesStage', 'Presales Stage'], ['products', 'Product/s Interested In'], ['taskStatus', 'Status']];
+  const REPORT = [['startDate', 'Start Date'], ['endDate', 'End Date'], ['closeQuarter', 'Closed Quarter'], ['taskStatus', 'Status']];
   if (stage === 'completed') REPORT.push(['successMet', 'Success Criteria Met']);
   const emptyInReport = REPORT.filter(([k]) => has(k) && !String(sf[k] ?? '').trim()).map(([, l]) => l);
   // One item per Salesforce record: what is filled on the opportunity, and what on the POV task.
@@ -324,7 +323,7 @@ export function sfFlagsOf(sf, { running = false, ownerName = '', now = Date.now(
 export const SF_WHERE_FIELD = {
   'Start Date': 'task', 'End Date': 'task', Status: 'task', 'Success Criteria Met': 'task', 'Primary Solution': 'task', 'Secondary Solution': 'task',
   'Source Repository': 'task', IDE: 'task', 'Bug tracking': 'task', Dashboard: 'task', 'Build management': 'task', 'Development languages': 'task',
-  'Closed Quarter': 'opportunity', 'Presales Stage': 'opportunity', 'Product/s Interested In': 'opportunity', 'Technical status and next steps': 'opportunity',
+  'Closed Quarter': 'opportunity', 'Technical status and next steps': 'opportunity',
 };
 const SF_WHERE_FLAG = {
   tech: 'opportunity', 'tech-flags': 'opportunity', 'demo-task': 'opportunity', type: 'opportunity', meddic: 'opportunity',
@@ -356,7 +355,7 @@ export function taskTenantFlags(sf, tenant, { now = Date.now() } = {}) {
   return out;
 }
 const looseName = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[^a-z]/g, '');
-export const SF_LABELS = { stage: 'Stage', amount: 'Amount', closeDate: 'Close date', probability: 'Probability', forecast: 'Forecast', nextStep: 'Next step', owner: 'Owner', type: 'Type', lastActivity: 'Last activity', presalesStage: 'Presales stage', taskStatus: 'POV task status', se: 'SE', closeQuarter: 'Closed quarter', startDate: 'POV start', endDate: 'POV end', primarySolution: 'Primary solution', secondarySolution: 'Secondary solution', acvNew: 'ACV new business', acvUpsell: 'ACV upsell', acvRenewal: 'ACV renewal', techStatus: 'Technical status', painPoints: 'Customer pain points', compelling: 'Compelling event', painMetrics: 'Pain metrics', priorities: 'Strategic priorities', champion: 'Potential champion', useCases: 'Technical use cases', demos: 'Solution demos', ciso: 'CISO', dtChampion: 'D&T champion', economicBuyer: 'Economic buyer' };
+export const SF_LABELS = { stage: 'Stage', amount: 'Amount', closeDate: 'Close date', probability: 'Probability', forecast: 'Forecast', nextStep: 'Next step', owner: 'Owner', type: 'Type', lastActivity: 'Last activity', taskStatus: 'POV task status', se: 'SE', closeQuarter: 'Closed quarter', startDate: 'POV start', endDate: 'POV end', primarySolution: 'Primary solution', secondarySolution: 'Secondary solution', acvNew: 'ACV new business', acvUpsell: 'ACV upsell', acvRenewal: 'ACV renewal', techStatus: 'Technical status', painPoints: 'Customer pain points', compelling: 'Compelling event', painMetrics: 'Pain metrics', priorities: 'Strategic priorities', champion: 'Potential champion', useCases: 'Technical use cases', demos: 'Solution demos', ciso: 'CISO', dtChampion: 'D&T champion', economicBuyer: 'Economic buyer' };
 const LONG = new Set(['techStatus', 'painPoints', 'priorities', 'painMetrics', 'useCases', 'nextStep']);
 
 const MAX_ROWS = 20_000;

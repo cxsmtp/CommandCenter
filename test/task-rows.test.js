@@ -59,13 +59,25 @@ test('INF is retired: flagged to be taken off the status line, and left out of t
 
 test('what to put right in Salesforce says on which record: the opportunity or the POV task', async () => {
   const { sfFlagsOf } = await import('../src/salesforce.js');
-  const sf = { startDate: '', products: '', closeQuarter: '2027-Q1', taskStatus: 'In Progress', ide: '', build: '', techStatus: 'Demo✅ POV🕓 APMA🕓 CONF✅ FTR🕓 AI🕓 DA🕓 INF✅\n20Dec26AB: kickoff' };
+  const sf = { startDate: '', products: '', presalesStage: '', closeQuarter: '', taskStatus: 'In Progress', ide: '', build: '', techStatus: 'Demo✅ POV🕓 APMA🕓 CONF✅ FTR🕓 AI🕓 DA🕓 INF✅\n20Dec26AB: kickoff' };
   const flags = sfFlagsOf(sf, { running: true, stage: 'pov', now: Date.parse('2026-12-28') });
   const at = (where) => flags.filter((f) => f.where === where).map((f) => f.text).join(' | ');
-  assert.match(at('opportunity'), /Product\/s Interested In/);
+  assert.match(at('opportunity'), /Closed Quarter/);
+  assert.doesNotMatch(JSON.stringify(flags), /Product\/s Interested In|Presales Stage/, 'no longer checked');
   assert.doesNotMatch(at('opportunity'), /Start Date/);
   assert.match(at('opportunity'), /INF is retired/);
   assert.match(at('task'), /Start Date/);
   assert.match(at('task'), /IDE, Build management/);
   assert.ok(flags.every((f) => ['opportunity', 'task', 'other'].includes(f.where)));
+});
+
+test('Demo is done only by a completed Demo task the SE created, never by Solution Demos in the MEDDIC report', async () => {
+  const { techTagPlan } = await import('../src/sf-updates.js');
+  const line = 'Demo❌ POV🕓 APMA🕓 CONF✅ FTR🕓 AI🕓 DA🕓\n20Dec26AB: kickoff';
+  const ticked = { techStatus: line, demos: true, demoTask: null };
+  assert.match(techTagPlan({ stage: 'pov', criteria: [] }, ticked).line, /^Demo❌/, 'Solution Demos alone changes nothing');
+  assert.ok(!techStatusFlags(ticked, { stage: 'pov', now: Date.parse('2026-12-28') }).some((f) => /Solution Demos/.test(f.text)));
+  const done = { techStatus: line, demos: false, demoTask: { subject: 'Demo', status: 'Completed', done: true } };
+  assert.match(techTagPlan({ stage: 'pov', criteria: [] }, done).line, /^Demo✅/);
+  assert.ok(techStatusFlags(done, { stage: 'pov', now: Date.parse('2026-12-28') }).some((f) => /Demo task is completed in Salesforce but Demo is not ✅/.test(f.text)));
 });
