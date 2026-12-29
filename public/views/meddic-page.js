@@ -9,6 +9,7 @@ const STATE = {
   stale: ['warn', 'Old read: waiting'],
   ok: ['ok', 'Acceptable'],
   off: ['', 'Gate off'],
+  held: ['', 'POV task cancelled'],
   closed: ['', 'Closed'],
   'no-tenant': ['', 'No tenant'],
   unknown: ['', 'Not read'],

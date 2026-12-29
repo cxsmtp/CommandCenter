@@ -2,6 +2,14 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.253 · 2026-12-29
+
+- **POV task cancelled in Salesforce.** Kendra checks whether a trial was created and asks the SE, at the top of the POV's Overview and on My to do, to give the timeline and say what happened. A trial that did not simply expire also needs the Salesforce link of the support case raised to stop the tenant.
+- **Trial still running:** every user outside Checkmarx is disabled in the tenant, whether the MEDDIC gate is on or not, and stays disabled after the POV is closed. Checkmarx people, service accounts and the API key's own user are left alone. The users are enabled again when the task is taken up again or the POV is revived; only a manager or an Admin can keep the tenant open.
+- **Trial expired:** logged on the POV by itself, and no support case is asked for.
+- **Closing it:** once explained, Kendra cancels the POV when the opportunity is closed or omitted in Salesforce. Otherwise it stays open until a manager or an Admin has read the explanation and cancels it, or sends it back with a question.
+- With several POC tasks on one opportunity, a cancelled one no longer speaks for the POV while another is not cancelled.
+
 ## 1.0.252 · 2026-12-29
 
 - **Who is the main technical contact: the SE, or a partner?** Each POV can now say so, on its SFDC data tab, in the wizard and in Edit details. When it is a partner, the to-dos, planned meetings and drafted emails (recap, kick-off, weekly status, results, meeting notes) are worded for and addressed to the partner's contact, with the customer's people left out for the SE to add. Not said is the same as before: directly with the customer. It can be changed at any time, and each answer is in the POV's history and the audit log.

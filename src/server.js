@@ -33,6 +33,7 @@ import { Users, ROLES, PERMISSIONS, DEFAULT_MATRIX, THEMES, validZone } from './
 import { Catalog, CATEGORIES, tenantFacts, evaluate, provingScans } from './catalog.js';
 import { HELPER_RULES, HELPER_VERSION, HELPER_MIN } from './sf-helper-rules.js';
 import { meddicSuggestions } from './meddic-suggest.js';
+import { cancelOpen, cancelStep, cancelTodo, caseNeeded, knownTimeline, missingOf, saveExplanation, sfOver, trialOf } from './pov-cancel.js';
 import { isVia, viaName, partnerPeople, contactSigns, contactQuestion, setContact, setWho } from './partner.js';
 import { Opportunities, SF_CLOSED, sfHeld, sfStageClosed, STAGES, CRITERION_STATUS, SESSION_TYPES, followupSplit, hasDetails, ftrOf, sfOppIdOf, sfLockedKeys, publicOpp, keepProof, track, criterionTimeline, progressOf, wordsOf, isMuted, povTeam, customerText } from './opportunities.js';
 import { Monitor } from './monitor.js';
@@ -393,31 +394,115 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       return Boolean(mgr && (mgr.id === opp.ownerId || users.isBelow(mgr, opp.ownerId)));
     });
   };
-  const gateDecide = (opp) => gate.decide(opp, { applies: gateApplies(opp), hasTenant: Boolean(opp.tenant) });
+  /** The trial of a POV: created or not, running, expired or stopped (src/pov-cancel.js). */
+  const trialOfPov = (opp) => {
+    const sfId = opportunityIdOf(opp.salesforceUrl) || opp.salesforce?.id || '';
+    return trialOf(opp, opp.tenant ? monitor.tenantLife(opp.id) : null, sfId ? trialRowOf(sfId) : null);
+  };
+  /** A POV whose task is cancelled holds its tenant closed, also once it is closed here; not a customer's production tenant. */
+  const holdOf = (opp) => (opp.povCancel && opp.tenant && !opp.tenantProduction ? { at: opp.povCancel.at, stopped: ['expired', 'stopped'].includes(trialOfPov(opp).state) } : null);
+  const gateDecide = (opp) => gate.decide(opp, { applies: gateApplies(opp), hasTenant: Boolean(opp.tenant), hold: holdOf(opp) });
+  const KENDRA = { id: '', name: 'Kendra', role: 'admin' };
+  /** The people who may cancel a POV once its SE explained it: the SE's manager, else the Admins. */
+  const cancelReaders = (opp) => {
+    const boss = users.get(users.get(opp.ownerId)?.managerId);
+    return boss && boss.active !== false ? [boss] : users.list().filter((u) => u.role === 'admin' && u.active !== false);
+  };
+  /** The POV is cancelled, with the SE's explanation as its reason. The case raised is on record: the tenant is asked about again in a week. */
+  const closeCancelled = (id, actor, how) => {
+    const opp = opps.update({ ...actor, role: 'admin' }, id, { stage: 'cancelled', outcomeReason: opps.get(id).povCancel.happened }, fullSettings());
+    opps.mutate(KENDRA, id, fullSettings(), (o) => {
+      const at = new Date().toISOString();
+      o.povCancel.done = { at, by: actor.id, byName: actor.name, how };
+      if (o.povCancel.caseUrl) o.todoDone = { ...(o.todoDone ?? {}), 'tenant-close': { at, by: actor.id, kind: 'case' } };
+    });
+    audit.record(actor, 'opportunity', `${opp.customer}: POV cancelled (${how === 'salesforce' ? 'explained, and the opportunity is closed or omitted in Salesforce' : 'the SE’s explanation read'})`, { oppId: id });
+  };
+  /** One POV against the last Salesforce read: its task cancelled, taken up again, its trial expired, its opportunity closed. */
+  const cancelSync = (id) => {
+    let opp = opps.get(id);
+    if (!opp) return;
+    const s = fullSettings();
+    const note = (fn, what) => {
+      opps.mutate(KENDRA, id, s, (o) => {
+        fn(o);
+        (o.history ??= []).push({ at: new Date().toISOString(), by: '', byName: 'Kendra', what });
+      });
+      audit.record(KENDRA, 'opportunity', `${opp.customer}: ${what}`, { oppId: id });
+      opp = opps.get(id);
+      notify({ id });
+    };
+    const step = cancelStep(opp);
+    if (step === 'start') {
+      const t = trialOfPov(opp);
+      const at = new Date().toISOString();
+      note((o) => (o.povCancel = { at, trial: t.state }), `The POV task is ${opp.salesforce.taskStatus} in Salesforce; trial: ${{ none: 'none created', active: 'still active', expired: `expired${t.end ? ` on ${t.end}` : ''}`, stopped: 'stopped', unknown: 'created, not known whether it still runs' }[t.state]}`);
+      if (opp.ownerId) notices.add(opp.ownerId, { oppId: id, kind: 'pov-cancel', text: `${opp.customer}: the POV task is cancelled in Salesforce. ${caseNeeded(t) ? 'Give the support case link and say' : 'Say'} what happened`, key: `povcancel|${id}|${at}` });
+    } else if (step === 'back') {
+      note((o) => {
+        o.povCancels = [...(o.povCancels ?? []), o.povCancel].slice(-10);
+        delete o.povCancel;
+      }, `The POV task is ${opp.salesforce.taskStatus} in Salesforce again: the POV goes on`);
+    }
+    if (!cancelOpen(opp)) return;
+    const t = trialOfPov(opp);
+    if (t.state === 'expired' && !opp.povCancel.expiredSeen) note((o) => (o.povCancel.expiredSeen = t.end || new Date().toISOString().slice(0, 10)), `The trial expired${t.end ? ` on ${t.end}` : ''}, with the POV task cancelled`);
+    if (opp.povCancel.explainedAt && sfOver(opp.salesforce)) {
+      closeCancelled(id, KENDRA, 'salesforce');
+      notify({ id });
+    }
+  };
+  /** What the POV's page shows of it, and who may do what. */
+  const cancelView = (opp, viewer) => {
+    if (!opp.povCancel) return null;
+    const t = trialOfPov(opp);
+    const p = gate.pov(opp.id);
+    const c = opp.povCancel;
+    return {
+      ...c, open: cancelOpen(opp), trial: t, caseNeeded: caseNeeded(t), missing: missingOf(c, t), sfOver: sfOver(opp.salesforce), sfStage: opp.salesforce?.stage ?? '', taskStatus: opp.salesforce?.taskStatus ?? '',
+      disabled: (p.disabled ?? []).length, gateError: p.error ?? '', production: Boolean(opp.tenantProduction),
+      known: knownTimeline(opp, t, { disabledAt: p.cancelled ? p.since : '', lastActivityAt: opp.tenant ? monitor.live(opp.id)?.summary?.lastActivityAt : '' }),
+      canExplain: opps.canEdit(viewer, opp, fullSettings()), canCancel: viewer.role === 'admin' || opps.canDirect(viewer, opp), readers: cancelReaders(opp).map((u) => u.name).slice(0, 3),
+    };
+  };
   const GATE_ACTOR = { id: '', name: 'MEDDIC gate', role: 'system' };
   async function gateRun(opp, actor = null) {
     const d = gateDecide(opp);
     if (!opp.tenant || !['block', 'ok', 'off', 'closed', 'override'].includes(d.state)) return d;
-    const r = await gate.enforce(opp, opps.connection(opp.id), d, actor);
-    const who = actor ?? GATE_ACTOR;
-    if (r.disabled?.length) audit.record(who, 'tenant', `${opp.customer}: MEDDIC gate disabled ${r.disabled.length} customer user(s) in the POV tenant (${d.stage?.state === 'early' ? `opportunity "${d.stage.stage}" in Salesforce, not Technical Validation` : d.meddic.missing.length ? `MEDDIC not acceptable: ${d.meddic.missing.join(', ')}` : 'MEDDIC not read yet'})`, { oppId: opp.id, users: r.disabled.map((x) => x.email || x.username) });
-    if (r.enabled?.length) audit.record(who, 'tenant', `${opp.customer}: MEDDIC gate enabled ${r.enabled.length} customer user(s) again (${d.state === 'ok' ? 'MEDDIC acceptable' : d.state === 'override' ? 'SE override' : d.state === 'closed' ? 'POV closed' : 'gate off'})`, { oppId: opp.id });
-    if (r.error) audit.record(who, 'tenant', `${opp.customer}: MEDDIC gate could not act: ${r.error}`, { oppId: opp.id });
+    const errorBefore = gate.pov(opp.id).error ?? '';
+    const who = actor ?? (d.cancelled ? KENDRA : GATE_ACTOR);
+    const r = await gate.enforce(opp, opps.connection(opp.id), d, d.cancelled ? who : actor);
+    if (r.disabled?.length) audit.record(who, 'tenant', `${opp.customer}: ${d.cancelled ? 'disabled' : 'MEDDIC gate disabled'} ${r.disabled.length} customer user(s) in the POV tenant (${d.cancelled ? 'the POV task is cancelled in Salesforce and the trial still runs' : d.stage?.state === 'early' ? `opportunity "${d.stage.stage}" in Salesforce, not Technical Validation` : d.meddic.missing.length ? `MEDDIC not acceptable: ${d.meddic.missing.join(', ')}` : 'MEDDIC not read yet'})`, { oppId: opp.id, users: r.disabled.map((x) => x.email || x.username) });
+    if (r.enabled?.length) audit.record(who, 'tenant', `${opp.customer}: MEDDIC gate enabled ${r.enabled.length} customer user(s) again (${/no longer cancelled/.test(r.reason ?? '') ? 'the POV task is no longer cancelled' : d.state === 'ok' ? 'MEDDIC acceptable' : d.state === 'override' ? 'SE override' : d.state === 'closed' ? 'POV closed' : 'gate off'})`, { oppId: opp.id });
+    // The same reason is recorded once, not at every check.
+    if (r.error && r.error !== errorBefore) audit.record(who, 'tenant', `${opp.customer}: MEDDIC gate could not act: ${r.error}`, { oppId: opp.id });
     if (r.disabled?.length || r.enabled?.length) notify({ id: opp.id });
     return gateDecide(opp);
   }
   let gateRunning = null;
+  let gateAgain = false;
   const gateTick = () => {
-    if (gateRunning || draining) return gateRunning;
+    if (draining) return gateRunning;
+    // Asked for while a check runs (a Salesforce read just came in): once more after it, or that read would wait 5 minutes.
+    if (gateRunning) {
+      gateAgain = true;
+      return gateRunning;
+    }
     gateRunning = (async () => {
       for (const o of opps.raw()) {
         try {
-          await gateRun(o);
+          cancelSync(o.id);
+          await gateRun(opps.get(o.id) ?? o);
         } catch (e) {
           errorLog.write('meddic-gate', String(e.message).slice(0, 200));
         }
       }
-    })().finally(() => (gateRunning = null));
+    })().finally(() => {
+      gateRunning = null;
+      if (!gateAgain) return;
+      gateAgain = false;
+      setImmediate(() => gateTick()?.catch?.(() => {}));
+    });
     return gateRunning;
   };
   if (startBackground) {
@@ -1140,7 +1225,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       tenant: publicOpp(opp).tenant,
       progress: progressOf(opp),
       live,
-      alerts: [...alertsOf(opp, live, now), ...(povStageOf(opp, now)?.state === 'advancing' ? [{ level: 'info', what: `Opportunity advancing: "${opp.salesforce.stage}" in Salesforce, past Technical Validation` }] : [])],
+      alerts: [...(cancelOpen(opp) ? [{ level: 'bad', what: opp.povCancel.explainedAt ? 'POV task cancelled in Salesforce: explained, a manager reads it and cancels the POV' : 'POV task cancelled in Salesforce: the SE says what happened' }] : []), ...alertsOf(opp, live, now), ...(povStageOf(opp, now)?.state === 'advancing' ? [{ level: 'info', what: `Opportunity advancing: "${opp.salesforce.stage}" in Salesforce, past Technical Validation` }] : [])],
       // For managers: won or lost with the POV or tenant still open, and a 🔶 the SE raised in the status line.
       hygiene: [...hygieneOf(opp, now), ...(opp.salesforce && !['cancelled', 'won', 'lost'].includes(opp.stage) ? techStatusFlags(opp.salesforce, { stage: opp.stage, hasApma: hasApmaOf(opp), now }).filter((f) => f.manager) : [])],
       sfLocked: sfLockedKeys(opp),
@@ -1344,6 +1429,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       row: row(opp, now),
       canEdit: opps.canEdit(viewer, opp, fullSettings()),
       canDirect: opps.canDirect(viewer, opp),
+      cancel: cancelView(opp, viewer),
       people: Object.fromEntries([...ids].map((id) => [id, users.get(id)?.name ?? 'Former member'])),
       // The opportunity's SE: first in the POV team on the Customer tab.
       owner: users.get(opp.ownerId) ? { id: opp.ownerId, name: users.get(opp.ownerId).name, email: users.get(opp.ownerId).email ?? '', title: users.get(opp.ownerId).title ?? '' } : null,
@@ -3257,7 +3343,11 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         if (user.role !== 'admin' && 'sfTaskUrl' in body && !String(body.sfTaskUrl ?? '').trim() && opps.get(id)?.sfTaskUrl) throw fail(400, 'The SFDC task link is required: give the link of the POV task in Salesforce.');
         if (user.role !== 'admin' && stageBefore === 'cancelled' && body.stage && body.stage !== 'cancelled' && !opportunityIdOf(opps.get(id)?.salesforceUrl ?? '') && !String(body.sfTaskUrl ?? opps.get(id)?.sfTaskUrl ?? '').trim()) throw fail(400, 'Give the SFDC task link of the POV to revive it.');
         if (stageBefore === 'cancelled' && body.stage && body.stage !== 'cancelled' && body.startDate && body.endDate && body.endDate < body.startDate) throw fail(400, 'The POV ends before it starts: pick an end date after the start.');
+        // Its task cancelled in Salesforce: closed here only once the SE explained it, by the manager who read it.
+        if (['won', 'lost', 'cancelled', 'completed'].includes(body.stage) && cancelOpen(opps.get(id))) throw fail(409, 'The POV task is cancelled in Salesforce: the SE says what happened first, and a manager who read it cancels the POV (at the top of its Overview).');
         const opp = opps.update(user, id, body, s);
+        // Revived: users held for its cancelled task are enabled again now, not at the next check.
+        if (stageBefore === 'cancelled' && opp.stage !== 'cancelled') setImmediate(() => gateTick()?.catch?.(() => {}));
         // A running POV is read now; one that just completed gets a final read for its report and deck.
         const read = opp.tenant && (POLLED_STAGES.has(opp.stage) || opp.stage === 'completed') ? monitor.refresh(id, { force: true }).catch(() => {}) : Promise.resolve();
         // Marked successful: once that final read is in, its results page is kept as it stands now.
@@ -3283,7 +3373,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         if (m === 'GET') return send(res, 200, { trial: Boolean(row), work: w, workText: workText(w), owner: users.get(opp.ownerId)?.name ?? '', disabled: gate.pov(id).disabled?.length ?? 0 });
         if (m !== 'POST') throw fail(405, 'Not allowed.');
         if (!row) throw fail(409, 'This opportunity is not in the last trials report, so it has no place in Trials not in Kendra.');
-        if (gate.pov(id).disabled?.length) throw fail(409, 'The MEDDIC gate has customer users disabled on this POV: they are enabled again first (MEDDIC acceptable, or the SE keeps the tenant open).');
+        if (gate.pov(id).disabled?.length) throw fail(409, opps.get(id)?.povCancel ? 'Kendra has customer users disabled on this POV, because its task is cancelled in Salesforce: it leaves the list by being cancelled, not by going back.' : 'The MEDDIC gate has customer users disabled on this POV: they are enabled again first (MEDDIC acceptable, or the SE keeps the tenant open).');
         const b = await readBody(req);
         const why = text(b.why ?? '', 300);
         const out = opps.takeOut(id);
@@ -3718,11 +3808,56 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
           return send(res, 200, { result, ...state() });
         }
       }
+      // ——— The POV task cancelled in Salesforce: the SE's explanation, and the manager who read it ———
+      if (sub === 'pov-cancel' && m === 'POST') {
+        const opp = viewOpp(user, id);
+        if (!cancelOpen(opp)) throw fail(409, 'This POV is not waiting for an explanation.');
+        const b = await readBody(req);
+        const c = opp.povCancel;
+        if (!parts[3]) {
+          if (!opps.canEdit(user, opp, s)) throw fail(403, 'Only the POV’s SE, their manager or an Admin explains this.');
+          if (c.explainedAt) throw fail(409, 'It is explained already: a manager reads it now.');
+          let said = '';
+          opps.mutate(user, id, s, (o) => {
+            // On a copy first: what is refused leaves nothing behind.
+            const next = structuredClone(o);
+            said = saveExplanation(next, b, trialOfPov(o), user);
+            o.povCancel = next.povCancel;
+            (o.history ??= []).push({ at: new Date().toISOString(), by: user.id, what: said.slice(0, 400) });
+          });
+          audit.record(user, 'opportunity', `${opp.customer}: ${said}`, { oppId: id });
+          cancelSync(id);
+          const now = opps.get(id);
+          if (cancelOpen(now) && now.povCancel.explainedAt) for (const r of cancelReaders(now)) if (r.id !== user.id) notices.add(r.id, { oppId: id, kind: 'pov-cancel', text: `${now.customer}: ${user.name} explained the cancelled POV task. Read it, then cancel the POV or send it back`, key: `povcancelread|${id}|${now.povCancel.explainedAt}` });
+          return done(now);
+        }
+        if (!(user.role === 'admin' || opps.canDirect(user, opp))) throw fail(403, 'Only the SE’s manager or an Admin cancels it, once they have read the explanation.');
+        if (!c.explainedAt) throw fail(409, 'The SE has not explained it yet.');
+        if (parts[3] === 'approve') {
+          if (b.read !== c.explainedAt) throw fail(409, 'Read the explanation first: it may have changed since this page was opened.');
+          closeCancelled(id, user, 'manager');
+          if (opp.ownerId && opp.ownerId !== user.id) notices.add(opp.ownerId, { oppId: id, kind: 'pov-cancel', text: `${user.name} read your explanation and cancelled the POV of ${opp.customer}`, key: `povcanceldone|${id}|${c.explainedAt}` });
+          return done(opps.get(id));
+        }
+        if (parts[3] === 'return') {
+          const why = text(b.note, 1000);
+          if (!why) throw fail(400, 'Say what is missing in the explanation.');
+          opps.mutate({ ...user, role: 'admin' }, id, s, (o) => {
+            Object.assign(o.povCancel, { explainedAt: null, returned: { note: why, by: user.id, byName: user.name, at: new Date().toISOString() } });
+            (o.history ??= []).push({ at: new Date().toISOString(), by: user.id, what: `Sent the explanation back: ${why}`.slice(0, 400) });
+          });
+          audit.record(user, 'opportunity', `${opp.customer}: sent the cancelled POV’s explanation back: ${why.slice(0, 200)}`, { oppId: id });
+          if (opp.ownerId !== user.id) notices.add(opp.ownerId, { oppId: id, kind: 'pov-cancel', text: `${user.name} asks more about the cancelled POV of ${opp.customer}: ${why.slice(0, 160)}`, key: `povcancelback|${id}|${Date.now()}` });
+          return done(opps.get(id));
+        }
+        throw fail(404, 'Not found.');
+      }
       // ——— SFDC data: what the Salesforce reports say about the POV, MEDDIC and the gate ———
       if (sub === 'sfdc') {
         viewOpp(user, id);
         let raw = opps.get(id);
         const canEdit = opps.canEdit(user, raw, s);
+        const canOverride = canEdit && (!raw.povCancel || user.role === 'admin' || opps.canDirect(user, raw));
         const view = () => {
           const sf = raw.salesforce ?? null;
           const owner = users.get(raw.ownerId);
@@ -3742,7 +3877,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
             partner: isVia(raw),
             contact: { ...signsOf(raw), lead: raw.techContact?.lead ?? '', partner: raw.techContact?.partner ?? '', at: raw.techContact?.at ?? null, person: partnerPeople(raw)[0] ?? null, canAnswer: canEdit || opps.canDirect(user, raw), customer: raw.customer },
             gate: { state: d.state, why: d.why, applies: gateApplies(raw), disabled: (p.disabled ?? []).length, disabledUsers: canEdit ? (p.disabled ?? []).map((x) => x.email || x.username) : [], since: p.since ?? null, lastCheck: p.lastCheck ?? null, error: p.error ?? '', override: d.override, history: [...(p.history ?? [])].reverse().slice(0, 20) },
-            canOverride: canEdit,
+            canOverride, cancelled: Boolean(d.cancelled),
             overrideDays: OVERRIDE_DAYS,
             links: { pov: reportLink(sfReports().pov, sfId), meddic: reportLink(sfReports().meddic, sfId) },
             sfId,
@@ -3766,7 +3901,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
           return send(res, 200, view());
         }
         if (parts[3] === 'override') {
-          if (!canEdit) throw fail(403, 'Only the POV’s SE, their manager or an Admin can keep the tenant open.');
+          if (!canOverride) throw fail(403, raw.povCancel ? 'The POV task is cancelled in Salesforce: only the SE’s manager or an Admin can keep the tenant open.' : 'Only the POV’s SE, their manager or an Admin can keep the tenant open.');
           if (m === 'POST') {
             const b = await readBody(req);
             const o = gate.setOverride(raw, { reason: b.reason, until: b.until }, user).override;
@@ -4426,6 +4561,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     seTodayKept.set(se.id, { key, value });
     return value;
   };
+  const cancelItemOf = (opp) => cancelTodo(opp, trialOfPov(opp), (gate.pov(opp.id).disabled ?? []).length);
   const seTodayOf = (se, now = Date.now()) => {
     const owned = opps.raw().filter((o) => o.ownerId === se.id && !o.insightsOff);
     const list = owned.map((o) => ({ opp: o, row: row(o, now) }));
@@ -4441,12 +4577,13 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       link: linkTo(`opp/${opp.id}`),
       late: Boolean(opp.stage === 'pov' && opp.endDate && r.daysLeft !== null && r.daysLeft < 0),
       // A question for the SE, not something to put right: on the To do page only, never counted, emailed or against the streak.
-      questions: [contactQuestion(opp, signsOf(opp))].filter(Boolean),
+      questions: [cancelOpen(opp) ? cancelItemOf(opp)?.waiting : contactQuestion(opp, signsOf(opp))].filter(Boolean),
       via: isVia(opp) ? viaName(opp) : '',
-      items: [...(closing.has(opp.id) ? [closing.get(opp.id)] : []), ...(() => {
+      // Its task cancelled in Salesforce: nothing is asked of it but that (and what the manager asked).
+      items: (cancelOpen(opp) ? [cancelItemOf(opp)?.todo, ...complianceOf(opp, r, { now }).filter((i) => i.key.startsWith('manager-'))].filter(Boolean) : [...(closing.has(opp.id) ? [closing.get(opp.id)] : []), ...(() => {
         const u = opp.stage === 'cancelled' || sfStageClosed(opp.salesforce?.stage) ? [] : sfUpdatesOf(opp, { ownerName: se.name, now });
         return u.length ? [{ level: 'warn', key: 'sf-update', text: `Update Salesforce: ${u.map((x) => x.field).join(', ')}`, action: 'Kendra has the values ready to copy (SFDC data → Update in Salesforce)', tab: 'sfdc' }] : [];
-      })(), ...stageTodos(opp, se), ...trialTodos(opp), ...sfTodos(opp, se, now), ...complianceOf(opp, r, { now, sharedWith: sharedSfOf(opp) })].map((i) => ({ ...i, link: linkTo(`opp/${opp.id}/${i.tab}`) })).flatMap((i) => todoMarked(opp, i, now)),
+      })(), ...stageTodos(opp, se), ...trialTodos(opp), ...sfTodos(opp, se, now), ...complianceOf(opp, r, { now, sharedWith: sharedSfOf(opp) })]).map((i) => ({ ...i, link: linkTo(`opp/${opp.id}/${i.tab}`) })).flatMap((i) => todoMarked(opp, i, now)),
     }));
     // Trials not in Kendra, won or lost in Salesforce, whose manager asked this SE to have the trial tenant disabled
     // (Trials not in Kendra tab): a card of its own, opening the opportunity in Salesforce, until the trial stops.

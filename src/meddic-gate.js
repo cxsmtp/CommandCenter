@@ -11,6 +11,9 @@
  * are disabled again. A POV starts blocked: MEDDIC never read from Salesforce counts as not filled in. A read older
  * than 24 hours disables nobody new (the SE may have fixed Salesforce since): it waits for a fresh import.
  *
+ * A POV whose task is cancelled in Salesforce with its trial still running (src/pov-cancel.js) is held the same way,
+ * whether the gate is on or not, and stays held after the POV is closed.
+ *
  * Keycloak admin API on the tenant's IAM host: GET users (first/max), PUT users/{id} { enabled }.
  */
 import { CxClient } from './cxone/client.js';
@@ -93,11 +96,18 @@ export class MeddicGate {
    * What the gate says for a POV, without touching the tenant.
    * @returns {{ state: 'off'|'closed'|'no-tenant'|'unknown'|'stale'|'ok'|'override'|'block', why: string, meddic: object, override: object|null }}
    */
-  decide(opp, { applies, hasTenant, now = Date.now() }) {
+  decide(opp, { applies, hasTenant, now = Date.now(), hold = null }) {
     const meddic = meddicOf(opp.salesforce, now);
     const p = this.pov(opp.id);
     const ov = p.override && Date.parse(`${p.override.until}T23:59:59Z`) >= now ? p.override : null;
     const base = { meddic, override: ov, disabled: p.disabled ?? [] };
+    // Its POV task is cancelled: before anything else, and whatever its stage. An override from before does not count.
+    if (hold && hasTenant) {
+      const held = { ...base, cancelled: true, override: ov && ov.at > hold.at ? ov : null };
+      if (hold.stopped) return { ...held, state: 'held', why: 'The POV task is cancelled in Salesforce and the trial no longer runs: its users are left as they are.' };
+      if (held.override) return { ...held, state: 'override', why: `${ov.byName} keeps the tenant open until ${ov.until}: ${ov.reason}` };
+      return { ...held, state: 'block', why: 'The POV task is cancelled in Salesforce and the trial still runs: every user outside Checkmarx is disabled until the task is taken up again.' };
+    }
     if (!applies) return { ...base, state: 'off', why: 'The MEDDIC gate is off for this POV.' };
     if (CLOSED.includes(opp.stage)) return { ...base, state: 'closed', why: 'The POV is closed.' };
     if (!hasTenant) return { ...base, state: 'no-tenant', why: 'No Checkmarx One tenant is connected yet.' };
@@ -129,7 +139,7 @@ export class MeddicGate {
   async #enforce(opp, connection, decision, actor) {
     const now = new Date().toISOString();
     const p = this.pov(opp.id);
-    if (decision.state === 'block' && connection) return this.#block(opp, connection, p, now, actor);
+    if (decision.state === 'block' && connection) return this.#block(opp, connection, p, now, actor, Boolean(decision.cancelled));
     if (['ok', 'off', 'closed', 'override'].includes(decision.state) && (p.disabled ?? []).length && connection) return this.#release(opp, connection, p, now, actor, decision.state);
     this.#setPov(opp.id, (x) => {
       x.lastCheck = now;
@@ -148,7 +158,7 @@ export class MeddicGate {
     return out;
   }
 
-  async #block(opp, connection, p, now, actor) {
+  async #block(opp, connection, p, now, actor, cancelled = false) {
     const client = this.#client(connection);
     let users;
     let keyUser = '';
@@ -176,6 +186,7 @@ export class MeddicGate {
       x.disabled = [...(x.disabled ?? []).filter((d) => !done.some((n) => n.id === d.id)), ...done];
       x.lastCheck = now;
       x.state = 'block';
+      x.cancelled = cancelled;
       x.since ??= now;
       x.error = problems.length ? `${problems.length} user(s) could not be disabled: ${problems.slice(0, 3).join('; ')}` : '';
       if (fresh.length) x.history.push({ at: now, what: `Disabled ${fresh.length} customer user(s): ${fresh.map((d) => d.email || d.username).join(', ')}`, by: actor?.name ?? 'MEDDIC gate' });
@@ -197,16 +208,19 @@ export class MeddicGate {
         else left.push(d);
       }
     }
-    const reason = { ok: 'MEDDIC is acceptable', off: 'the gate was turned off', closed: 'the POV closed', override: 'the SE gave an override' }[why] ?? why;
+    const reason = { ok: 'MEDDIC is acceptable', off: 'the gate was turned off', closed: 'the POV closed', override: 'the SE gave an override' }[p.cancelled && why !== 'override' ? 'back' : why] ?? 'the POV task is no longer cancelled';
     this.#setPov(opp.id, (x) => {
       x.disabled = left;
       x.lastCheck = now;
       x.state = why;
       x.error = left.length ? `${left.length} user(s) could not be enabled again: retried at the next check` : '';
-      if (!left.length) x.since = null;
+      if (!left.length) {
+        x.since = null;
+        x.cancelled = false;
+      }
       if (back.length) x.history.push({ at: now, what: `Enabled ${back.length} customer user(s) again (${reason})`, by: actor?.name ?? 'MEDDIC gate' });
     });
-    return { enabled: back, left };
+    return { enabled: back, left, reason };
   }
 
   /** The SE keeps the tenant open: why, and the date MEDDIC will be in Salesforce (at most 3 days ahead). */

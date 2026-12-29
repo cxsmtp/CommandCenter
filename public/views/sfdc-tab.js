@@ -14,6 +14,7 @@ const STATE = {
   ok: ['ok-t', 'MEDDIC acceptable'],
   off: ['muted', 'Gate off'],
   closed: ['muted', 'POV closed'],
+  held: ['muted', 'Trial over'],
   'no-tenant': ['muted', 'No tenant yet'],
   unknown: ['muted', 'MEDDIC not read'],
 };
@@ -95,15 +96,15 @@ export async function mountSfdc(box, oppId) {
     const [cls, label] = STATE[g.state] ?? ['muted', g.state];
     const ov = g.override;
     const canAsk = d.canOverride && ['block', 'stale', 'override'].includes(g.state);
-    return `<section class="panel sf-gate sf-gate-${esc(g.state)}"><div class="head"><h3>MEDDIC gate</h3><span class="${cls}"><b>${esc(label)}</b></span></div><div class="body">
+    return `<section class="panel sf-gate sf-gate-${esc(g.state)}"><div class="head"><h3>${d.cancelled ? 'Tenant users: POV task cancelled' : 'MEDDIC gate'}</h3><span class="${cls}"><b>${esc(label)}</b></span></div><div class="body">
       <p style="margin:0 0 8px">${esc(g.why)}</p>
       ${g.disabled ? `<p class="small" style="margin:0 0 6px"><b>${g.disabled}</b> customer user${g.disabled === 1 ? '' : 's'} disabled by Kendra${g.since ? ` since ${esc(when(g.since))}` : ''}${g.disabledUsers.length ? `: ${esc(g.disabledUsers.join(', '))}` : ''}. Checkmarx people (@checkmarx.com) and the API key’s own user are never disabled.</p>` : ''}
       ${g.error ? `<p class="small bad-t" style="margin:0 0 6px">${esc(g.error)}</p>` : ''}
-      ${ov ? `<p class="small" style="margin:0 0 6px">Override by <b>${esc(ov.byName)}</b> until <b>${esc(day(ov.until))}</b>: “${esc(ov.reason)}”. If MEDDIC is still not acceptable after that day, the users are disabled again.</p>` : ''}
+      ${ov ? `<p class="small" style="margin:0 0 6px">Override by <b>${esc(ov.byName)}</b> until <b>${esc(day(ov.until))}</b>: “${esc(ov.reason)}”. If ${d.cancelled ? 'the POV task is still cancelled' : 'MEDDIC is still not acceptable'} after that day, the users are disabled again.</p>` : ''}
       <div class="row" style="gap:8px;flex-wrap:wrap">
         ${canAsk && !ov ? '<button class="btn primary" data-act="override">Keep the tenant open…</button>' : ''}
         ${canAsk && ov ? '<button class="btn" data-act="override">Change the override…</button><button class="btn ghost" data-act="clear">Remove the override</button>' : ''}
-        ${d.canOverride && g.applies ? '<button class="btn ghost" data-act="check">Check now</button>' : ''}
+        ${d.canOverride && (g.applies || d.cancelled) ? '<button class="btn ghost" data-act="check">Check now</button>' : ''}
         ${d.links.meddic ? `<a class="btn ghost" href="${esc(d.links.meddic)}" target="_blank" rel="noopener">Open the MEDDIC report ↗</a>` : ''}
         ${d.links.pov ? `<a class="btn ghost" href="${esc(d.links.pov)}" target="_blank" rel="noopener">Open the POV report ↗</a>` : ''}
       </div>

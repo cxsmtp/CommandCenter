@@ -1,5 +1,6 @@
 // One opportunity, from discovery to the outcome: the micro view a manager drills into and the SE works in.
 import { contactFields, wireContact, takeContact } from './contact.js';
+import { cancelPanel, wireCancel } from './pov-cancel.js';
 import { oppTitle, oppSub, $, $$, esc, fmt, api, pngFromSvg, state, can, ago, when, day, tc, toast, attempt, download, copy, openDialog, closeDialog, formData, HEALTH, sevBar, sevLegend, progressBar, ring, scanTypeBadge, stageBadge, daysBadge, alertList, table, peopleOptions, reloadPeople, ask, quarterSelect, quarterLabel, acvText, acvInput, typeahead } from '../core.js';
 
 const AM_ROLES = ['Account manager', 'Checkmarx sponsor'];
@@ -227,6 +228,7 @@ function nextAction(d) {
   const o = d.opportunity;
   const r = d.row;
   if (o.stage === 'cancelled') return { key: 'revive', label: 'Revive the POV' };
+  if (d.cancel?.open && (d.cancel.explainedAt ? d.cancel.canCancel : d.cancel.canExplain)) return { key: 'pov-cancel', label: d.cancel.explainedAt ? 'Read why it was cancelled' : 'Explain the cancelled task' };
   if (state.session.user.id === o.ownerId && (o.managerNotes ?? []).some((n) => !n.done)) return { key: 'manager-note', label: 'Do what your manager asked' };
   if (!o.sfTaskUrl && state.session.user.role !== 'admin' && !['won', 'lost'].includes(o.stage)) return { key: 'sf-task', label: 'Add the SFDC task link' };
   if (o.povResult === 'successful' && !['won', 'lost', 'cancelled'].includes(o.stage)) return { key: 'share', label: 'Share the results' };
@@ -238,6 +240,7 @@ function nextAction(d) {
 }
 async function doFix(key, gap = null) {
   if (key === 'revive') return revivePov();
+  if (key === 'pov-cancel') return showCancelled();
   if (key === 'sf-task') return addTaskLink();
   if (key === 'manager-note') return document.querySelector('.mnotes')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   if (key === 'connect') return connectTenant();
@@ -255,8 +258,16 @@ async function doFix(key, gap = null) {
   if (key === 'result') return completePov();
   if (key.startsWith('go-')) location.hash = tabHref(key.slice(3));
 }
+function showCancelled() {
+  const p = $('#povCancelled');
+  if (!p) return (location.hash = tabHref('overview'));
+  p.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  p.querySelector('input, textarea, button')?.focus({ preventScroll: true });
+}
 /** Cancel a POV (its tenant stays connected unless asked; it is then read only every 6 hours), or reopen it. */
 async function cancelPov() {
+  // Its task is cancelled in Salesforce: the explanation, and the manager who reads it, at the top of the Overview.
+  if (current.cancel?.open) return showCancelled();
   const o = current.opportunity;
   await openDialog(
     `<form id="cancelPov" class="dbody stack" style="gap:10px"><h2>Cancel the POV</h2>
@@ -395,6 +406,7 @@ function overview(d) {
   return `${success ? `<section class="panel success-banner"><div class="body row center"><div style="flex:1;min-width:220px"><b>The POV was successful</b><div class="small muted">${p.met} of ${p.total} criteria completed successfully. Share the final presentation with the stakeholders.</div></div><button class="btn" data-act="deck">Presentation</button>${current.canEdit ? '<button class="btn primary" data-act="share-deck">Email it</button>' : ''}</div></section>` : ''}
   ${o.stage === 'completed' && !o.povResult && current.canEdit ? '<section class="panel"><div class="body row center"><span style="flex:1">The POV is complete. Was it successful?</span><button class="btn primary" data-result="successful">Successful</button><button class="btn" data-result="unsuccessful">Not successful</button></div></section>' : ''}
   <div class="layout"><div class="stack">
+    ${cancelPanel(d)}
     ${blockerPanel(d)}
     ${managerNotesPanel(d)}
     <section class="panel"><div class="head"><h3>To do</h3><span class="small muted">${shown.length ? `${shown.length} thing${shown.length > 1 ? 's' : ''}` : ''}</span></div>
@@ -1553,6 +1565,7 @@ const WIRES = {
       editDetails();
     }
     wireManagerNotes(main);
+    wireCancel(main, current, rerender);
     on(main, '[data-fix]', (b) => doFix(b.dataset.fix));
     const box = $('#summary');
     const state_ = $('#sumState');

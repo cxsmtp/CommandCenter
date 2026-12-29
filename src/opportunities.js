@@ -363,6 +363,10 @@ export class Opportunities {
         if (before.stage === 'cancelled' && opp.stage !== 'cancelled') {
           opp.revivals = [...(opp.revivals ?? []), { cancelledAt: opp.outcome?.closedAt ?? null, reason: opp.outcome?.reason ?? '', revivedAt: new Date().toISOString(), by: actor.id, startDate: opp.startDate, endDate: opp.endDate }].slice(-20);
           opp.outcome = null;
+          if (opp.povCancel) {
+            opp.povCancels = [...(opp.povCancels ?? []), opp.povCancel].slice(-10);
+            delete opp.povCancel;
+          }
           log(opp, actor, `Revived the POV${opp.startDate || opp.endDate ? ` (${opp.startDate || '…'} to ${opp.endDate || '…'})` : ''}`, this.onHistory);
         }
       }

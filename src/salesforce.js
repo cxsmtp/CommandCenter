@@ -676,7 +676,9 @@ function onePerOpportunity(records) {
     if (!anySubject) return rows.length === 1 ? rows[0] : { ...latest(rows), povTasks: rows.length };
     const of = (k) => rows.filter((r) => taskKindOf(r.subject) === k);
     const poc = of('poc');
-    const rec = { ...(poc.length ? latest(poc) : rows[0]) };
+    // A cancelled POC task never speaks for the POV while another one is not cancelled.
+    const kept = poc.filter((r) => !/^\s*cancel/i.test(String(r.taskStatus ?? '')));
+    const rec = { ...(poc.length ? latest(kept.length ? kept : poc) : rows[0]) };
     if (!poc.length) for (const k of TASK_FIELDS) delete rec[k];
     rec.povTasks = poc.length;
     if (anyDemo) rec.demoTask = brief(latest(of('demo')));

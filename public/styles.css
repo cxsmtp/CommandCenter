@@ -704,3 +704,10 @@ a.btn.disabled { pointer-events: none; opacity: .5; }
 .tv-pick > summary { list-style: none; cursor: pointer; }
 .tv-pick > summary::-webkit-details-marker { display: none; }
 .tv-menu { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; min-width: 220px; max-height: 320px; overflow: auto; padding: 8px 10px; box-shadow: 0 6px 24px rgb(0 0 0 / 12%); }
+
+/* The POV task cancelled in Salesforce (Overview). */
+.pc-panel { border-left: 4px solid var(--bad, #d33); }
+.pc-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 0 0 4px; }
+.pc-facts dt { color: var(--muted); }
+.pc-facts dd { margin: 0; overflow-wrap: anywhere; }
+.pc-text { white-space: pre-wrap; overflow-wrap: anywhere; }
