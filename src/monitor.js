@@ -110,8 +110,23 @@ export class Monitor extends EventEmitter {
 
   #persist(id, entry) {
     if (!SAFE_ID.test(id)) return;
+    const done = begin(`tenant read (${this.#source.connection?.(id)?.tenant ?? id}): saving its data`);
+    try {
+      this.#write(id, entry);
+    } finally {
+      done();
+    }
+  }
+
+  #write(id, entry) {
     // A snapshot is a cache of what Checkmarx One says: no previous copy is needed, the next read rebuilds it.
-    this.#vault.writeFile(path.join(this.#dir, `${id}.json`), JSON.stringify({ snapshot: entry.snapshot, previous: entry.previous, error: entry.error, history: entry.history, failures: entry.failures, proof: entry.proof, baseline: entry.baseline ?? null }), { keepPrevious: false });
+    const json = JSON.stringify({ snapshot: entry.snapshot, previous: entry.previous, error: entry.error, history: entry.history, failures: entry.failures, proof: entry.proof, baseline: entry.baseline ?? null });
+    const done = begin(`tenant read (${this.#source.connection?.(id)?.tenant ?? id}): encrypting and writing ${(json.length / 1048576).toFixed(1)} MB`);
+    try {
+      this.#vault.writeFile(path.join(this.#dir, `${id}.json`), json, { keepPrevious: false });
+    } finally {
+      done();
+    }
   }
 
   /** The first reads, spread over the interval (at most 10 minutes), the stalest first. */
@@ -241,7 +256,8 @@ export class Monitor extends EventEmitter {
     entry.refreshing ??= (async () => {
       this.emit('update', { id, refreshing: true });
       const started = Date.now();
-      const done = begin(`tenant read (${this.#source.connection?.(id)?.tenant ?? id})`);
+      const name = this.#source.connection?.(id)?.tenant ?? id;
+      const done = begin(`tenant read (${name})`);
       try {
         const connection = this.#source.connection(id);
         const slow = force || !entry.snapshot || Date.now() - entry.slowAt >= SLOW_EVERY_MS;
@@ -249,7 +265,13 @@ export class Monitor extends EventEmitter {
         const sameTenant = entry.proof?.tenant === connection.tenant;
         const snapshot = await this.#lanes.run(() => this.#collect(connection, { client: this.#clientFor(id, connection), previous: entry.snapshot, slow, historyFrom: historyFrom(sameTenant ? entry.proof : null), scope: this.#source.scope?.(id) ?? null }), { high: force });
         const scansOk = !(snapshot.errors ?? []).some((e) => e.part === 'scans');
-        entry.proof = mergeProof(sameTenant ? entry.proof : null, [...(snapshot.scans ?? []), ...(snapshot.older ?? [])], { tenant: connection.tenant, at: snapshot.at, complete: scansOk });
+        const nScans = (snapshot.scans?.length ?? 0) + (snapshot.older?.length ?? 0);
+        const merged = begin(`tenant read (${name}): adding ${nScans} scans to its proof record`);
+        try {
+          entry.proof = mergeProof(sameTenant ? entry.proof : null, [...(snapshot.scans ?? []), ...(snapshot.older ?? [])], { tenant: connection.tenant, at: snapshot.at, complete: scansOk });
+        } finally {
+          merged();
+        }
         delete snapshot.older;
         // The Analytics numbers at the start of the POV (its first answer), to show what changed by the end.
         if (snapshot.analytics && (!entry.baseline || !sameTenant)) entry.baseline = { at: snapshot.at, ...snapshot.analytics };

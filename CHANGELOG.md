@@ -2,6 +2,16 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.242 · 2026-12-29
+
+- **Each slow spot says what most likely caused it.** A stall now records the CPU time Kendra actually got during it, any memory clean-up (garbage collection) that ran and how long it took, memory in use against its limit, and the machine's load and free memory. From these it gives one plain verdict:
+  - memory clean-up (with whether memory was nearly full);
+  - a machine that gave Kendra no CPU (overloaded, swapping, or the host pausing the container);
+  - or the named work to make faster.
+- **The Slow spots email has a "Most likely" line and the measurements under each of the longest stalls**, plus a block of technical lines to copy as it is. The Settings → System note carries the same.
+- **Timer jobs are labelled now:** the MEDDIC gate, the Salesforce API and mailbox checks, the alert, health and integrity checks, daily emails, team and projection syncs, audit log upkeep and the hourly jobs. Before, these showed as "nothing Kendra labels".
+- **A tenant read names its step:** adding N scans to its proof record, or encrypting and writing N MB of its data. A big tenant shows up as one.
+
 ## 1.0.241 · 2026-12-28
 
 - **Kendra does far less work for each page.** Team to do, My to do, the side menu's counts and the daily emails share one list per SE. It is worked out again only when something is saved, a tenant is read, or a minute passes. Before, every open page worked out the whole team again after each change. Repeat requests are about 6 times faster in tests, and the side menu's counts about 40 times.

@@ -297,17 +297,17 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     return integrity;
   };
   checkIntegrity();
-  if (startBackground) setInterval(checkIntegrity, 6 * 3_600_000).unref();
+  if (startBackground) setInterval(() => busyTrack('integrity check', checkIntegrity), 6 * 3_600_000).unref();
   // Teams from the FTR command center: a minute after start, then every hour (when linked and turned on).
   if (startBackground) {
-    const teamSync = () => linkReady() && linkSettings().teams && syncTeams(null).catch(() => {});
+    const teamSync = () => busyTrack('team sync', () => linkReady() && linkSettings().teams && syncTeams(null).catch(() => {}));
     setTimeout(teamSync, 60_000).unref();
     setInterval(teamSync, 3_600_000).unref();
-    const projSync = () => linkReady() && syncProjections(null).catch(() => {});
+    const projSync = () => busyTrack('projection sync', () => linkReady() && syncProjections(null).catch(() => {}));
     setTimeout(projSync, 90_000).unref();
     setInterval(projSync, 3_600_000).unref();
   }
-  if (startBackground) setInterval(() => { try { recordReading(); } catch {} }, 3_600_000).unref();
+  if (startBackground) setInterval(() => { try { busyTrack('hourly reading', recordReading); } catch {} }, 3_600_000).unref();
   const firstAdmin = users.ensureAdmin();
   // The audit trail: every change (kept for good) and every request (kept CC_ACCESS_DAYS days), chained and encrypted.
   const trail = new Trail({ dataDir, vault: db.vault });
@@ -399,8 +399,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     return gateRunning;
   };
   if (startBackground) {
-    setTimeout(() => gateTick(), 120_000).unref();
-    setInterval(() => gateTick(), 5 * 60_000).unref();
+    setTimeout(() => busyTrack('MEDDIC gate check', gateTick), 120_000).unref();
+    setInterval(() => busyTrack('MEDDIC gate check', gateTick), 5 * 60_000).unref();
   }
   // Where each POV's Salesforce reports are opened (an Admin sets the two report links and their Opp ID filter).
   /** Who brings Salesforce in (the batch read, a dropped report): an Admin for every POV, a manager for their team's. */
@@ -4475,9 +4475,9 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     if (!cfg.enabled || !ready) return { sent, failed, skipped: !cfg.enabled ? 'turned off' : 'no email server' };
     return { sent, failed };
   };
-  const mailTick = setInterval(() => dailyMails().catch((e) => errorLog.write('daily-mail', String(e.message).slice(0, 200))), 10 * 60_000);
+  const mailTick = setInterval(() => busyTrack('daily emails check', dailyMails).catch((e) => errorLog.write('daily-mail', String(e.message).slice(0, 200))), 10 * 60_000);
   mailTick.unref();
-  const hourly = setInterval(() => {
+  const hourly = setInterval(() => busyTrack('hourly upkeep', () => {
     try {
       weeklyDrafts();
     } catch {}
@@ -4486,7 +4486,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     } catch (e) {
       errorLog.write('notifications', String(e.message).slice(0, 200));
     }
-  }, 3600e3);
+  }), 3600e3);
   hourly.unref();
   // The first look a few minutes after start (the tenants read by then), then each hour.
   if (startBackground) setTimeout(() => {
@@ -5010,8 +5010,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   if (startBackground) backupStore.start({ version: VERSION });
   // Seal finished days of the trail and drop access days past their keeping time.
   if (startBackground) {
-    setTimeout(() => trail.maintain(), 20_000).unref();
-    setInterval(() => trail.maintain(), 6 * 3_600_000).unref();
+    setTimeout(() => busyTrack('audit log upkeep', () => trail.maintain()), 20_000).unref();
+    setInterval(() => busyTrack('audit log upkeep', () => trail.maintain()), 6 * 3_600_000).unref();
   }
   const watchdog = new Watchdog({ monitor, launched: updater.launched, restart: () => gracefulExit(RESTART_CODE, 'watchdog'), onNote: (what, action) => errorLog.write('watchdog', `${what} — ${action}`) });
   if (startBackground) {
@@ -5019,7 +5019,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     startSampler();
   }
   if (startBackground) sfMailbox.start();
-  if (startBackground) setInterval(sfApiTick, 5 * 60_000).unref();
+  if (startBackground) setInterval(() => busyTrack('Salesforce API check', sfApiTick), 5 * 60_000).unref();
 
   // The Admins hear about trouble (and about its end) by email, without looking.
   const alerts = new AdminAlerts({

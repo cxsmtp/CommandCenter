@@ -9,6 +9,7 @@
  */
 import { ImapFlow } from 'imapflow';
 import { simpleParser } from 'mailparser';
+import { track } from './busy.js';
 
 const MAX_MESSAGES = 25;
 const MAX_BYTES = 15 * 1048576;
@@ -120,7 +121,7 @@ export class SfMailbox {
       if (s.enabled && (!this.last || Date.now() - Date.parse(this.last.at) >= every - 30_000)) this.run().catch(() => {});
     };
     setTimeout(tick, 45_000).unref();
-    this.#timer = setInterval(tick, 5 * 60_000);
+    this.#timer = setInterval(() => track('Salesforce mailbox check', tick), 5 * 60_000);
     this.#timer.unref();
   }
 

@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { stateError } from './db.js';
-import { stallsSince } from './busy.js';
+import { explain, stallLine, stallsSince, track } from './busy.js';
 
 // ——— One server per data folder ———
 const alive = (pid) => {
@@ -116,7 +116,7 @@ export class AdminAlerts {
   }
 
   start(everyMs = 5 * 60_000) {
-    this.#timer = setInterval(() => this.tick().catch(() => {}), everyMs);
+    this.#timer = setInterval(() => track('alert check', () => this.tick()).catch(() => {}), everyMs);
     this.#timer.unref();
   }
 
@@ -159,14 +159,20 @@ export class AdminAlerts {
     if (big.length && (big.length >= 3 || big[0].ms >= 5000) && now - (st.stallsMailedAt ?? 0) > 86_400_000) {
       const fmt = (ms) => `${(ms / 1000).toFixed(1)} s`;
       const causes = stallsSince(now - 86_400_000).causes.slice(0, 6).map((c) => `  - ${c.cause}: ${c.count} time${c.count === 1 ? '' : 's'}, longest ${fmt(c.longestMs)}`);
-      const worst = big.slice(0, 5).map((x) => `  - ${x.at.slice(0, 16).replace('T', ' ')} UTC, ${fmt(x.ms)}, while: ${x.during.join(', ') || 'nothing Kendra labels (garbage collection, the disk or the machine itself)'}`);
+      const worst = big.slice(0, 5).flatMap((x) => [
+        `  - ${x.at.slice(0, 16).replace('T', ' ')} UTC, ${fmt(x.ms)}, while: ${x.during.join(', ') || 'nothing Kendra labels'}`,
+        `    Most likely: ${explain(x)}`,
+        `    Measured: Kendra used the CPU for ${x.cpuMs == null ? 'unknown' : fmt(x.cpuMs)}; memory clean-up ${fmt(x.gcMs ?? 0)}; memory ${x.mem ? `${x.mem.heapMb} of ${x.mem.limitMb} MB (${x.mem.rssMb} MB in all)` : 'unknown'}; machine load ${x.machine ? `${x.machine.load} on ${x.machine.cpus} CPU${x.machine.cpus === 1 ? '' : 's'}, ${x.machine.freeMb} of ${x.machine.totalMb} MB free` : 'unknown'}`,
+      ]);
+      const copy = ['To send to whoever looks after Kendra (copy as it is):', `  node ${process.version}, up ${Math.round(process.uptime() / 3600)} h`, ...big.slice(0, 10).map((x) => `  ${stallLine(x)}`)];
       const backup = day.causes[0]?.cause.startsWith('backup');
       mails.push([
         `Slow spots — the server stopped answering ${big.length} time${big.length === 1 ? '' : 's'} for more than 2 s in the last 24 hours (longest ${fmt(big[0].ms)}). People see the page wait for that long.`,
         'Running at the time, most often first:',
         ...causes,
-        'The longest:',
+        'The longest, and what most likely caused each:',
         ...worst,
+        ...copy,
         `What to do: ${backup ? 'most stalls come with a backup, which is written in one go; if the data folder is large, give the container more CPU or set CC_BACKUP_HOURS higher (fewer backups).' : 'if one item above comes back each time, send this email to whoever looks after Kendra: it names the request or job to make faster. Stalls with nothing running usually mean the machine itself is short of CPU or memory.'}`,
       ].join('\n'));
       st.stallsMailedAt = now;

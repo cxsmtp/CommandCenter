@@ -426,7 +426,7 @@ test('a stall says what ran during it: the watchdog note names it, and the Admin
   assert.ok(busy.stalls[0].ms > 2000, String(busy.stalls[0].ms));
   assert.deepEqual(busy.stalls[0].during, ['backup (auto)']);
   wd.tick(Date.now());
-  assert.ok(notes.some((n) => /The server was blocked for 2\.\d s while: backup \(auto\) — recorded/.test(n)), notes.join(' | '));
+  assert.ok(notes.some((n) => /The server was blocked for 2\.\d s while: backup \(auto\)\. Most likely: Kendra itself was busy for the whole time with: backup \(auto\).*\[.*cpu=\d+ms gc=\d+ms.*\] — recorded/.test(n)), notes.join(' | '));
   // Two more, so the day's summary goes out.
   busy.noteStall(Date.now() - 5000, 2600);
   busy.noteStall(Date.now() - 3000, 2100);
@@ -440,4 +440,13 @@ test('a stall says what ran during it: the watchdog note names it, and the Admin
   assert.match(sent[0].body, /stopped answering 3 times for more than 2 s[\s\S]*backup \(auto\): \d times?[\s\S]*What to do: most stalls come with a backup/);
   await alerts.tick();
   assert.equal(sent.length, 1, 'once a day');
+});
+
+test('a stall says what most likely caused it: no CPU from the machine, memory clean-up, or the work that ran', async () => {
+  const { explain, stallLine } = await import('../src/busy.js');
+  const base = { at: '2026-12-29T00:00:00.000Z', ms: 2000, mem: { heapMb: 900, limitMb: 1000, rssMb: 1200 }, machine: { load: 6, cpus: 2, freeMb: 50, totalMb: 4000 } };
+  assert.match(explain({ ...base, cpuMs: 200, gcMs: 0, during: [] }), /did not give Kendra the CPU.*overloaded \(load 6 on 2 CPUs\).*swapped/);
+  assert.match(explain({ ...base, cpuMs: 1900, gcMs: 1500, during: ['tenant read (northwind)'] }), /garbage collection\) took 1\.5 s.*nearly full \(900 of 1000 MB\)/);
+  assert.match(explain({ ...base, mem: { heapMb: 100, limitMb: 1000 }, cpuMs: 1900, gcMs: 0, during: ['tenant read (northwind): encrypting and writing 40.0 MB'] }), /busy for the whole time with: tenant read \(northwind\): encrypting and writing 40\.0 MB/);
+  assert.match(stallLine({ ...base, cpuMs: 200, gcMs: 0, during: ['x'] }), /2000ms cpu=200ms gc=0ms heap=900\/1000MB .*load=6\/2cpu free=50\/4000MB during=\[x\]/);
 });
