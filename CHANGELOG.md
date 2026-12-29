@@ -2,6 +2,13 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.250 · 2026-12-29
+
+- **The server no longer stops while it checks the audit log.** Every 5 minutes, and each time the Audit log, Health or About page was opened, every record ever kept was checked again while everyone waited, for longer as the log grew. The check now runs in a thread of its own: soon after the start, then every hour, and again when one of those pages is opened and the last check is over 10 minutes old. It still checks every record. The pages show the last result and when it was checked.
+- **Searching a long period in the Audit log** lets other people's pages through while it searches.
+- **Slow spots name the cause.** When one piece of work held the server, only that one is named, not what happened to run at the same time.
+- **Insights and Team to do** open faster after a change: the tenant colours are worked out once, not once per row.
+
 ## 1.0.249 · 2026-12-29
 
 - **Tenants are read every 8 hours, as the owner asked.** Once, an instance still on the old 30-minute interval moves to 480 minutes. An instance that chose another interval keeps it. The change is in the audit log, and Settings → General can change it again at any time.

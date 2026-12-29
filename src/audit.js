@@ -31,10 +31,4 @@ export class Audit {
   list({ type = '', limit = 200 } = {}) {
     return this.#trail.query('changes', { match: (r) => !type || r.type === type, limit }).records;
   }
-
-  /** Whether every kept change still chains to the one before it. */
-  verify() {
-    const v = this.#trail.verify('changes');
-    return { ok: v.ok, entries: v.records, from: v.from, brokenAt: v.brokenAt, reason: v.reason };
-  }
 }

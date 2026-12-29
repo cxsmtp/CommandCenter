@@ -190,7 +190,25 @@ export class Trail {
    * Newest first. `match(record)` decides what is shown; `before` (a seq) pages back; `from`/`to` are dates.
    * Reads day by day from the newest, and stops once `limit` records are found.
    */
-  query(stream, { match = () => true, before = Infinity, from = '', to = '', limit = 100 } = {}) {
+  query(stream, opts) {
+    const scan = this.#scan(stream, opts);
+    let step = scan.next();
+    while (!step.done) step = scan.next();
+    return step.value;
+  }
+
+  /** The same, letting the server answer others between two days: a search through months holds nobody up. */
+  async search(stream, opts) {
+    const scan = this.#scan(stream, opts);
+    let step = scan.next();
+    while (!step.done) {
+      await new Promise((r) => setImmediate(r));
+      step = scan.next();
+    }
+    return step.value;
+  }
+
+  *#scan(stream, { match = () => true, before = Infinity, from = '', to = '', limit = 100 } = {}) {
     this.flush(stream);
     const days = this.#days(stream).filter((d) => (!from || d >= from) && (!to || d <= to)).reverse();
     const out = [];
@@ -206,6 +224,7 @@ export class Trail {
           if (out.length >= limit) return { records: out, next: r.seq, scanned };
         }
       }
+      yield;
     }
     return { records: out, next: null, scanned };
   }

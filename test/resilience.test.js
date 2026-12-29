@@ -450,3 +450,43 @@ test('a stall says what most likely caused it: no CPU from the machine, memory c
   assert.match(explain({ ...base, mem: { heapMb: 100, limitMb: 1000 }, cpuMs: 1900, gcMs: 0, during: ['tenant read (northwind): encrypting and writing 40.0 MB'] }), /busy for the whole time with: tenant read \(northwind\): encrypting and writing 40\.0 MB/);
   assert.match(stallLine({ ...base, cpuMs: 200, gcMs: 0, during: ['x'] }), /2000ms cpu=200ms gc=0ms heap=900\/1000MB .*load=6\/2cpu free=50\/4000MB during=\[x\]/);
 });
+
+test('the audit log is checked in its own thread: the server keeps answering, and a removed record is still found', async () => {
+  const { TrailCheck } = await import('../src/trail-check.js');
+  const { Trail } = await import('../src/trail.js');
+  const dir = tmp();
+  const vault = new Vault(dir);
+  const t = new Trail({ dataDir: dir, vault });
+  for (let i = 0; i < 300; i += 1) t.access({ by: 'a', byName: 'A', method: 'GET', path: `/api/x/${i}`, status: 200 });
+  const checks = new TrailCheck({ trail: t, dataDir: dir });
+  assert.equal(checks.last('access'), null);
+  const [a, b] = await Promise.all([checks.run('access'), checks.run('access')]);
+  assert.equal(a, b, 'one check at a time');
+  assert.equal(a.ok, true);
+  assert.equal(a.records, 300);
+  // A search gives what a query gives.
+  const match = (r) => r.path.endsWith('7');
+  assert.deepEqual(await t.search('access', { match, limit: 10 }), t.query('access', { match, limit: 10 }));
+  // One line taken out of the file: found, and shown as the last result.
+  const day = fs.readdirSync(path.join(dir, 'audit', 'access'))[0];
+  const file = path.join(dir, 'audit', 'access', day);
+  const lines = fs.readFileSync(file, 'utf8').split('\n');
+  lines.splice(100, 1);
+  fs.writeFileSync(file, lines.join('\n'));
+  assert.equal((await checks.run('access')).ok, false);
+  assert.equal((await checks.show('access')).ok, false);
+  checks.stop();
+  t.stop();
+});
+
+test('a stall names the work that held the server, not what only ran at the same time', async () => {
+  const busy = await import('../src/busy.js');
+  busy.stalls.length = 0;
+  const from = Date.now();
+  const endOther = busy.begin('MEDDIC gate check');
+  busy.track('alert check', () => { while (Date.now() - from < 400); });
+  busy.noteStall(from, 400, { cpuMs: 400 });
+  endOther();
+  assert.deepEqual(busy.stalls[0].during, ['alert check']);
+  busy.stalls.length = 0;
+});

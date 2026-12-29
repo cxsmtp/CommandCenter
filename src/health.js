@@ -100,7 +100,7 @@ export function integrityCheck(integrity, version) {
   return c('ok', `${version} is the container image’s own version: its files are the image’s, checked when it was built.`);
 }
 
-export function healthChecks({ db, backups, monitor, audit, updater, watchdog, version, certValidTo = null, drill = null, integrity = null, pull = null }) {
+export function healthChecks({ db, backups, monitor, chain = null, updater, watchdog, version, certValidTo = null, drill = null, integrity = null, pull = null }) {
   const out = [];
   const add = (key, label, level, text, fix = '') => out.push({ key, label, level, text, fix });
 
@@ -144,8 +144,9 @@ export function healthChecks({ db, backups, monitor, audit, updater, watchdog, v
   else add('records', 'Records', 'ok', 'Every record read cleanly.');
 
   // Audit chain
-  const chain = audit.verify();
-  add('audit', 'Audit log', chain.ok ? 'ok' : 'bad', chain.ok ? `${chain.entries} ${chain.entries === 1 ? "entry" : "entries"}, the chain intact.` : `The chain is broken at the entry of ${chain.brokenAt}: an entry was changed or removed.`, chain.ok ? '' : 'Find out who had access to the data folder.');
+  // (checked in its own thread, trail-check.js: this only shows its last result)
+  if (!chain) add('audit', 'Audit log', 'ok', 'Being checked; the result shows here in a moment.');
+  else add('audit', 'Audit log', chain.ok ? 'ok' : 'bad', chain.ok ? `${chain.records} ${chain.records === 1 ? "entry" : "entries"}, the chain intact (checked ${chain.at.slice(11, 16)} UTC).` : `The chain is broken at the entry of ${chain.brokenAt}: an entry was changed or removed.`, chain.ok ? '' : 'Find out who had access to the data folder.');
 
   // Tenant reading
   const load = monitor.load();

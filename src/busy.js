@@ -41,7 +41,7 @@ export function begin(label) {
     const e = live.get(id);
     if (!e) return;
     live.delete(id);
-    recent.push({ label: e.label, from: e.at, to: Date.now() });
+    recent.push({ label: e.label, from: e.at, to: Date.now(), heldMs: e.heldMs ?? 0 });
     if (recent.length > 200) recent.shift();
   };
 }
@@ -49,8 +49,11 @@ export function begin(label) {
 /** Runs fn (sync or async) under a label. */
 export function track(label, fn) {
   const end = begin(label);
+  const mine = live.get(seq);
   try {
     const r = fn();
+    // How long it kept the server to itself before giving it back: what tells the cause of a stall from a bystander.
+    if (mine) mine.heldMs = Date.now() - mine.at;
     if (r && typeof r.then === 'function') return r.finally(end);
     end();
     return r;
@@ -68,6 +71,11 @@ export function during(from, to) {
   return [...out].map(([label, n]) => (n > 1 ? `${label} (×${n})` : label));
 }
 
+/** The work that itself held the server for most of that time: the cause, when there is one. */
+function holders(from, ms) {
+  return [...new Set([...live.values()].map((e) => ({ ...e, from: e.at })).concat(recent).filter((e) => (e.heldMs ?? 0) >= ms * 0.6 && e.from <= from + ms && e.from + e.heldMs >= from).map((e) => e.label))];
+}
+
 const MB = (n) => Math.round(n / 1048576);
 /**
  * One stall: when it started, how long, and what ran in it. `cpuMs` is the CPU time Kendra itself used in that time
@@ -75,7 +83,9 @@ const MB = (n) => Math.round(n / 1048576);
  * memory being swapped to disk).
  */
 export function noteStall(from, ms, { cpuMs = null } = {}) {
-  const what = during(from, from + ms);
+  // What only happened to run at the same time is left out when the work that held the server is known.
+  const held = holders(from, ms);
+  const what = held.length ? held : during(from, from + ms);
   const gc = gcs.filter((g) => g.to >= from && g.from <= from + ms).reduce((t, g) => t + g.ms, 0);
   let mem = null;
   let machine = null;

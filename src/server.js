@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { Db, fail, text, email as cleanEmail } from './db.js';
 import { Backups } from './backups.js';
 import { Trail } from './trail.js';
+import { TrailCheck } from './trail-check.js';
 import { Watchdog, healthChecks } from './health.js';
 import { sfUpdatesOf, hasApma } from './sf-updates.js';
 import { readTable, readCsv, recordsOf, matchRecords, logMessage, opportunityIdOf, meddicOf, sfFlagsOf, taskTenantFlags, techStatusFlags, taskUrlOf, isPartnerPov, sameId, trialRunning, SF_LABELS, povStageOf, isTrialsReport, MEDDIC_KEYS } from './salesforce.js';
@@ -312,6 +313,14 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   // The audit trail: every change (kept for good) and every request (kept CC_ACCESS_DAYS days), chained and encrypted.
   const trail = new Trail({ dataDir, vault: db.vault });
   const audit = new Audit(db, trail);
+  // Whether the trail is intact, checked in a thread of its own: soon after the start, then every hour.
+  const trailCheck = new TrailCheck({ trail, dataDir });
+  if (startBackground) {
+    const check = () => trailCheck.run('changes').catch((e) => errorLog.write('audit-check', String(e.message).slice(0, 200)));
+    setTimeout(check, 30_000).unref();
+    setInterval(check, 3_600_000).unref();
+  }
+  const healthNow = () => healthChecks({ db, backups: backupStore, monitor, chain: trailCheck.last('changes'), updater, watchdog, version: VERSION, certValidTo: certValidTo(), drill: db.read('drill', null), integrity, pull: db.read('backupPull', null) });
   // Tenants read every 8 hours (2026-12, asked by the owner): once, an organisation still on the old 30-minute default
   // moves to 480 minutes. One that chose another interval keeps it; the change is in the audit log.
   {
@@ -900,7 +909,12 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   };
 
   // ——— What the dashboards show of one opportunity ———
-  const colours = () => tenantColours(opps.raw().map((o) => o.id));
+  // Asked for once per row: worked out once per change of the data.
+  let coloursKept = { writes: -1, map: {} };
+  const colours = () => {
+    if (coloursKept.writes !== db.writes) coloursKept = { writes: db.writes, map: tenantColours(opps.raw().map((o) => o.id)) };
+    return coloursKept.map;
+  };
   const evidenceOf = (opp) => {
     const snap = opp.tenant ? monitor.snapshot(opp.id) : null;
     const proof = opp.tenant ? monitor.proof(opp.id) : null;
@@ -2465,7 +2479,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         launched: updater.launched,
         disk,
         signedIn: users.sessionCount,
-        checks: healthChecks({ db, backups: backupStore, monitor, audit, updater, watchdog, version: VERSION, certValidTo: certValidTo(), drill: db.read('drill', null), integrity, pull: db.read('backupPull', null) }),
+        checks: healthNow(),
         log: errorLog.tail(80),
         versions: { active: u.active ?? null, previous: u.previous ?? null, lastFailure: u.lastFailure ?? null, history: u.history ?? [] },
         corrections: watchdog.corrections,
@@ -2480,7 +2494,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     }
     if (route === 'GET /system/health') {
       need(user, 'settings.manage');
-      return send(res, 200, { checks: healthChecks({ db, backups: backupStore, monitor, audit, updater, watchdog, version: VERSION, certValidTo: certValidTo(), drill: db.read('drill', null), integrity, pull: db.read('backupPull', null) }), corrections: watchdog.corrections, repairs: db.repairs, backups: backupStore.list(), offsite: backupStore.offsite, key: { source: db.vault.source, fingerprint: db.vault.fingerprint }, launched: updater.launched });
+      await trailCheck.show('changes');
+      return send(res, 200, { checks: healthNow(), corrections: watchdog.corrections, repairs: db.repairs, backups: backupStore.list(), offsite: backupStore.offsite, key: { source: db.vault.source, fingerprint: db.vault.fingerprint }, launched: updater.launched });
     }
     if (route === 'GET /system/slow') {
       need(user, 'settings.manage');
@@ -2546,7 +2561,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       return send(res, 200, { integrity: url.searchParams.get('now') ? checkIntegrity() : integrity });
     }
     if (route === 'GET /system/about') {
-      return send(res, 200, { version: VERSION, node: process.version, repo: updater.status().repo, licence: 'Internal use', startedAt: STARTED_AT, launched: updater.launched, dataDir: can(user, 'settings.manage') ? dataDir : undefined, backups: can(user, 'settings.manage') ? backupStore.list().slice(0, 10).map((x) => x.name) : undefined, audit: can(user, 'settings.manage') ? audit.verify() : undefined });
+      return send(res, 200, { version: VERSION, node: process.version, repo: updater.status().repo, licence: 'Internal use', startedAt: STARTED_AT, launched: updater.launched, dataDir: can(user, 'settings.manage') ? dataDir : undefined, backups: can(user, 'settings.manage') ? backupStore.list().slice(0, 10).map((x) => x.name) : undefined, audit: can(user, 'settings.manage') ? await trailCheck.show('changes') : undefined });
     }
     // ——— The audit trail: Admins see everything; VPs and leaders what they and the people below them did ———
     if (route === 'GET /audit' || route === 'GET /audit/export') {
@@ -2574,7 +2589,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const to = /^\d{4}-\d{2}-\d{2}$/.test(q.get('to') ?? '') ? q.get('to') : '';
       if (route === 'GET /audit/export') {
         const nameOf = (id) => users.get(id)?.name ?? opps.get(id)?.customer ?? '';
-        const records = stream === 'access' ? trail.query(stream, { match, from, to, limit: 50_000 }).records : auditMerged(trail.query(stream, { match, from, to, limit: 50_000 }).records, { nameOf }).map((r) => ({ ...r, what: [r.headline, ...r.lines.map((l) => `${l.field}: ${l.before} → ${l.after}`)].join(' | ') }));
+        const records = stream === 'access' ? (await trail.search(stream, { match, from, to, limit: 50_000 })).records : auditMerged((await trail.search(stream, { match, from, to, limit: 50_000 })).records, { nameOf }).map((r) => ({ ...r, what: [r.headline, ...r.lines.map((l) => `${l.field}: ${l.before} → ${l.after}`)].join(' | ') }));
         audit.record(user, 'audit', `Exported ${records.length} ${stream === 'access' ? 'requests' : 'changes'} from the audit trail`);
         const cols = stream === 'access' ? ['seq', 'at', 'byName', 'role', 'ip', 'ua', 'method', 'path', 'status', 'ms', 'customer', 'hash'] : ['seq', 'at', 'byName', 'role', 'type', 'what', 'customer', 'hash'];
         const cell = (v) => `"${String(v ?? '').replace(/"/g, '""').replace(/^[=+\-@]/, "'$&")}"`;
@@ -2582,8 +2597,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         return file(res, `meridian-audit-${stream}-${new Date().toISOString().slice(0, 10)}.csv`, 'text/csv; charset=utf-8', csv);
       }
       const before = Number(q.get('before')) || Infinity;
-      const page = trail.query(stream, { match, before, from, to, limit: Math.min(200, Number(q.get('limit')) || 100) });
-      const chain = trail.verify(stream);
+      const page = await trail.search(stream, { match, before, from, to, limit: Math.min(200, Number(q.get('limit')) || 100) });
+      const chain = await trailCheck.show(stream);
       const nameOf = (id) => users.get(id)?.name ?? opps.get(id)?.customer ?? '';
       const records = stream === 'access' ? page.records : type ? page.records.map((r) => ({ ...r, ...auditReadable(r, { nameOf }) })).filter((r) => !r.empty) : auditMerged(page.records, { nameOf });
       return send(res, 200, { kind: stream, records, next: page.next, chain, keepDays: stream === 'access' ? trail.accessDays : null, people: user.role === 'admin' ? state_people() : state_people(visible) });
@@ -5063,7 +5078,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     db,
     mailer,
     org: settings().orgName,
-    checks: () => healthChecks({ db, backups: backupStore, monitor, audit, updater, watchdog, version: VERSION, certValidTo: certValidTo(), drill: db.read('drill', null), integrity, pull: db.read('backupPull', null) }),
+    checks: () => healthNow(),
     corrections: () => watchdog.corrections,
     admins: () => users.list().filter((u) => u.role === 'admin' && u.active !== false && u.email && !u.email.endsWith('@meridian.local')).map((u) => u.email),
   });
@@ -5079,6 +5094,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     users.stop();
     updater.stop();
     backupStore.stop();
+    trailCheck.stop();
     trail.stop();
     sfMailbox.stop();
     watchdog.stop();
