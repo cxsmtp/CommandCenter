@@ -715,3 +715,9 @@ a.btn.disabled { pointer-events: none; opacity: .5; }
 .pc-radios { display: flex; gap: 20px; }
 .pc-radio { display: inline-flex; align-items: center; gap: 6px; }
 .pc-radio input { width: auto; min-height: 0; margin: 0; }
+
+/* A POV's troubleshooting, on its SFDC data tab: what was found, under the button. */
+.tr-box:empty { display: none; }
+.tr-box { margin-top: 10px; }
+.tr-out { padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+.tr-out td { white-space: pre-wrap; overflow-wrap: anywhere; }

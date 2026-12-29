@@ -2,6 +2,11 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.257 · 2026-12-29
+
+- **Troubleshoot one POV's Salesforce data.** On a POV's SFDC data tab, "Troubleshoot this POV's data" reads the POV and MEDDIC reports for that opportunity in one go, says what is missing and why (no row, no POC task, no task ID, an old read, a POV that is over), and downloads it all as one file: a summary with each field in Salesforce and in Kendra, what is on the screen, what Kendra holds, Kendra's log for the POV, and both reports as they came. Nothing on the POV is changed.
+- **Each POV has its own Salesforce log**: every read says whether the POV's row was found, its POC task, what changed, or that no row came back.
+
 ## 1.0.256 · 2026-12-29
 
 - **POV task not brought in for some POVs, fixed.** POVs that came from the trials report hold their opportunity's 15-character ID, while the POV report's Opp ID column is filtered by the 18-character one, so Salesforce returned nothing for them: no task link, dates or details, and sometimes a false "no POC task". Kendra now always asks with the 18-character ID. The next Get Salesforce data brings them in.

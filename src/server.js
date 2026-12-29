@@ -34,6 +34,7 @@ import { Catalog, CATEGORIES, tenantFacts, evaluate, provingScans } from './cata
 import { HELPER_RULES, HELPER_VERSION, HELPER_MIN } from './sf-helper-rules.js';
 import { meddicSuggestions } from './meddic-suggest.js';
 import { cancelOpen, cancelStep, cancelTodo, caseNeeded, knownTimeline, missingOf, saveExplanation, sfOver, trialOf } from './pov-cancel.js';
+import { PovLog, REPORTS, diagnose, readOne, troubleFiles } from './troubleshoot.js';
 import { lateDone, lateOpen, readComments, readWrote, saveLate, wroteOf } from './late-pov.js';
 import { isVia, viaName, partnerPeople, contactSigns, contactQuestion, setContact, setWho } from './partner.js';
 import { Opportunities, SF_CLOSED, sfHeld, sfStageClosed, STAGES, CRITERION_STATUS, SESSION_TYPES, followupSplit, hasDetails, ftrOf, sfOppIdOf, sfLockedKeys, publicOpp, keepProof, track, criterionTimeline, progressOf, wordsOf, isMuted, povTeam, customerText } from './opportunities.js';
@@ -511,6 +512,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     setInterval(() => busyTrack('MEDDIC gate check', gateTick), 5 * 60_000).unref();
   }
   // Where each POV's Salesforce reports are opened (an Admin sets the two report links and their Opp ID filter).
+  /** Each POV's own log of what Salesforce reads found for it and did. */
+  const povLog = new PovLog(db);
   /** Who brings Salesforce in (the batch read, a dropped report): an Admin for every POV, a manager for their team's. */
   const readsSalesforce = (u) => u.role === 'admin' || users.list().some((x) => x.id !== u.id && users.isBelow(u, x.id));
   /** The Salesforce log: the last 2,000 lines of what each read asked, got and did. */
@@ -825,6 +828,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     const trialRows = sfTrials().rows;
     const trialChecks = missed.filter((r) => r.id && !povOfSfId(r.id) && trialRows.some((t) => sameId(t.id, r.id)));
     const unmatched = missed.filter((r) => !trialChecks.includes(r));
+    const over = new Set(matched.filter((x) => sfHeld(x.opp)).map((x) => x.opp.id));
     const changed = opps.setSalesforce(matched.map((x) => ({ id: x.opp.id, rec: x.rec })), { ...meta, columns }, actor?.name ?? 'Salesforce report');
     const summary = {
       at: new Date().toISOString(),
@@ -836,6 +840,13 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       matched: matched.map((x) => ({ id: x.opp.id, customer: x.opp.customer, how: x.how, stage: x.rec.stage ?? '', changes: changed.get(x.opp.id) ?? [] })),
       unmatched: unmatched.slice(0, 200).map((r) => ({ id: r.id, name: r.name, account: r.account, stage: r.stage ?? '' })),
     };
+    // Said in each POV's own log: the row found (or its POC task missing), and what it changed.
+    const isPov = columns.includes('subject');
+    povLog.add(matched.map((x) => {
+      const ch = changed.get(x.opp.id) ?? [];
+      const task = isPov ? `; POC task: ${x.rec.subject ? `${x.rec.subject} · ${x.rec.taskStatus || 'no status'}${x.rec.taskId ? '' : ' · no task ID, so no link'}` : 'none in the report'}` : '';
+      return { id: x.opp.id, level: isPov && !x.rec.subject ? 'warn' : 'info', text: `${summary.file || summary.source} (${summary.by}): row found by ${x.how === 'id' ? `ID ${x.rec.id}` : 'name'}${task}; ${over.has(x.opp.id) ? 'the POV is over, so only its name is kept up to date' : ch.length ? `changed: ${ch.join(' · ')}` : 'nothing changed'}` };
+    }), new Set(opps.raw().map((o) => o.id)));
     db.write('sfimports', [summary, ...db.read('sfimports', [])].slice(0, 30));
     rowCache.clear();
     // A fresh MEDDIC read may open or close tenants at once.
@@ -1904,6 +1915,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         audit.record(user, 'salesforce', "Salesforce's verification-code limit reached: reads held for an hour");
       }
       if (b.unpause) db.write('sfpause', null);
+      const seen = new Map(opps.visible(user).map((o) => [o.id, o]));
+      povLog.add((Array.isArray(b.noRow) ? b.noRow : []).filter((x) => REPORTS[x?.kind] && Array.isArray(x.ids)).flatMap((x) => [...new Set(x.ids)].filter((i) => seen.has(i)).map((i) => ({ id: i, level: 'warn', text: `${REPORTS[x.kind]} (${user.name}): asked for ${id18(opportunityIdOf(seen.get(i).salesforceUrl) || seen.get(i).salesforce?.id || '')}, no row came back` }))));
       sfTrail((Array.isArray(b.lines) ? b.lines : []).slice(0, 500).map((l) => ({ level: ['info', 'warn', 'error'].includes(l?.level) ? l.level : 'info', text: `${user.name}: ${text(l?.text, 2000)}`, at: /^\d{4}-\d{2}-\d{2}T/.test(l?.at ?? '') ? String(l.at).slice(0, 24) : undefined })));
       return send(res, 200, { ok: true });
     }
@@ -3883,6 +3896,67 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         }
         throw fail(404, 'Not found.');
       }
+      // ——— Troubleshooting: the reports now, what Kendra holds, the screen and the POV's log, in one file ———
+      if (sub === 'sf-check') {
+        viewOpp(user, id);
+        const raw = opps.get(id);
+        if (!opps.canEdit(user, raw, s)) throw fail(403, 'Only the POV’s SE, their manager or an Admin can troubleshoot it.');
+        const sfId = id18(opportunityIdOf(raw.salesforceUrl) || raw.salesforce?.id || '');
+        const reps = sfReports();
+        const plan = Object.keys(REPORTS).map((kind) => {
+          const download = sfId && reps[kind]?.url ? exportLink(reps[kind], sfId) : '';
+          return { kind, label: REPORTS[kind], download, why: download ? '' : !sfId ? 'The POV has no valid Salesforce opportunity link.' : `No link to the ${REPORTS[kind]} is set (Get Salesforce data, an Admin).` };
+        });
+        const paused = db.read('sfpause', null) > new Date().toISOString() ? db.read('sfpause', null) : null;
+        if (m === 'GET') return send(res, 200, { sfId, reports: plan, pausedUntil: paused, helperRules: HELPER_RULES, helperNeed: HELPER_MIN });
+        if (m !== 'POST') throw fail(405, 'Not allowed.');
+        let b;
+        try {
+          b = JSON.parse((await readRaw(req, 12 * 1048576)).toString('utf8')) ?? {};
+        } catch (e) {
+          throw e.status ? e : fail(400, 'Not readable.');
+        }
+        if (b.limit && !paused) db.write('sfpause', new Date(Date.now() + 60 * 60_000).toISOString());
+        const at = new Date().toISOString();
+        const texts = {};
+        const reports = [];
+        for (const p of plan) {
+          const g = b.reports?.[p.kind];
+          const ok = g?.ok === true && typeof g.text === 'string' && Boolean(p.download);
+          if (ok) texts[p.kind] = g.text;
+          reports.push(await readOne(p.kind, { url: p.download, ok, text: ok ? g.text : '', why: p.why || text(g?.why, 300) }, raw));
+        }
+        const held = sfHeld(raw);
+        const diag = diagnose(raw, reports, { held });
+        povLog.add([{ id, level: diag.findings.some((f) => f.level === 'bad') ? 'warn' : 'info', text: `troubleshooting by ${user.name}: ${diag.findings.map((f) => f.text).join(' ')}` }]);
+        const p = gate.pov(id);
+        const life = raw.tenant ? monitor.tenantLife(id) : null;
+        const facts = {
+          opportunity: Object.fromEntries(['id', 'customer', 'name', 'stage', 'salesforceUrl', 'sfTaskUrl', 'startDate', 'endDate', 'closeQuarter', 'acvUsd', 'toolchain', 'createdAt', 'updatedAt', 'sfHeldAt', 'sfNamedAt', 'povCancel', 'late'].map((k) => [k, raw[k] ?? null])),
+          se: users.get(raw.ownerId)?.name ?? '',
+          salesforce: raw.salesforce ?? null,
+          tenant: raw.tenant ? { life } : null,
+          meddicGate: { decision: gateDecide(raw), lastCheck: p.lastCheck ?? null, error: p.error ?? '' },
+          reportsPutOnThisPov: db.read('sfimports', []).filter((x) => x.matched.some((y) => y.id === id)).map((x) => ({ at: x.at, file: x.file, by: x.by, columns: x.columns, row: x.matched.find((y) => y.id === id) })),
+        };
+        const trailed = (await trail.search('changes', { match: (r) => r.opp === id || r.detail?.oppId === id, limit: 300 })).records;
+        const short = sfId.slice(0, 15);
+        const log = [
+          ...povLog.read(id),
+          ...(raw.history ?? []).filter((h) => /salesforce/i.test(h.what ?? '')).map((h) => ({ at: h.at, text: `history: ${h.what}` })),
+          ...trailed.map((r) => ({ at: r.at, text: `audit: ${r.byName || 'Kendra'}: ${r.what}` })),
+          // The shared Salesforce log names other POVs too: only for who may read it.
+          ...(short && readsSalesforce(user) ? db.read('sflog', []).filter((l) => l.text.includes(short)).map((l) => ({ ...l, text: `Salesforce log: ${l.text}` })) : []),
+          ...(Array.isArray(b.lines) ? b.lines : []).slice(0, 200).map((l) => ({ at: /^\d{4}-\d{2}-\d{2}T/.test(l?.at ?? '') ? String(l.at).slice(0, 30) : at, text: `this read: ${text(l?.text, 1000)}` })),
+        ];
+        const files = troubleFiles({ opp: raw, version: VERSION, by: user.name, at, reports, texts, diag, held, log, screen: String(b.screen ?? '').slice(0, 100_000), facts });
+        const { default: JSZip } = await import('jszip');
+        const zip = new JSZip();
+        for (const [n, t] of Object.entries(files)) zip.file(n, t);
+        audit.record(user, 'opportunity', `${raw.customer}: downloaded the troubleshooting file`, { oppId: id });
+        const safe = (t) => String(t).replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60);
+        return send(res, 200, { findings: diag.findings, compare: diag.compare, name: `Kendra troubleshooting ${safe(raw.customer)} ${at.slice(0, 16).replace(/[:T]/g, '-')}.zip`, zip: (await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' })).toString('base64') });
+      }
       // ——— SFDC data: what the Salesforce reports say about the POV, MEDDIC and the gate ———
       if (sub === 'sfdc') {
         viewOpp(user, id);
@@ -3910,6 +3984,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
             gate: { state: d.state, why: d.why, applies: gateApplies(raw), disabled: (p.disabled ?? []).length, disabledUsers: canEdit ? (p.disabled ?? []).map((x) => x.email || x.username) : [], since: p.since ?? null, lastCheck: p.lastCheck ?? null, error: p.error ?? '', override: d.override, history: [...(p.history ?? [])].reverse().slice(0, 20) },
             canOverride, cancelled: Boolean(d.cancelled), comments: readComments(sf?.taskComments),
             overrideDays: OVERRIDE_DAYS,
+            canTrouble: canEdit,
             links: { pov: reportLink(sfReports().pov, sfId), meddic: reportLink(sfReports().meddic, sfId) },
             sfId,
           };

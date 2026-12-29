@@ -2,6 +2,7 @@
 // (filled with real detail, or not), what needs attention, and the MEDDIC gate: whether the customer's users are
 // disabled in the POV tenant, and the SE's override (a reason and the date, at most 3 days ahead).
 import { commentsRead } from './late-pov.js';
+import { troubleBox, troubleButton, wireTrouble } from './troubleshoot.js';
 import { esc, api, toast, attempt, when, day, ask, acvText } from '../core.js';
 
 export function sfdcTab() {
@@ -67,6 +68,7 @@ export async function mountSfdc(box, oppId) {
   // Who the main technical contact is: the SE with the customer, or a partner. Kendra shows what points at a partner
   // (people in the tenant who do not look like the customer's, a partner in the opportunity's name); only the answer counts.
   let picking = false;
+  const trouble = {};
   function contactPanel() {
     const c = d.contact;
     if (!c) return '';
@@ -108,7 +110,9 @@ export async function mountSfdc(box, oppId) {
         ${d.canOverride && (g.applies || d.cancelled) ? '<button class="btn ghost" data-act="check">Check now</button>' : ''}
         ${d.links.meddic ? `<a class="btn ghost" href="${esc(d.links.meddic)}" target="_blank" rel="noopener">Open the MEDDIC report ↗</a>` : ''}
         ${d.links.pov ? `<a class="btn ghost" href="${esc(d.links.pov)}" target="_blank" rel="noopener">Open the POV report ↗</a>` : ''}
+        ${d.canTrouble ? troubleButton() : ''}
       </div>
+      ${d.canTrouble ? troubleBox(trouble) : ''}
       ${g.lastCheck ? `<p class="small muted" style="margin:8px 0 0">Checked ${esc(when(g.lastCheck))}; every 5 minutes and after each Salesforce import.</p>` : ''}
       ${g.history.length ? `<details style="margin-top:8px"><summary class="small">What the gate did (${g.history.length})</summary><ul class="small">${g.history.map((h) => `<li>${esc(when(h.at))} · ${esc(h.what)} <span class="muted">(${esc(h.by)})</span></li>`).join('')}</ul></details>` : ''}
     </div></section>`;
@@ -182,6 +186,7 @@ export async function mountSfdc(box, oppId) {
   }
 
   function wire() {
+    wireTrouble(box, `/opportunities/${encodeURIComponent(oppId)}`, trouble);
     const say = (path, body, done) => attempt(async () => {
       d = await api(`${base}/${path}`, { method: 'POST', body });
       picking = false;

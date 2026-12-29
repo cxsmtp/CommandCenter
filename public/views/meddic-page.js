@@ -1,6 +1,7 @@
 // Get Salesforce data: bring the Salesforce reports in (the POV report and the MEDDIC report, one link per
 // POV, opened in your own signed-in browser), and the MEDDIC gate: on for every POV (Admins) or your team (managers),
 // with each POV's state. The SFDC data tab of each POV shows the detail and takes the SE's override.
+import { fromStore, helper, older, viaHelper as askHelper } from '../sf-helper-client.js';
 import { oppTitle, esc, api, attempt, toast, when, ask, local } from '../core.js';
 
 const STATE = {
@@ -195,20 +196,10 @@ Remote code: none. Data: report files go only to the Kendra page that asked; not
     await api('/salesforce/log', { method: 'DELETE' });
     showLog();
   });
-  // The helper from the Chrome Web Store (Chrome keeps it up to date by itself) is used when it is there, even with an
-  // older copy loaded from a zip alongside it.
-  const fromStore = () => Boolean(document.documentElement.dataset.kendraSfHelperStore);
-  const helper = () => document.documentElement.dataset.kendraSfHelperStore || document.documentElement.dataset.kendraSfHelper;
-  // Versions compared as numbers (1.10.0 is after 1.9.0). A read is stopped only for a helper older than the oldest
+  // A read is stopped only for a helper older than the oldest
   // that works (helperNeed); a newer download is mentioned once, quietly, never asked for.
   const NEED = d.helperNeed || '1.8.0';
   const LATEST = d.helperLatest || NEED;
-  const older = (a, b) => {
-    const x = String(a).split('.').map(Number);
-    const y = String(b).split('.').map(Number);
-    for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0);
-    return false;
-  };
   const installHtml = () => d.helperStore ? `<div class="panel" style="padding:12px;border:1px solid var(--line);border-radius:10px">
       <b>Add the Kendra Salesforce helper, once</b>
       <p class="small" style="margin:6px 0">A web page cannot read another site with your sign-in; this small helper for Chrome or Edge does it for Kendra. It reads only Salesforce report exports, and only for this Kendra. Chrome keeps it up to date by itself: no download, no restart.</p>
@@ -223,19 +214,7 @@ Remote code: none. Data: report files go only to the Kendra page that asked; not
         <li class="muted">A newer helper: download it again, unzip it over the old folder, and press the reload arrow on the helper in the extensions page.</li>
       </ol>
       <span class="small muted">If your company blocks extensions, ask IT to allow this one, or use the other ways below.</span></div>`;
-  const viaHelper = (urls, onMsg) => new Promise((resolve) => {
-    const id = Math.random().toString(36).slice(2);
-    const on = (e) => {
-      if (e.source !== window || e.data?.kendraSf !== 'reply' || e.data.id !== id) return;
-      onMsg(e.data);
-      if (e.data.done) {
-        window.removeEventListener('message', on);
-        resolve(e.data.done);
-      }
-    };
-    window.addEventListener('message', on);
-    window.postMessage({ kendraSf: fromStore() ? 'fetch-store' : 'fetch', id, urls, rules: d.helperRules ?? null }, window.location.origin);
-  });
+  const viaHelper = (urls, onMsg) => askHelper(urls, d.helperRules, onMsg);
   body.querySelector('[data-unpause]')?.addEventListener('click', async (e) => {
     e.preventDefault();
     await api('/salesforce/log', { method: 'POST', body: { unpause: true, lines: [{ level: 'warn', text: 'tried anyway while Salesforce held its codes' }] } });
@@ -325,6 +304,10 @@ Remote code: none. Data: report files go only to the Kendra page that asked; not
       const missed = asked.filter((p) => !found.has(p.id));
       note(`POV report: ${found.size} of ${asked.length} POVs found${missed.length ? `; not in it: ${missed.map((p) => `${p.customer} (${p.sfId})`).join(', ')}` : ''}`, missed.length ? 'warn' : 'info');
     }
+    // Each POV the reports had no row for: said in that POV's own log.
+    const had = (re) => new Set(results.filter((x) => re.test(x.name)).flatMap((x) => (x.r.detail?.matched ?? []).map((m) => m.id)));
+    const noRow = [['pov', /^POV report/i], ['meddic', /^MEDDIC report/i]].filter(([, re]) => results.some((x) => re.test(x.name)) && plan.filter((p) => re.test(p.name)).every((p) => files.some((f) => f.name === p.name))).map(([kind, re]) => { const has = had(re); return { kind, ids: asked.filter((p) => !has.has(p.id)).map((p) => p.id) }; }).filter((x) => x.ids.length);
+    if (noRow.length) await api('/salesforce/log', { method: 'POST', body: { noRow, lines: [] } }).catch(() => {});
     for (const u of d.batches?.unlinked ?? []) note(`not asked (no valid opportunity link): ${u.customer} · ${u.owner}`, 'warn');
     note(`read finished: ${files.length} of ${plan.length} files brought in`);
     clearTimeout(timer);
