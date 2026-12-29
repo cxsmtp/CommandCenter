@@ -67,3 +67,12 @@ test('one meeting is a plain invite', () => {
   assert.doesNotMatch(text, /RRULE|RECURRENCE-ID/);
   assert.match(text, /UID:s3@kendra.pov/);
 });
+
+test('a follow-up email is logged like a meeting but never gets an invite', async () => {
+  const { upcoming } = await import('../src/ics.js');
+  const { SESSION_TYPES } = await import('../src/opportunities.js');
+  assert.equal(SESSION_TYPES.followup_email, 'Follow-up email');
+  assert.equal(SESSION_TYPES.checkpoint, 'Follow-up meeting');
+  const opp = { customer: 'Northwind', sessions: [{ id: 'a', type: 'checkpoint', date: '2027-01-05', title: 'Follow-up meeting' }, { id: 'b', type: 'followup_email', date: '2027-01-08', title: 'Follow-up email' }] };
+  assert.deepEqual(upcoming(opp, '2027-01-01').map((s) => s.id), ['a']);
+});

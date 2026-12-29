@@ -100,8 +100,8 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
   const customFromTemplates = () => tpls.templates.filter((x) => w.picked.has(x.id)).flatMap((t) => t.custom ?? []);
 
   const plus = (n, from) => new Date((from ? new Date(`${from}T12:00:00Z`).getTime() : Date.now()) + n * 86_400_000).toISOString().slice(0, 10);
-  // The meetings of the POV, proposed from its dates: the launch on the start date (today unless set), two check-ins a
-  // week (every 3 and 4 days) until the end date, the wrap-up on it. A pre-POV call only when there is a week before the
+  // The meetings of the POV, proposed from its dates: the launch on the start date (today unless set), each week a
+  // follow-up meeting and a follow-up email (every 3 and 4 days) until the end date, the wrap-up on it. A pre-POV call only when there is a week before the
   // start; nothing in the past.
   const povDates = () => {
     const start = w.details.startDate || plus(0);
@@ -113,7 +113,8 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
     const m = [];
     if (plus(-7, start) >= plus(0)) m.push({ type: 'pre_pov', date: plus(-7, start), title: 'Pre-POV call' });
     m.push({ type: 'launch', date: start, title: 'POV launch & quick setup' });
-    for (let d = plus(3, start), i = 0; d < plus(-1, end); d = plus(i % 2 ? 3 : 4, d), i += 1) m.push({ type: 'checkpoint', date: d, title: 'Check-in call' });
+    // Each week a follow-up meeting and a follow-up email, so the SE logs whichever way they followed up.
+    for (let d = plus(3, start), i = 0; d < plus(-1, end); d = plus(i % 2 ? 3 : 4, d), i += 1) m.push(i % 2 ? { type: 'followup_email', date: d, title: 'Follow-up email' } : { type: 'checkpoint', date: d, title: 'Follow-up meeting' });
     m.push({ type: 'wrapup', date: end, title: 'Wrap-up call' });
     return m;
   };
@@ -557,7 +558,7 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
       keep(d);
       const p = planNow();
       p.touched = true;
-      p.meetings.push({ type: 'checkpoint', date: p.meetings.at(-1)?.date ?? plus(0), title: 'Check-in call' });
+      p.meetings.push({ type: 'checkpoint', date: p.meetings.at(-1)?.date ?? plus(0), title: 'Follow-up meeting' });
       draw(d);
     });
     // A meeting's date changed: the ones after it move by the same number of days.

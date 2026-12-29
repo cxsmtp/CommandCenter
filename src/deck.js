@@ -160,9 +160,9 @@ export async function finalDeck(opp, { owner, live, people, evidence = {}, categ
   }
 
   // Sessions
-  if (opp.sessions?.length) {
+  if (opp.sessions?.some((x) => x.type !== 'followup_email')) {
     const sess = page('How we got here', 'Sessions');
-    const list = [...opp.sessions].sort((a, b) => a.date.localeCompare(b.date)).slice(0, 12);
+    const list = [...opp.sessions].filter((x) => x.type !== 'followup_email').sort((a, b) => a.date.localeCompare(b.date)).slice(0, 12);
     sess.addTable(list.map((x) => [{ text: day(x.date), options: { color: MUTED, fontSize: 10 } }, { text: x.title, options: { color: INK, fontSize: 12 } }, { text: SESSION_TYPES[x.type] ?? '', options: { color: BRASS, fontSize: 10 } }]), { x: 0.6, y: 1.7, w: 12.1, colW: [2.4, 7.2, 2.5], fontFace: BODY, border: { type: 'solid', color: LINE, pt: 0.5 }, rowH: 0.42 });
   }
 

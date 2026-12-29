@@ -111,7 +111,7 @@ export function povTeam(opp, owner, accountManager = '') {
 /** Text written for the customer, without the team's own to-dos (lines starting "Next:"). */
 export const customerText = (t) => String(t ?? '').split('\n').map((l) => l.replace(/(^|\.\s+)Next: [^.]*\.?/g, '$1').trim()).filter(Boolean).join('\n');
 export const CRITERION_STATUS = { not_started: 'Not started', in_progress: 'In progress', met: 'Completed successfully', not_met: 'Not met', na: 'Not applicable' };
-export const SESSION_TYPES = { first_call: 'First call', discovery: 'Discovery', pre_pov: 'Pre-POV call', technical: 'Technical session', workshop: 'Workshop', launch: 'POV launch & setup', checkpoint: 'Check-in call', gate: 'Approval gate', wrapup: 'Wrap-up call', readout: 'Readout' };
+export const SESSION_TYPES = { first_call: 'First call', discovery: 'Discovery', pre_pov: 'Pre-POV call', technical: 'Technical session', workshop: 'Workshop', launch: 'POV launch & setup', checkpoint: 'Follow-up meeting', followup_email: 'Follow-up email', gate: 'Approval gate', wrapup: 'Wrap-up call', readout: 'Readout' };
 const HISTORY = 400;
 const looseName = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[^a-z]/g, '');
 

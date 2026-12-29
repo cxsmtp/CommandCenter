@@ -532,7 +532,7 @@ export async function wipDeck(opp, { story, owner, catalog, template = null, mod
   // 6 — Plan and timeline
   {
     // The template's own plan slide, when it has one: the real milestones, the goals, the champion.
-    const ms = [...(opp.sessions ?? [])].sort((a, b) => a.date.localeCompare(b.date));
+    const ms = [...(opp.sessions ?? [])].filter((m) => m.type !== 'followup_email').sort((a, b) => a.date.localeCompare(b.date));
     const launch = ms.find((m) => m.type === 'launch') ?? ms[0];
     const checks = ms.filter((m) => m.type === 'checkpoint');
     const checkin = checks.find((m) => statusOf(m) === 'planned') ?? checks.at(-1) ?? ms[1];

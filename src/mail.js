@@ -61,7 +61,7 @@ export function draft(template, opp, { owner, live, catalog }) {
   switch (template) {
     case 'discovery': {
       // The call itself: the first-call or discovery meeting (else the last one already held), never a planned one.
-      const held = [...(opp.sessions ?? [])].filter((x) => x.date && x.date <= new Date().toISOString().slice(0, 10)).sort((a, b) => b.date.localeCompare(a.date));
+      const held = [...(opp.sessions ?? [])].filter((x) => x.type !== 'followup_email' && x.date && x.date <= new Date().toISOString().slice(0, 10)).sort((a, b) => b.date.localeCompare(a.date));
       const callDay = d.callDate || held.find((x) => ['first_call', 'discovery'].includes(x.type))?.date || held[0]?.date || '';
       // Their tools as they named them in the toolchain; the discovery's own picks (by name) when there is none.
       const tools = (key, picked) => nice(opp.toolchain?.[key]?.tools?.length ? opp.toolchain[key].tools : (picked ?? []).map(capName));

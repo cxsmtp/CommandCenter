@@ -2,6 +2,11 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.244 · 2026-12-29
+
+- **Each week of a POV plan has a follow-up meeting and a follow-up email.** These replace the two check-in calls. The SE logs whichever way they followed up, with what was done and what is next. A follow-up email is logged like a meeting and is asked for when it has no notes. It never gets a calendar invite, an "Email the notes" reminder, a place on the deck's or plan slide's sessions, or a count as a meeting held.
+- **"Check-in call" is now shown as "Follow-up meeting".** POVs already planned keep their meetings and titles as they are.
+
 ## 1.0.243 · 2026-12-29
 
 - **Slow spots can be copied from Kendra.** Settings → System has a Slow spots panel: the last 24 hours, with what most likely caused each stall and the measurements. Its **Copy** button copies the same text as the daily email, technical lines included.

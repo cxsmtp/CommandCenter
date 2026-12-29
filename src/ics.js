@@ -85,7 +85,8 @@ export function invitees(opp, owner) {
 
 /** The meetings still to come (not held, today or later), in date order. */
 export function upcoming(opp, today = new Date().toISOString().slice(0, 10)) {
-  return (opp.sessions ?? []).filter((s) => s.status !== 'done' && s.date >= today).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')));
+  // A follow-up email is not a meeting: no invite for it.
+  return (opp.sessions ?? []).filter((s) => s.type !== 'followup_email' && s.status !== 'done' && s.date >= today).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')));
 }
 
 function description(opp, s, owner) {

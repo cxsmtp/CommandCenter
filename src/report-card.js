@@ -88,7 +88,7 @@ export function figures(list, target, { now = Date.now() } = {}) {
     });
   const pipeline = counted.filter(({ opp }) => !['won', 'lost', 'cancelled'].includes(opp.stage) && opp.closeQuarter === span.quarter).map(({ opp, row }) => brief(opp, { stage: opp.stage, endDate: opp.endDate ?? '' }));
   const open = counted.filter(({ opp }) => OPEN.includes(opp.stage)).map(({ opp, row }) => brief(opp, { items: compliance(opp, row ?? {}, { now }).map((i) => i.text) }));
-  const meetings = counted.flatMap(({ opp }) => (opp.sessions ?? []).filter((s) => held(s, today) && s.date >= span.start && s.date <= span.end).map((s) => ({ ...brief(opp), date: s.date, title: s.title ?? '' })));
+  const meetings = counted.flatMap(({ opp }) => (opp.sessions ?? []).filter((s) => s.type !== 'followup_email' && held(s, today) && s.date >= span.start && s.date <= span.end).map((s) => ({ ...brief(opp), date: s.date, title: s.title ?? '' })));
 
   const wonAcv = sum(won, (x) => x.acv);
   const pipeAcv = sum(pipeline, (x) => x.acv);

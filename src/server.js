@@ -3937,7 +3937,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(b.time ?? '') ? b.time : '10:00';
         const minutes = [15, 30, 45, 60, 90, 120, 180].includes(Number(b.minutes)) ? Number(b.minutes) : 60;
         const owner = users.get(opp.ownerId);
-        const one = b.sessionId ? (opp.sessions ?? []).filter((x) => x.id === b.sessionId) : null;
+        const one = b.sessionId ? (opp.sessions ?? []).filter((x) => x.id === b.sessionId && x.type !== 'followup_email') : null;
         const list = one ?? upcoming(opp);
         if (!list.length) throw fail(400, one ? 'That meeting is no longer there.' : 'No meetings are planned from today on. Add the dates under Sessions first.');
         const stamp = stampOf(new Date(), tz);
