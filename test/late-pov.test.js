@@ -5,9 +5,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { lateOpen, readComments, saveLate } from '../src/late-pov.js';
+import { lateOpen, readComments, readWrote, saveLate, wroteOf } from '../src/late-pov.js';
 import { compliance } from '../src/effectiveness.js';
-import { recordsOf } from '../src/salesforce.js';
+import { readTable, recordsOf } from '../src/salesforce.js';
 
 const opp = (over = {}) => ({ stage: 'pov', createdAt: '2026-12-20T10:00:00Z', salesforce: { startDate: '2026-10-01', endDate: '2027-01-30' }, ...over });
 
@@ -33,6 +33,21 @@ test('the comments on the task: what they speak of, the reason, the result, and 
   assert.deepEqual(readComments('POC').missing, ['what happened', 'the reason']);
   assert.equal(readComments(undefined).inReport, false);
   assert.equal(readComments('').inReport, true);
+});
+
+test('no comments on the task: the notes of Technical status, without the status line; Success Criteria Met gives the result', () => {
+  for (const t of ['Demo✅ POV✅ APMA N/A\n15Dec26 AB: POC completed, under final negotiation', 'Demo? POV? APMA ? AIT&R?DA? 15Dec26 AB: POC completed, under final negotiation']) assert.deepEqual(wroteOf({ techStatus: t }), { text: '15Dec26 AB: POC completed, under final negotiation', from: 'tech' }, t);
+  assert.equal(wroteOf({ techStatus: 'Demo? INF?AI🕓T&R?DA?RFP🕓 AB- 15Dec26- POC completed' }).text, 'AB- 15Dec26- POC completed');
+  assert.equal(wroteOf({ techStatus: 'Demo✅ POV🕓' }).text, '', 'marks alone say nothing');
+  assert.equal(wroteOf({ taskComments: 'Closed with them', techStatus: 'Something else entirely here' }).from, 'comments');
+  const r = readWrote({ techStatus: '15Dec26 AB: POC completed, under final negotiation with their buyer', successMet: 'Yes' });
+  assert.deepEqual([r.result, r.missing], ['successful', ['the reason']]);
+  assert.equal(readWrote({ successMet: 'No' }).result, 'unsuccessful');
+});
+
+test('an .xls export (an HTML table) keeps the status marks and the ampersands', async () => {
+  const html = '<table><tr><th>Opp ID</th><th>Technical status and next steps</th></tr><tr><td>006AB000009ZZZZYA4</td><td>AI&#128339;T&amp;R? done &amp;lt;ok</td></tr></table>';
+  assert.equal(recordsOf(await readTable(Buffer.from(html), { name: 'r.xls' })).records[0].techStatus, 'AI🕓T&R? done &lt;ok');
 });
 
 test('the POV report’s Comments column: the POC task’s, never another task’s; the full one first', () => {
@@ -78,7 +93,7 @@ test('end to end: read from Salesforce, marked done, the manager told; another s
   const words = 'Scanned four repositories and reviewed the findings. It stopped because the customer had no budget.';
   const a = await make(1, words);
   assert.deepEqual((await items(a)).map((i) => i.key), ['late-pov']);
-  assert.match((await items(a))[0].text, /Kendra read what you wrote/);
+  assert.match((await items(a))[0].text, /Kendra read what you wrote in Salesforce/);
   let d = (await call(`/opportunities/${a}`)).body;
   assert.ok(d.late.open && d.late.read.enough);
   assert.equal(d.late.comments, words);

@@ -213,6 +213,26 @@ test('the gate settings and the report links: only Salesforce links, the Opp ID 
   assert.equal(more.body.reports.batch, 19);
 });
 
+test('a POV known by a 15-character opportunity ID is asked of the reports by its 18-character one, and its POC task comes in', async () => {
+  const { id18 } = await import('../src/salesforce.js');
+  const id15 = '006AB000004FifT';
+  const id = id18(id15);
+  assert.equal(id.length, 18);
+  assert.equal(id18(id), id);
+  const made = await call('/opportunities', 'POST', { customer: 'Northwind Fifteen', stage: 'technical', salesforceUrl: `https://northwind.lightning.force.com/lightning/r/Opportunity/${id15}/view` });
+  const oid = made.body.opportunity.id;
+  const b = (await call('/meddic-gate')).body.batches;
+  for (const k of ['pov', 'meddic']) {
+    assert.ok(b[k].some((x) => x.url.includes(id) && x.download.includes(id)), k);
+    assert.ok(!b[k].some((x) => new RegExp(`${id15}(?!${id.slice(15)})`).test(x.download)), `${k}: never the 15 characters alone`);
+  }
+  assert.match((await call(`/opportunities/${oid}/sfdc`)).body.links.pov, new RegExp(id));
+  await upload('POV report.csv', csv([[...POV_HEAD, 'Classic URL'], [...povRow({ 'Opp ID': id, 'Account name': 'Northwind Fifteen', 'Opportunity Name': 'Northwind Fifteen' }), '<a href="https://northwind.my.salesforce.com/00TAB000004FifT">x</a>']]));
+  const o = (await call(`/opportunities/${oid}`)).body.opportunity;
+  assert.match(o.sfTaskUrl, /00TAB000004FifT/);
+  assert.equal((await call(`/opportunities/${oid}`, 'DELETE')).status, 200);
+});
+
 test('a Salesforce CSV export: two opportunities, a multi-line cell, and the footer left out', async () => {
   const { readTable, recordsOf } = await import('../src/salesforce.js');
   const csv = [

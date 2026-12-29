@@ -19,7 +19,7 @@ export function latePanel(d) {
       ${l.caseUrl ? `<div><a href="${esc(l.caseUrl)}" target="_blank" rel="noopener noreferrer">Support case in Salesforce ↗</a></div>` : ''}<div class="small muted">${esc(when(l.done.at))}</div></div></details>`;
   const head = `<section class="panel pc-panel pc-late" id="latePov"><div class="head"><h3>What happened on this POV?</h3><span class="small muted">Added to Kendra late</span></div><div class="body stack" style="gap:12px">
     <p style="margin:0">${l.start ? `The POV task started on ${esc(day(l.start))}` : 'The POV task ended'}${l.taskStatus ? ` (${esc(l.taskStatus)} in Salesforce)` : ''}, before this POV was added to Kendra. Its meetings, criteria and tenant are not asked for.</p>`;
-  const task = l.read.written ? `<div><b class="small">Comments on the POV task in Salesforce</b>${commentsRead(l.read)}</div>` : `<p class="small muted" style="margin:0">${l.read.inReport ? 'The POV task has no comments in Salesforce.' : 'The POV report has no Comments column yet, so what is written on the POV task is not read.'}</p>`;
+  const task = l.read.written ? `<div><b class="small">${l.read.from === 'tech' ? 'Technical status and next steps in Salesforce' : 'Comments on the POV task in Salesforce'}</b>${commentsRead(l.read)}</div>` : `<p class="small muted" style="margin:0">${l.read.inReport ? 'The POV task has no comments in Salesforce.' : 'The POV report has no Comments column yet, so what is written on the POV task is not read.'}</p>`;
   if (!l.canExplain) return `${head}${task}<p class="muted" style="margin:0">Waiting for the SE.</p></div></section>`;
   const k = keptAt(key(d.opportunity.id));
   const result = k.result ?? (l.result || l.read.result);

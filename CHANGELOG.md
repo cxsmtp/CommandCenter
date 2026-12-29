@@ -2,6 +2,12 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.256 · 2026-12-29
+
+- **POV task not brought in for some POVs, fixed.** POVs that came from the trials report hold their opportunity's 15-character ID, while the POV report's Opp ID column is filtered by the 18-character one, so Salesforce returned nothing for them: no task link, dates or details, and sometimes a false "no POC task". Kendra now always asks with the 18-character ID. The next Get Salesforce data brings them in.
+- POVs added late: with no comments on the POV task, the SE's explanation is filled from the notes in Technical status and next steps, and the result from Success Criteria Met.
+- An .xls Salesforce export dropped on Kendra keeps the status marks (🕓) in Technical status.
+
 ## 1.0.255 · 2026-12-29
 
 - **Portfolio: a tab for cancelled POVs.** Cancelled POVs have their own tab, each with the reason it was cancelled; Completed keeps the completed, won and lost ones.

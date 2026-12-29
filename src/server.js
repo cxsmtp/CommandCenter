@@ -18,7 +18,7 @@ import { Trail } from './trail.js';
 import { TrailCheck } from './trail-check.js';
 import { Watchdog, healthChecks } from './health.js';
 import { sfUpdatesOf, hasApma } from './sf-updates.js';
-import { readTable, readCsv, recordsOf, matchRecords, logMessage, opportunityIdOf, meddicOf, sfFlagsOf, taskTenantFlags, techStatusFlags, taskUrlOf, isPartnerPov, sameId, trialRunning, SF_LABELS, povStageOf, isTrialsReport, MEDDIC_KEYS } from './salesforce.js';
+import { id18, readTable, readCsv, recordsOf, matchRecords, logMessage, opportunityIdOf, meddicOf, sfFlagsOf, taskTenantFlags, techStatusFlags, taskUrlOf, isPartnerPov, sameId, trialRunning, SF_LABELS, povStageOf, isTrialsReport, MEDDIC_KEYS } from './salesforce.js';
 import { MeddicGate, OVERRIDE_DAYS } from './meddic-gate.js';
 import { SfMailbox } from './sf-mailbox.js';
 import { Templates } from './templates.js';
@@ -34,7 +34,7 @@ import { Catalog, CATEGORIES, tenantFacts, evaluate, provingScans } from './cata
 import { HELPER_RULES, HELPER_VERSION, HELPER_MIN } from './sf-helper-rules.js';
 import { meddicSuggestions } from './meddic-suggest.js';
 import { cancelOpen, cancelStep, cancelTodo, caseNeeded, knownTimeline, missingOf, saveExplanation, sfOver, trialOf } from './pov-cancel.js';
-import { lateDone, lateOpen, readComments, saveLate } from './late-pov.js';
+import { lateDone, lateOpen, readComments, readWrote, saveLate, wroteOf } from './late-pov.js';
 import { isVia, viaName, partnerPeople, contactSigns, contactQuestion, setContact, setWho } from './partner.js';
 import { Opportunities, SF_CLOSED, sfHeld, sfStageClosed, STAGES, CRITERION_STATUS, SESSION_TYPES, followupSplit, hasDetails, ftrOf, sfOppIdOf, sfLockedKeys, publicOpp, keepProof, track, criterionTimeline, progressOf, wordsOf, isMuted, povTeam, customerText } from './opportunities.js';
 import { Monitor } from './monitor.js';
@@ -635,7 +635,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   const batchLinks = (r, ids, maxChars = sfReports().batch || 250) => {
     const out = [];
     let cur = [];
-    for (const id of [...new Set(ids.filter(Boolean))]) {
+    for (const id of [...new Set(ids.filter(Boolean).map(id18))]) {
       if (cur.length && [...cur, id].join(',').length > maxChars) {
         out.push(cur);
         cur = [];
@@ -663,7 +663,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     if (!r?.url || !sfId) return '';
     const u = new URL(r.url);
     u.searchParams.set('queryScope', 'UserFolders');
-    u.searchParams.set(r.param || 'fv0', sfId);
+    u.searchParams.set(r.param || 'fv0', sfId.split(',').map(id18).join(','));
     return u.toString();
   };
   // MZ and CG: one load, run or restriction at a time per POV (a second click waits
@@ -1251,7 +1251,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       creditUse: live?.summary?.credits ? { used: live.summary.credits.used ?? null, available: live.summary.credits.available ?? null, total: live.summary.credits.total ?? null, used30d: live.summary.credits.used30d ?? null } : null,
       projection: projectionOf(opp),
       sfId: sfOppIdOf(opp),
-      sfIdFull: opportunityIdOf(opp.salesforceUrl),
+      sfIdFull: id18(opportunityIdOf(opp.salesforceUrl)),
     };
     const snap = opp.tenant ? monitor.snapshot(opp.id) : null;
     base.status = povStatus(opp, base, { now });
@@ -1432,7 +1432,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       canDirect: opps.canDirect(viewer, opp),
       cancel: cancelView(opp, viewer),
       // Added too late to follow: the SE's reason and what happened, with what the POV task's comments say.
-      late: lateOpen(opp) || opp.late?.done ? { ...(opp.late ?? {}), open: lateOpen(opp), comments: opp.salesforce?.taskComments ?? '', read: readComments(opp.salesforce?.taskComments), trial: trialOfPov(opp), start: opp.salesforce?.startDate ?? '', taskStatus: opp.salesforce?.taskStatus ?? '', canExplain: opps.canEdit(viewer, opp, fullSettings()) } : null,
+      late: lateOpen(opp) || opp.late?.done ? { ...(opp.late ?? {}), open: lateOpen(opp), comments: wroteOf(opp.salesforce).text, read: readWrote(opp.salesforce), trial: trialOfPov(opp), start: opp.salesforce?.startDate ?? '', taskStatus: opp.salesforce?.taskStatus ?? '', canExplain: opps.canEdit(viewer, opp, fullSettings()) } : null,
       people: Object.fromEntries([...ids].map((id) => [id, users.get(id)?.name ?? 'Former member'])),
       // The opportunity's SE: first in the POV team on the Customer tab.
       owner: users.get(opp.ownerId) ? { id: opp.ownerId, name: users.get(opp.ownerId).name, email: users.get(opp.ownerId).email ?? '', title: users.get(opp.ownerId).title ?? '' } : null,

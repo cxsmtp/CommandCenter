@@ -55,13 +55,33 @@ export function readComments(comments) {
   return { ...base, topics, reason, result, missing, enough: !missing.length };
 }
 
+// The status line many teams start "Technical status" with (Demo✅ POV🕓 …; an .xls export turns the marks into "?").
+const TAG_LINE = /^(?:\s*[A-Za-z&+/]{2,8}\s*(?:\p{Extended_Pictographic}\uFE0F?|N\/A|\?)+)+\s*/u;
+/**
+ * What the SE wrote on the POV in Salesforce: the POV task's comments, else the notes of "Technical status and next
+ * steps", without their status line.
+ */
+export function wroteOf(sf) {
+  const comments = String(sf?.taskComments ?? '').trim();
+  if (comments) return { text: comments, from: 'comments' };
+  const tech = String(sf?.techStatus ?? '').replace(TAG_LINE, '').trim();
+  return words(tech) >= 3 ? { text: tech, from: 'tech' } : { text: '', from: '' };
+}
+/** The same, read; the result from Salesforce's own Success Criteria Met when the words do not say it. */
+export function readWrote(sf) {
+  const w = wroteOf(sf);
+  const met = /^\s*yes\b/i.test(sf?.successMet ?? '') ? 'successful' : /^\s*no\b/i.test(sf?.successMet ?? '') ? 'unsuccessful' : '';
+  const r = readComments(w.text || sf?.taskComments);
+  return { ...r, from: w.from, inReport: sf?.taskComments !== undefined, result: r.result || met };
+}
+
 /** The one item on the SE's list for it. */
 export function lateItem(opp) {
-  const c = readComments(opp.salesforce?.taskComments);
+  const c = readWrote(opp.salesforce);
   const lead = `Added to Kendra after its POV task had started${isDay(opp.salesforce?.startDate) ? ` (${opp.salesforce.startDate})` : ''}`;
   return c.enough
-    ? { level: 'warn', key: 'late-pov', text: `${lead}: Kendra read what you wrote on the task`, action: 'Check it and mark it as done (Overview)', tab: 'overview' }
-    : { level: 'warn', key: 'late-pov', text: `${lead}: its meetings and tenant are not asked for`, action: `${c.written ? `Your comments on the task do not say ${c.missing.join(' or ')}: add it` : 'Give the reason and say what happened on the POV task'}, then mark it as done (Overview)`, tab: 'overview' };
+    ? { level: 'warn', key: 'late-pov', text: `${lead}: Kendra read what you wrote in Salesforce`, action: 'Check it and mark it as done (Overview)', tab: 'overview' }
+    : { level: 'warn', key: 'late-pov', text: `${lead}: its meetings and tenant are not asked for`, action: `${c.written ? `What you wrote in Salesforce does not say ${c.missing.join(' or ')}: add it` : 'Give the reason and say what happened on the POV task'}, then mark it as done (Overview)`, tab: 'overview' };
 }
 
 /** The SE's part, saved as it stands or (`complete`) marked done. Returns what to record, in words. */

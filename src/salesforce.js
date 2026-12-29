@@ -378,6 +378,8 @@ export function sfChecksum(id15) {
   }
   return out;
 }
+/** An id as an 18-character one: what a report's Opp ID column holds and is filtered by (15 characters find nothing there). */
+export const id18 = (id) => (/^[A-Za-z0-9]{15}$/.test(id ?? '') ? id + sfChecksum(id) : (id ?? ''));
 /**
  * A Salesforce opportunity link, as the FTR command center takes it: https on Salesforce (salesforce.com, force.com),
  * with the opportunity's id (006…) in it, whole. '' for none; throws with what to do otherwise.
@@ -472,7 +474,7 @@ export function readCsv(s) {
   return rows.filter((r) => r.some((c) => c.trim()));
 }
 
-const entities = (s) => s.replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)));
+const entities = (s) => s.replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&#(\d+);/g, (m, n) => (Number(n) <= 0x10ffff ? String.fromCodePoint(Number(n)) : m)).replace(/&amp;/g, '&');
 
 /** The table with the most rows in an HTML page (a report subscription email's body). */
 export function readHtmlTable(html) {
