@@ -191,10 +191,11 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
           ${(opp?.sfLocked ?? []).includes('accountManager') ? '<p class="small muted" style="margin:0">The account manager comes from Salesforce (the opportunity owner): change the owner in Salesforce. The title and email can be added here.</p>' : ''}
           ${knownAms.length && !(opp?.sfLocked ?? []).includes('accountManager') ? `<select name="am_pick" aria-label="Pick the account manager"><option value="">${am.name ? '— Someone else —' : '— Pick one, or type below —'}</option>${knownAms.map((x, k) => `<option value="${k}" ${k === at ? 'selected' : ''}>${esc(x.name)}${x.email ? ` · ${esc(x.email)}` : ''}</option>`).join('')}</select>` : ''}
           <div class="call-person" style="grid-template-columns:1fr 1fr 1fr">
-          <input name="am_name" value="${esc(am.name)}" placeholder="Name" aria-label="Account manager name"${(opp?.sfLocked ?? []).includes('accountManager') ? ' readonly title="From Salesforce"' : ''}><input name="am_title" value="${esc(am.title)}" placeholder="Title" aria-label="Title"><input name="am_email" type="email" value="${esc(am.email)}" placeholder="Email" aria-label="Email"></div></div>`;
+          <input name="am_name" value="${esc(am.name)}" placeholder="Name" aria-label="Account manager name"${(opp?.sfLocked ?? []).includes('accountManager') ? ' readonly class="sf-readonly" title="From Salesforce"' : ''}><input name="am_title" value="${esc(am.title)}" placeholder="Title" aria-label="Title"><input name="am_email" type="email" value="${esc(am.email)}" placeholder="Email" aria-label="Email"></div></div>`;
         })()}
         <label class="field">Closing quarter <span class="muted">(as in Salesforce)</span>${quarterSelect('closeQuarter', d.closeQuarter ?? '')}</label>
-        <label class="field">SFDC task link ${state.session.user.role === 'admin' ? '<span class="muted">(optional for an Admin)</span>' : ''}<input name="sfTaskUrl"${(opp?.sfLocked ?? []).includes('sfTaskUrl') ? ' readonly title="From Salesforce (the POC task)"' : ''} type="url" ${state.session.user.role === 'admin' ? '' : 'required'} value="${esc(d.sfTaskUrl ?? '')}" placeholder="Open the POV task in Salesforce and copy the address bar"></label>
+        <label class="field">SFDC task link ${state.session.user.role === 'admin' ? '<span class="muted">(optional for an Admin)</span>' : ''}<input name="sfTaskUrl"${(opp?.sfLocked ?? []).includes('sfTaskUrl') ? ' readonly class="sf-readonly" title="From Salesforce (the POC task)"' : ''} type="url" ${state.session.user.role === 'admin' ? '' : 'required'} value="${esc(d.sfTaskUrl ?? '')}" placeholder="Open the POV task in Salesforce and copy the address bar"></label>
+        ${(opp?.sfLocked ?? []).includes('sfTaskUrl') ? '<p class="small muted" style="margin:-4px 0 0">From Salesforce, so it cannot be changed here: it is the POC task of this opportunity in the POV report, and every Salesforce read keeps it the same as Salesforce. If it is the wrong task, put the right one in Salesforce (one task with the Subject POC on the opportunity), then press Get Salesforce data.</p>' : ''}
         <details class="more-details" ${d.more ? 'open' : ''}><summary class="small">More details <span class="muted">— owner, dates, SharePoint</span></summary>
           <div class="stack" style="gap:10px;margin-top:10px">
             <label class="field">Opportunity name${(opp?.sfLocked ?? []).includes('name') ? ' <span class="muted">(from Salesforce)</span>' : ''}<input name="name" maxlength="160" value="${esc(d.name ?? '')}" placeholder="As in Salesforce: replaced by Salesforce’s at the next read"${(opp?.sfLocked ?? []).includes('name') ? ' disabled' : ''}></label>
@@ -757,13 +758,16 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
         return draw(d);
       }
       const btn = f.querySelector(saveNow ? '[data-act="save-now"]' : '[data-act="finish"]');
+      // Saving shows at once (a busy server can take a while), and a refusal is brought into view, never missed.
       btn.disabled = true;
+      btn.textContent = 'Saving…';
       try {
         w.done = await finish();
         closeDialog('ok');
       } catch (error) {
-        w.error = error.message;
+        w.error = error.message || 'The changes could not be saved: try again.';
         draw(d);
+        d.querySelector('.form-error')?.scrollIntoView({ block: 'nearest' });
       }
     });
   };

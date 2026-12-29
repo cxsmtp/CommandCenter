@@ -2,6 +2,11 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.247 · 2026-12-29
+
+- **A task link that comes from Salesforce says so.** When the POV report has the opportunity's POC task, the SFDC task link follows Salesforce at every read, so it cannot be changed in Kendra. It now looks read-only (muted, dashed border). A note under it says where it comes from, and that a wrong task is put right in Salesforce (one task with the Subject POC on the opportunity), followed by Get Salesforce data. This applies in the POV editor, Edit details, and when a cancelled POV runs again. The account manager's name from Salesforce looks read-only too.
+- **The POV editor's Save shows "Saving…".** If the server refuses a change, the message is brought into view instead of being missed.
+
 ## 1.0.246 · 2026-12-29
 
 - **A Follow-up email opens its draft.** On the Meetings tab, each Follow-up email has **Write the follow-up email**. It opens the Customer tab with the weekly status email already drafted (customer, contacts, the week's progress). After sending it, log it with Edit as usual.
