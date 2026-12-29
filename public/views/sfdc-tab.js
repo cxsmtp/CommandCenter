@@ -1,6 +1,7 @@
 // SFDC data, a POV's tab: what the Salesforce reports say about it (the POV task and MEDDIC), each MEDDIC field judged
 // (filled with real detail, or not), what needs attention, and the MEDDIC gate: whether the customer's users are
 // disabled in the POV tenant, and the SE's override (a reason and the date, at most 3 days ahead).
+import { commentsRead } from './late-pov.js';
 import { esc, api, toast, attempt, when, day, ask, acvText } from '../core.js';
 
 export function sfdcTab() {
@@ -172,6 +173,7 @@ export async function mountSfdc(box, oppId) {
       ${WHERE.map(([where, title, linkText, url]) => wherePanel(where, title, linkText, url, flags)).join('')}
       ${meddicPanel()}
       ${s.techStatus !== undefined ? `<section class="panel"><div class="head"><h3>Technical status and next steps</h3><span class="small muted">mandatory in Salesforce</span></div><div class="body">${s.techStatus ? `<p style="margin:0">${para(s.techStatus)}</p>` : '<p class="bad-t" style="margin:0">Empty</p>'}</div></section>` : ''}
+      ${s.taskComments !== undefined ? `<section class="panel"><div class="head"><h3>What the SE wrote on the POV task</h3><span class="small muted">Comments in Salesforce</span></div><div class="body">${s.taskComments ? `<p style="margin:0 0 8px">${para(s.taskComments)}</p>${commentsRead(d.comments)}` : '<p class="muted" style="margin:0">Nothing written</p>'}</div></section>` : ''}
       <section class="panel"><div class="head"><h3>From Salesforce</h3><span class="small muted">brought in ${esc(when(s.importedAt))}${s.file ? ` · ${esc(s.file)}` : ''}${d.taskUrl ? ` · <a href="${esc(d.taskUrl)}" target="_blank" rel="noopener">Open the POV task in Salesforce</a>` : ' · <span title="Add the Classic URL column (the POC task’s address) to the POV report">no task link yet</span>'}</span></div>
         <div class="table-wrap"><table><thead><tr><th>Field</th><th>In Salesforce</th></tr></thead><tbody>${rows.map(([l, v]) => `<tr><td>${esc(l)}</td><td>${v?.why ? `<span class="${v.optional ? 'muted' : 'warn-t'}">${esc(v.why)}</span>` : para(v)}</td></tr>`).join('')}</tbody></table></div>
         <p class="small muted" style="margin:8px 12px">Salesforce fills the POV’s dates, closing quarter and ACV (new business + upsell), and the toolchain while the POV has none. Everything it changes is in the POV’s history.</p>

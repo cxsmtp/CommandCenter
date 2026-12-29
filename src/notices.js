@@ -4,6 +4,7 @@
  * and by email too when they asked for that in their profile.
  * Kept in the data folder (db 'notices'), so a new version reads them as they were.
  */
+import { lateOpen } from './late-pov.js';
 import { randomUUID } from 'node:crypto';
 
 const PER_USER = 200;
@@ -81,7 +82,7 @@ const daysTo = (date, now) => Math.round((Date.parse(`${dayOf(date)}T00:00:00Z`)
  */
 export function dueNotices(opp, live, now = Date.now()) {
   const out = [];
-  if (opp.stage !== 'pov') return out;
+  if (opp.stage !== 'pov' || lateOpen(opp)) return out;
   const name = opp.customer;
   const s = live?.summary;
   if (opp.tenant && s) {

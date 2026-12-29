@@ -17,6 +17,7 @@
  *
  * "Running" is the stage POV running, everywhere it is counted.
  */
+import { lateOpen } from './late-pov.js';
 import { STAGES } from './opportunities.js';
 
 export const STATUS_VERSION = 2;
@@ -133,6 +134,7 @@ export function povStatus(opp, row = {}, { now = Date.now() } = {}) {
     return out('awaiting', [`Completed${at ? ` ${daysBetween(at, today)} days ago` : ''}; the result is not recorded yet`], { since: at });
   }
   // Running.
+  if (lateOpen(opp)) return out('blocked', ['Added to Kendra late: the SE says what happened'], { blockers: [{ key: 'late', text: 'Added to Kendra late: the SE says what happened' }] });
   const blockers = [];
   // What the SE recorded the POV is waiting on, and on whom.
   if (opp.blocker?.text) blockers.push({ key: opp.blocker.owner === 'customer' ? 'customer' : 'checkmarx', text: `Waiting on ${opp.blocker.owner === 'customer' ? 'the customer' : 'Checkmarx'} since ${short(opp.blocker.since)}: ${opp.blocker.text}` });

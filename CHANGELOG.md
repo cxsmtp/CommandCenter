@@ -2,6 +2,12 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.254 · 2026-12-29
+
+- **POVs added to Kendra late.** A POV added 14 days or more after its POV task started (or after the task ended), with no tenant, notes or meetings in Kendra, is no longer asked for its meetings, tenant, criteria and missing details. The SE gives the reason, says what happened and whether it was successful, and marks it as done: the POV is completed and nothing more is asked of it. If it is still running, one button follows it as any other POV.
+- **Comments on the POV task are read from Salesforce** when the POV report has a Full Comments (or Comments) column. Kendra says what they speak of, picks out the reason, says what is missing, and fills the SE's explanation with them, also for a cancelled POV task. They are shown on the SFDC data tab.
+- These late POVs do not count in an SE's figures for meetings, notes, schedule and closing on time.
+
 ## 1.0.253 · 2026-12-29
 
 - **POV task cancelled in Salesforce.** Kendra checks whether a trial was created and asks the SE, at the top of the POV's Overview and on My to do, to give the timeline and say what happened. A trial that did not simply expire also needs the Salesforce link of the support case raised to stop the tenant.

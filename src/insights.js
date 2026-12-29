@@ -6,6 +6,7 @@
  *   gaps         what is missing or going wrong right now, most serious first, each with what fixes it
  *   roll-ups     by region, team and SE: running POVs by status, results recorded in 12 months (k of n)
  */
+import { lateDone, lateItem, lateOpen } from './late-pov.js';
 import { isVia, viaName, partnerPeople } from './partner.js';
 import { progressOf, STAGES } from './opportunities.js';
 import { RUNNING_STATUSES, STATUS_VERSION, range95 } from './pov-status.js';
@@ -23,6 +24,13 @@ export function gaps(opp, row, { facts = null, people = null, catalog = null, no
   const p = progressOf(opp);
   const live = !['won', 'lost', 'cancelled'].includes(opp.stage);
   if (!live) return out;
+  // Added to Kendra too late to follow: only what happened is asked for (src/late-pov.js).
+  if (lateOpen(opp)) {
+    const i = lateItem(opp);
+    add(i.level, i.key, i.text, i.action);
+    return out;
+  }
+  if (lateDone(opp)) return out;
   const pov = opp.stage === 'pov';
   if (pov && !opp.tenant) add('bad', 'tenant', 'The POV is running without a Checkmarx One tenant connected', 'Connect the tenant’s API key');
   // The connection, by its cause: each has its own fix. (Every POV with a tenant, not only running ones.)

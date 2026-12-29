@@ -34,6 +34,7 @@ import { Catalog, CATEGORIES, tenantFacts, evaluate, provingScans } from './cata
 import { HELPER_RULES, HELPER_VERSION, HELPER_MIN } from './sf-helper-rules.js';
 import { meddicSuggestions } from './meddic-suggest.js';
 import { cancelOpen, cancelStep, cancelTodo, caseNeeded, knownTimeline, missingOf, saveExplanation, sfOver, trialOf } from './pov-cancel.js';
+import { lateDone, lateOpen, readComments, saveLate } from './late-pov.js';
 import { isVia, viaName, partnerPeople, contactSigns, contactQuestion, setContact, setWho } from './partner.js';
 import { Opportunities, SF_CLOSED, sfHeld, sfStageClosed, STAGES, CRITERION_STATUS, SESSION_TYPES, followupSplit, hasDetails, ftrOf, sfOppIdOf, sfLockedKeys, publicOpp, keepProof, track, criterionTimeline, progressOf, wordsOf, isMuted, povTeam, customerText } from './opportunities.js';
 import { Monitor } from './monitor.js';
@@ -1430,6 +1431,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       canEdit: opps.canEdit(viewer, opp, fullSettings()),
       canDirect: opps.canDirect(viewer, opp),
       cancel: cancelView(opp, viewer),
+      // Added too late to follow: the SE's reason and what happened, with what the POV task's comments say.
+      late: lateOpen(opp) || opp.late?.done ? { ...(opp.late ?? {}), open: lateOpen(opp), comments: opp.salesforce?.taskComments ?? '', read: readComments(opp.salesforce?.taskComments), trial: trialOfPov(opp), start: opp.salesforce?.startDate ?? '', taskStatus: opp.salesforce?.taskStatus ?? '', canExplain: opps.canEdit(viewer, opp, fullSettings()) } : null,
       people: Object.fromEntries([...ids].map((id) => [id, users.get(id)?.name ?? 'Former member'])),
       // The opportunity's SE: first in the POV team on the Customer tab.
       owner: users.get(opp.ownerId) ? { id: opp.ownerId, name: users.get(opp.ownerId).name, email: users.get(opp.ownerId).email ?? '', title: users.get(opp.ownerId).title ?? '' } : null,
@@ -3808,6 +3811,34 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
           return send(res, 200, { result, ...state() });
         }
       }
+      // ——— Added too late to follow: what happened, then done; or still running, and followed as any other ———
+      if (sub === 'late' && m === 'POST') {
+        const opp = viewOpp(user, id);
+        if (!opps.canEdit(user, opp, s)) throw fail(403, 'Only the POV’s SE, their manager or an Admin explains this.');
+        if (!lateOpen(opp)) throw fail(409, 'This POV is not waiting for an explanation.');
+        const b = await readBody(req);
+        let said = '';
+        if (b.track) {
+          said = 'Added late, still running: followed as any other POV from now on';
+          opps.mutate(user, id, s, (o) => {
+            o.late = { ...(o.late ?? {}), track: { at: new Date().toISOString(), by: user.id } };
+            (o.history ??= []).push({ at: new Date().toISOString(), by: user.id, what: said });
+          });
+        } else {
+          // On a copy first: what is refused leaves nothing behind.
+          const next = structuredClone(opp);
+          said = saveLate(next, b, user);
+          opps.mutate(user, id, s, (o) => {
+            o.late = next.late;
+            (o.history ??= []).push({ at: new Date().toISOString(), by: user.id, what: said.slice(0, 400) });
+          });
+          if (next.late.done) opps.update(user, id, { stage: 'completed', povResult: next.late.result }, s);
+        }
+        audit.record(user, 'opportunity', `${opp.customer}: ${said}`, { oppId: id });
+        const boss = users.get(users.get(opp.ownerId)?.managerId);
+        if (opps.get(id).late?.done && boss && boss.id !== user.id) notices.add(boss.id, { oppId: id, kind: 'late-pov', text: `${opp.customer}: ${user.name} said what happened on the POV and marked it done`, key: `latepov|${id}` });
+        return done(opps.get(id));
+      }
       // ——— The POV task cancelled in Salesforce: the SE's explanation, and the manager who read it ———
       if (sub === 'pov-cancel' && m === 'POST') {
         const opp = viewOpp(user, id);
@@ -3877,7 +3908,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
             partner: isVia(raw),
             contact: { ...signsOf(raw), lead: raw.techContact?.lead ?? '', partner: raw.techContact?.partner ?? '', at: raw.techContact?.at ?? null, person: partnerPeople(raw)[0] ?? null, canAnswer: canEdit || opps.canDirect(user, raw), customer: raw.customer },
             gate: { state: d.state, why: d.why, applies: gateApplies(raw), disabled: (p.disabled ?? []).length, disabledUsers: canEdit ? (p.disabled ?? []).map((x) => x.email || x.username) : [], since: p.since ?? null, lastCheck: p.lastCheck ?? null, error: p.error ?? '', override: d.override, history: [...(p.history ?? [])].reverse().slice(0, 20) },
-            canOverride, cancelled: Boolean(d.cancelled),
+            canOverride, cancelled: Boolean(d.cancelled), comments: readComments(sf?.taskComments),
             overrideDays: OVERRIDE_DAYS,
             links: { pov: reportLink(sfReports().pov, sfId), meddic: reportLink(sfReports().meddic, sfId) },
             sfId,
@@ -4577,10 +4608,10 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       link: linkTo(`opp/${opp.id}`),
       late: Boolean(opp.stage === 'pov' && opp.endDate && r.daysLeft !== null && r.daysLeft < 0),
       // A question for the SE, not something to put right: on the To do page only, never counted, emailed or against the streak.
-      questions: [cancelOpen(opp) ? cancelItemOf(opp)?.waiting : contactQuestion(opp, signsOf(opp))].filter(Boolean),
+      questions: [cancelOpen(opp) ? cancelItemOf(opp)?.waiting : lateOpen(opp) ? null : contactQuestion(opp, signsOf(opp))].filter(Boolean),
       via: isVia(opp) ? viaName(opp) : '',
       // Its task cancelled in Salesforce: nothing is asked of it but that (and what the manager asked).
-      items: (cancelOpen(opp) ? [cancelItemOf(opp)?.todo, ...complianceOf(opp, r, { now }).filter((i) => i.key.startsWith('manager-'))].filter(Boolean) : [...(closing.has(opp.id) ? [closing.get(opp.id)] : []), ...(() => {
+      items: (cancelOpen(opp) ? [cancelItemOf(opp)?.todo, ...complianceOf(opp, r, { now }).filter((i) => i.key.startsWith('manager-'))].filter(Boolean) : lateOpen(opp) || lateDone(opp) ? complianceOf(opp, r, { now }) : [...(closing.has(opp.id) ? [closing.get(opp.id)] : []), ...(() => {
         const u = opp.stage === 'cancelled' || sfStageClosed(opp.salesforce?.stage) ? [] : sfUpdatesOf(opp, { ownerName: se.name, now });
         return u.length ? [{ level: 'warn', key: 'sf-update', text: `Update Salesforce: ${u.map((x) => x.field).join(', ')}`, action: 'Kendra has the values ready to copy (SFDC data → Update in Salesforce)', tab: 'sfdc' }] : [];
       })(), ...stageTodos(opp, se), ...trialTodos(opp), ...sfTodos(opp, se, now), ...complianceOf(opp, r, { now, sharedWith: sharedSfOf(opp) })]).map((i) => ({ ...i, link: linkTo(`opp/${opp.id}/${i.tab}`) })).flatMap((i) => todoMarked(opp, i, now)),

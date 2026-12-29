@@ -1,6 +1,7 @@
 // One opportunity, from discovery to the outcome: the micro view a manager drills into and the SE works in.
 import { contactFields, wireContact, takeContact } from './contact.js';
 import { cancelPanel, wireCancel } from './pov-cancel.js';
+import { latePanel, wireLate } from './late-pov.js';
 import { oppTitle, oppSub, $, $$, esc, fmt, api, pngFromSvg, state, can, ago, when, day, tc, toast, attempt, download, copy, openDialog, closeDialog, formData, HEALTH, sevBar, sevLegend, progressBar, ring, scanTypeBadge, stageBadge, daysBadge, alertList, table, peopleOptions, reloadPeople, ask, quarterSelect, quarterLabel, acvText, acvInput, typeahead } from '../core.js';
 
 const AM_ROLES = ['Account manager', 'Checkmarx sponsor'];
@@ -229,11 +230,12 @@ function nextAction(d) {
   const r = d.row;
   if (o.stage === 'cancelled') return { key: 'revive', label: 'Revive the POV' };
   if (d.cancel?.open && (d.cancel.explainedAt ? d.cancel.canCancel : d.cancel.canExplain)) return { key: 'pov-cancel', label: d.cancel.explainedAt ? 'Read why it was cancelled' : 'Explain the cancelled task' };
+  if (d.late?.open) return { key: 'late-pov', label: 'Say what happened' };
   if (state.session.user.id === o.ownerId && (o.managerNotes ?? []).some((n) => !n.done)) return { key: 'manager-note', label: 'Do what your manager asked' };
   if (!o.sfTaskUrl && state.session.user.role !== 'admin' && !['won', 'lost'].includes(o.stage)) return { key: 'sf-task', label: 'Add the SFDC task link' };
   if (o.povResult === 'successful' && !['won', 'lost', 'cancelled'].includes(o.stage)) return { key: 'share', label: 'Share the results' };
   if (o.stage === 'completed' && !o.povResult) return { key: 'result', label: 'Record the result' };
-  if (!r.progress.total) return { key: 'add-caps', label: 'Add success criteria' };
+  if (!r.progress.total && !(d.late?.done && o.stage === 'completed')) return { key: 'add-caps', label: 'Add success criteria' };
   if (['pov', 'technical'].includes(o.stage) && !o.tenant) return { key: 'connect', label: 'Connect the tenant' };
   if (o.stage === 'pov' && (r.daysLeft !== null && r.daysLeft <= 0 || (r.progress.must && r.progress.mustMet === r.progress.must))) return { key: 'result', label: 'Complete the POV' };
   return { key: 'note', label: 'Add a note' };
@@ -241,6 +243,7 @@ function nextAction(d) {
 async function doFix(key, gap = null) {
   if (key === 'revive') return revivePov();
   if (key === 'pov-cancel') return showCancelled();
+  if (key === 'late-pov') return showPanel('#latePov');
   if (key === 'sf-task') return addTaskLink();
   if (key === 'manager-note') return document.querySelector('.mnotes')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   if (key === 'connect') return connectTenant();
@@ -258,8 +261,10 @@ async function doFix(key, gap = null) {
   if (key === 'result') return completePov();
   if (key.startsWith('go-')) location.hash = tabHref(key.slice(3));
 }
-function showCancelled() {
-  const p = $('#povCancelled');
+const showCancelled = () => showPanel('#povCancelled');
+/** Brings a panel of the Overview into view, ready to type in. */
+function showPanel(sel) {
+  const p = $(sel);
   if (!p) return (location.hash = tabHref('overview'));
   p.scrollIntoView({ behavior: 'smooth', block: 'start' });
   p.querySelector('input, textarea, button')?.focus({ preventScroll: true });
@@ -407,6 +412,7 @@ function overview(d) {
   ${o.stage === 'completed' && !o.povResult && current.canEdit ? '<section class="panel"><div class="body row center"><span style="flex:1">The POV is complete. Was it successful?</span><button class="btn primary" data-result="successful">Successful</button><button class="btn" data-result="unsuccessful">Not successful</button></div></section>' : ''}
   <div class="layout"><div class="stack">
     ${cancelPanel(d)}
+    ${latePanel(d)}
     ${blockerPanel(d)}
     ${managerNotesPanel(d)}
     <section class="panel"><div class="head"><h3>To do</h3><span class="small muted">${shown.length ? `${shown.length} thing${shown.length > 1 ? 's' : ''}` : ''}</span></div>
@@ -1566,6 +1572,7 @@ const WIRES = {
     }
     wireManagerNotes(main);
     wireCancel(main, current, rerender);
+    wireLate(main, current, rerender);
     on(main, '[data-fix]', (b) => doFix(b.dataset.fix));
     const box = $('#summary');
     const state_ = $('#sumState');

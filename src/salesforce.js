@@ -35,6 +35,8 @@ export const SF_FIELDS = {
   subject: ['subject', 'task subject'],
   taskId: ['activity id', 'task id', 'activity: activity id', 'task: task id', 'classic url', 'task: classic url', 'activity: classic url'],
   taskStatus: ['status', 'task status'],
+  // What the SE wrote on the POV task (Salesforce calls the task's description "Comments"; "Full Comments" is not cut short).
+  taskComments: ['full comments', 'comments', 'task comments', 'activity comments', 'task description'],
   se: ['assigned to: full name', 'assigned to', 'solution engineer', 'sales engineer'],
   closeQuarter: ['closed quarter', 'close quarter', 'fiscal period'],
   startDate: ['start date'],
@@ -93,7 +95,7 @@ export function isTrialsReport(columns, name = '') {
   if (/meddic|pov report/i.test(name)) return false;
   return columns.includes('trialStatus') && !columns.some((k) => MEDDIC_KEYS.includes(k)) && !columns.some((k) => ['subject', 'taskId', 'taskStatus'].includes(k));
 }
-const TEXT_KEYS = ['trialStatus', 'ownerRole', 'leadSource', 'stage', 'forecast', 'nextStep', 'owner', 'type', 'subject', 'taskStatus', 'se', 'techStatus', 'scm', 'ide', 'bugTracking', 'dashboard', 'build', 'languages', 'successMet', 'primarySolution', 'secondarySolution', 'painPoints', 'compelling', 'painMetrics', 'priorities', 'champion', 'useCases', 'ciso', 'dtChampion', 'economicBuyer'];
+const TEXT_KEYS = ['trialStatus', 'ownerRole', 'leadSource', 'stage', 'forecast', 'nextStep', 'owner', 'type', 'subject', 'taskStatus', 'taskComments', 'se', 'techStatus', 'scm', 'ide', 'bugTracking', 'dashboard', 'build', 'languages', 'successMet', 'primarySolution', 'secondarySolution', 'painPoints', 'compelling', 'painMetrics', 'priorities', 'champion', 'useCases', 'ciso', 'dtChampion', 'economicBuyer'];
 
 // What each MEDDIC field must hold to count. People: a name (one or more words, letters, not "TBD"); the rest: real
 // detail, so a word or two, a placeholder or a copy of another field does not count.
@@ -355,8 +357,8 @@ export function taskTenantFlags(sf, tenant, { now = Date.now() } = {}) {
   return out;
 }
 const looseName = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[^a-z]/g, '');
-export const SF_LABELS = { stage: 'Stage', amount: 'Amount', closeDate: 'Close date', probability: 'Probability', forecast: 'Forecast', nextStep: 'Next step', owner: 'Owner', type: 'Type', lastActivity: 'Last activity', taskStatus: 'POV task status', se: 'SE', closeQuarter: 'Closed quarter', startDate: 'POV start', endDate: 'POV end', primarySolution: 'Primary solution', secondarySolution: 'Secondary solution', acvNew: 'ACV new business', acvUpsell: 'ACV upsell', acvRenewal: 'ACV renewal', techStatus: 'Technical status', painPoints: 'Customer pain points', compelling: 'Compelling event', painMetrics: 'Pain metrics', priorities: 'Strategic priorities', champion: 'Potential champion', useCases: 'Technical use cases', demos: 'Solution demos', ciso: 'CISO', dtChampion: 'D&T champion', economicBuyer: 'Economic buyer' };
-const LONG = new Set(['techStatus', 'painPoints', 'priorities', 'painMetrics', 'useCases', 'nextStep']);
+export const SF_LABELS = { stage: 'Stage', amount: 'Amount', closeDate: 'Close date', probability: 'Probability', forecast: 'Forecast', nextStep: 'Next step', owner: 'Owner', type: 'Type', lastActivity: 'Last activity', taskStatus: 'POV task status', taskComments: 'POV task comments', se: 'SE', closeQuarter: 'Closed quarter', startDate: 'POV start', endDate: 'POV end', primarySolution: 'Primary solution', secondarySolution: 'Secondary solution', acvNew: 'ACV new business', acvUpsell: 'ACV upsell', acvRenewal: 'ACV renewal', techStatus: 'Technical status', painPoints: 'Customer pain points', compelling: 'Compelling event', painMetrics: 'Pain metrics', priorities: 'Strategic priorities', champion: 'Potential champion', useCases: 'Technical use cases', demos: 'Solution demos', ciso: 'CISO', dtChampion: 'D&T champion', economicBuyer: 'Economic buyer' };
+const LONG = new Set(['techStatus', 'taskComments', 'painPoints', 'priorities', 'painMetrics', 'useCases', 'nextStep']);
 
 const MAX_ROWS = 20_000;
 
@@ -644,7 +646,7 @@ export const taskKindOf = (subject) => {
 };
 /** A task Salesforce has as done. */
 export const taskDone = (status) => /^(completed?|done|closed)/i.test(String(status ?? '').trim());
-const TASK_FIELDS = ['subject', 'taskId', 'taskStatus', 'startDate', 'endDate'];
+const TASK_FIELDS = ['subject', 'taskId', 'taskStatus', 'taskComments', 'startDate', 'endDate'];
 
 /**
  * The POV report has one row per activity task, so an opportunity can come several times: its POV / POC task (subject

@@ -711,3 +711,7 @@ a.btn.disabled { pointer-events: none; opacity: .5; }
 .pc-facts dt { color: var(--muted); }
 .pc-facts dd { margin: 0; overflow-wrap: anywhere; }
 .pc-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.pc-late { border-left-color: var(--warn, #d90); }
+.pc-radios { display: flex; gap: 20px; }
+.pc-radio { display: inline-flex; align-items: center; gap: 6px; }
+.pc-radio input { width: auto; min-height: 0; margin: 0; }

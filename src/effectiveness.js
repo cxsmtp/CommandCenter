@@ -7,6 +7,7 @@
  *                          date, records up to date. No total and no weights.
  *   streak(state, ok, day) days in a row with every POV up to date, and the badges reached on the way
  */
+import { lateDone, lateItem, lateOpen } from './late-pov.js';
 import { STAGES, sfLockedKeys } from './opportunities.js';
 import { opportunityIdOf } from './salesforce.js';
 import { isVia, viaName, partnerPeople } from './partner.js';
@@ -46,12 +47,23 @@ function lastWritten(opp) {
 
 const held = (s, today) => s.date <= today && (s.status === 'done' || Boolean(s.notes || s.did));
 
+/** What the SE's manager asked for on a POV, not done yet. */
+function managerItems(opp, today) {
+  return (opp.managerNotes ?? []).filter((x) => !x.done).map((n) => {
+    const late = n.due && n.due < today;
+    return { level: late || !n.due || n.due <= today ? 'bad' : 'warn', key: `manager-${n.id}`, text: `${n.byName || 'Your manager'} asked${n.due ? ` (by ${n.due}${late ? ', overdue' : ''})` : ''}: “${n.text.slice(0, 160)}”`, action: 'Do what your manager asked, then mark it done', tab: 'overview' };
+  });
+}
+
 /**
  * What the SE has to put right on one POV today: [{ key, text, action, tab, level }], most serious first.
  * `tab` is where on the POV page it is done (overview · criteria · tenant · notes · email · report).
  */
 export function compliance(opp, row = {}, { now = Date.now(), sharedWith = [] } = {}) {
   if (!OPEN.includes(opp.stage) || opp.insightsOff) return [];
+  // Added to Kendra too late to follow (src/late-pov.js): only what happened, and what the manager asked.
+  const late = lateOpen(opp);
+  if (late || lateDone(opp)) return [...(late ? [lateItem(opp)] : []), ...managerItems(opp, dayOf(now))];
   const out = [];
   const add = (level, key, text, action, tab = 'overview') => out.push({ level, key, text, action, tab });
   const today = dayOf(now);
@@ -97,10 +109,7 @@ export function compliance(opp, row = {}, { now = Date.now(), sharedWith = [] } 
     } else if (!(opp.stakeholders ?? []).some((x) => x.side === 'customer' && x.email)) add('warn', 'stakeholder', 'No customer contact with an email', 'Add the champion and decision makers', 'email');
   }
   // What the SE's manager asked for on this POV, not done yet.
-  for (const n of (opp.managerNotes ?? []).filter((x) => !x.done)) {
-    const late = n.due && n.due < today;
-    add(late || !n.due || n.due <= today ? 'bad' : 'warn', `manager-${n.id}`, `${n.byName || 'Your manager'} asked${n.due ? ` (by ${n.due}${late ? ', overdue' : ''})` : ''}: “${n.text.slice(0, 160)}”`, 'Do what your manager asked, then mark it done', 'overview');
-  }
+  out.push(...managerItems(opp, today));
   const overdueTasks = (opp.tasks ?? []).filter((t) => !t.done && t.due && t.due < today);
   if (overdueTasks.length) add('warn', 'tasks', `${overdueTasks.length} overdue task${overdueTasks.length > 1 ? 's' : ''}: ${overdueTasks.slice(0, 2).map((t) => t.title).join(', ')}`, 'Close them or give them a new date', 'notes');
   if (opp.stage === 'completed' && !opp.povResult) add('bad', 'result', 'The POV is complete but its result is not recorded', 'Record whether the POV was successful', 'report');
@@ -145,7 +154,9 @@ export function effectiveness(list, { now = Date.now() } = {}) {
   const line = (part, opp, ok, text) => parts[part].push({ id: opp.id, customer: opp.customer, name: opp.name ?? '', ok: Boolean(ok), text });
   for (const { opp, row } of list) {
     if (opp.insightsOff) continue;
-    if (opp.stage === 'pov') {
+    // Added too late to follow: its meetings, notes and dates say nothing of the SE's work.
+    const late = lateOpen(opp) || Boolean(opp.late?.done);
+    if (opp.stage === 'pov' && !late) {
       const st = row?.status;
       const notMine = (st?.blockers ?? []).some((b) => NOT_THE_SE.has(b.key));
       if (!notMine) line('schedule', opp, st?.key !== 'behind', st?.key === 'behind' ? st.reasons[0] : st?.label ?? '');
@@ -158,7 +169,7 @@ export function effectiveness(list, { now = Date.now() } = {}) {
       const since = last ? daysBetween(last, today) : null;
       line('notes', opp, since !== null && since <= 7, since === null ? 'Nothing written yet' : since === 0 ? 'Written today' : `Last written ${since} day${since === 1 ? '' : 's'} ago`);
     }
-    if (['completed', 'won', 'lost'].includes(opp.stage) && opp.endDate) {
+    if (['completed', 'won', 'lost'].includes(opp.stage) && opp.endDate && !late) {
       const at = closedAt(opp);
       if (at && now - Date.parse(at) <= 182 * DAY) {
         const end = agreedEnd(opp);
@@ -227,7 +238,7 @@ export const GUIDE = [
   { key: 'manager', title: 'What your manager asked', how: 'On the POV’s Overview: do it, then mark it done.', prefixes: ['manager-'] },
   { key: 'dates', title: 'Keep the dates true', how: 'Start a planned POV on its day; complete a running one by its end date, or move the date with the reason.', keys: ['start-late', 'overdue'] },
   { key: 'tasks', title: 'Your tasks', how: 'Close them, or give them a new date (Notes & tasks).', keys: ['tasks'] },
-  { key: 'close', title: 'At the end', how: 'Complete the POV, record its result and share the results (Results). Then raise a support case to have the tenant disabled: it does not go on after the POV closes, unless it becomes the customer’s production tenant (say so on the to-do). A licence ending during the POV is fine: hold the closure call after.', keys: ['pov-cancel', 'pov-cancel-wait', 'result', 'tenant-close', 'won-lost-open', 'won-lost-tenant', 'trial-closed', 'sf-stage-closed'] },
+  { key: 'close', title: 'At the end', how: 'Complete the POV, record its result and share the results (Results). Then raise a support case to have the tenant disabled: it does not go on after the POV closes, unless it becomes the customer’s production tenant (say so on the to-do). A licence ending during the POV is fine: hold the closure call after.', keys: ['late-pov', 'pov-cancel', 'pov-cancel-wait', 'result', 'tenant-close', 'won-lost-open', 'won-lost-tenant', 'trial-closed', 'sf-stage-closed'] },
 ];
 export const guideStepOf = (key) => GUIDE.find((s) => s.keys?.includes(key) || s.prefixes?.some((p) => key.startsWith(p)))?.key ?? 'other';
 
