@@ -4,7 +4,7 @@
  * database would only add moving parts.
  *
  * Self-repair: a collection that cannot be read (damaged, cut short, changed by hand) is restored from its previous
- * copy, else from the newest backup that holds it; each repair is recorded and shown under Settings → System.
+ * copy, else from the newest backup that holds it; each repair is recorded and shown under Settings → Health, slow spots & backups.
  */
 import fs from 'node:fs';
 import path from 'node:path';

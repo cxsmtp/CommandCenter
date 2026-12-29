@@ -2,6 +2,11 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.249 · 2026-12-29
+
+- **Tenants are read every 8 hours, as the owner asked.** Once, an instance still on the old 30-minute interval moves to 480 minutes. An instance that chose another interval keeps it. The change is in the audit log, and Settings → General can change it again at any time.
+- **Slow spots are easier to find.** The Settings page "Backups & health" is now "Health, slow spots & backups", and the emails and notes that pointed to "Settings → System" name it.
+
 ## 1.0.248 · 2026-12-29
 
 - **Refresh on a POV reads only that POV's tenant.** The top bar's Refresh, on a POV's page or with one open in the drawer, reads just that tenant (and says so if the POV has no tenant). Elsewhere it still reads every tenant. The Tenant tab's own Refresh now is unchanged.

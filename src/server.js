@@ -312,6 +312,18 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   // The audit trail: every change (kept for good) and every request (kept CC_ACCESS_DAYS days), chained and encrypted.
   const trail = new Trail({ dataDir, vault: db.vault });
   const audit = new Audit(db, trail);
+  // Tenants read every 8 hours (2026-12, asked by the owner): once, an organisation still on the old 30-minute default
+  // moves to 480 minutes. One that chose another interval keeps it; the change is in the audit log.
+  {
+    const all = db.read('settings', {});
+    if (!all.read8h) {
+      const was = all.refreshMinutes;
+      if (was === undefined || was === 30) all.refreshMinutes = 480;
+      all.read8h = true;
+      db.write('settings', all);
+      if (was === 30) audit.record({ id: '', name: 'Kendra' }, 'settings', 'Tenant read interval: 30 → 480 minutes (every 8 hours), once, as the owner asked');
+    }
+  }
   // Each entry carries the request it came from, so an action and the fields it changed read as one (src/audit-view.js).
   audit.ridOf = () => acting.getStore()?.rid;
   // Every change to the data, field by field (src/changes.js): who made it (the request it came from, else Kendra

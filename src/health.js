@@ -1,5 +1,5 @@
 /**
- * Self-correction and the health checks behind Settings → System.
+ * Self-correction and the health checks behind Settings → Health, slow spots & backups.
  *
  * Every minute the watchdog looks at the server and fixes what it can by itself:
  *   - tenant reading stalled (no read finished for three intervals while tenants are due): the reader is restarted;
@@ -124,8 +124,8 @@ export function healthChecks({ db, backups, monitor, audit, updater, watchdog, v
   else add('backup', 'Backups', 'ok', `${list.length} kept, the newest checked and readable (${new Date(auto.at).toUTCString().slice(5, 22)} UTC). Every ${hours} h.`);
   const pulled = pull?.last?.at ? Date.now() - Date.parse(pull.last.at) : null;
   if (!backups.offsite && pull?.hash && pulled !== null && pulled <= 36 * 3_600_000) add('offsite', 'Copy off the server', 'ok', `The newest backup was copied to another machine (${pull.last.ip}) ${Math.max(1, Math.round(pulled / 3_600_000))} h ago.`);
-  else if (!backups.offsite && pull?.hash) add('offsite', 'Copy off the server', pulled === null ? 'warn' : 'bad', pulled === null ? 'Copying to another machine is on, but it has not taken a copy yet.' : `The other machine last took a copy ${Math.round(pulled / 3_600_000)} h ago.`, 'On that machine, run the script by hand and look at its log (Settings → Backups & health → Copy to another machine).');
-  else if (!backups.offsite) add('offsite', 'Copy off the server', 'warn', 'Backups are only on this server’s disk.', 'Copy them to another machine: Settings → Backups & health → Copy to another machine (an Ubuntu server takes a copy by itself every day).');
+  else if (!backups.offsite && pull?.hash) add('offsite', 'Copy off the server', pulled === null ? 'warn' : 'bad', pulled === null ? 'Copying to another machine is on, but it has not taken a copy yet.' : `The other machine last took a copy ${Math.round(pulled / 3_600_000)} h ago.`, 'On that machine, run the script by hand and look at its log (Settings → Health, slow spots & backups → Copy to another machine).');
+  else if (!backups.offsite) add('offsite', 'Copy off the server', 'warn', 'Backups are only on this server’s disk.', 'Copy them to another machine: Settings → Health, slow spots & backups → Copy to another machine (an Ubuntu server takes a copy by itself every day).');
   else if (auto && auto.offsite === false) add('offsite', 'Copy off the server', 'bad', `The newest backup is not in ${backups.offsite}.`, 'Check the share is mounted and writable.');
   else add('offsite', 'Copy off the server', 'ok', `Each backup is also copied to ${backups.offsite}.`);
 

@@ -352,7 +352,7 @@ body.drawer-open .layout-list .table-wrap { overflow-x: auto; }
 @media (prefers-reduced-motion: reduce) { .drawer { animation: none; } }
 
 
-/* Settings → System & backups */
+/* Settings → Health, slow spots & backups & backups */
 .sys-head { border-left: 4px solid var(--ok); } .sys-head.warn { border-left-color: var(--warn); } .sys-head.bad { border-left-color: var(--bad); }
 .sys-dot { width: 14px; height: 14px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 6px color-mix(in srgb, var(--ok) 18%, transparent); flex: none; }
 .sys-dot.warn { background: var(--warn); box-shadow: 0 0 0 6px color-mix(in srgb, var(--warn) 18%, transparent); }

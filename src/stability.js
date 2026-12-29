@@ -163,7 +163,7 @@ export class AdminAlerts {
     db.write('alerts', st);
     const to = this.#o.admins();
     if (!mails.length || !to.length || !mailer.configured) return { sent: 0, mails };
-    await mailer.send({ to: to.join(', '), subject: `${this.#o.org}: ${mails.length === 1 ? mails[0].split(' — ')[0] : `${mails.length} things about the server`}`, body: `${mails.join('\n\n')}\n\nSettings → System shows every check.\n— Kendra` });
+    await mailer.send({ to: to.join(', '), subject: `${this.#o.org}: ${mails.length === 1 ? mails[0].split(' — ')[0] : `${mails.length} things about the server`}`, body: `${mails.join('\n\n')}\n\nSettings → Health, slow spots & backups shows every check.\n— Kendra` });
     return { sent: 1, mails };
   }
 }
@@ -245,7 +245,7 @@ export class ErrorLog {
 
 /**
  * The slow spots of the last 24 hours as text: the causes, the longest stalls with what most likely caused each and
- * what was measured, and technical lines to copy. Used by the daily email and by Settings → System (Copy).
+ * what was measured, and technical lines to copy. Used by the daily email and by Settings → Health, slow spots & backups (Copy).
  */
 export function slowSpotsText(now = Date.now()) {
   const day = stallsSince(now - 86_400_000);

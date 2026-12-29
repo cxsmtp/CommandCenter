@@ -32,7 +32,7 @@ const TABS = [
   ['People', [['people', 'People', ALL], ['teams', 'Teams', ALL], ['dailymail', 'Daily emails', ALL], ['targets', 'Targets', ALL], ['roles', 'Roles & permissions', () => can('roles.manage')], ['signin', 'Sign-in', MANAGE]]],
   ['POVs', [['capabilities', 'Capabilities & criteria', ALL], ['presentations', 'Presentation templates', () => can('templates.manage')], ['salesforce', 'Salesforce', MANAGE], ['meddic', 'Get Salesforce data', () => MANAGE() || can('opps.edit.team')]]],
   ['Records', [['audit', 'Audit log', () => can('audit.view')]]],
-  ['System', [['general', 'General', MANAGE], ['branding', 'Branding', MANAGE], ['email', 'Email (SMTP)', MANAGE], ['sso', 'Single sign-on', MANAGE], ['linked', 'Linked apps', MANAGE], ['https', 'HTTPS & network', MANAGE], ['updates', 'Updates', MANAGE], ['backups', 'Backups & health', MANAGE], ['help', 'Get help', ALL], ['about', 'About', ALL]]],
+  ['System', [['general', 'General', MANAGE], ['branding', 'Branding', MANAGE], ['email', 'Email (SMTP)', MANAGE], ['sso', 'Single sign-on', MANAGE], ['linked', 'Linked apps', MANAGE], ['https', 'HTTPS & network', MANAGE], ['updates', 'Updates', MANAGE], ['backups', 'Health, slow spots & backups', MANAGE], ['help', 'Get help', ALL], ['about', 'About', ALL]]],
 ];
 /** The Settings pages this person may open, for the search (Ctrl K): [key, title, group]. */
 export const settingsPages = () => TABS.flatMap(([g, items]) => items.filter(([, , ok]) => ok()).map(([k, l]) => [k, l, g]));
@@ -1187,7 +1187,7 @@ async function dailyMailPage(body) {
   });
   $('#dmRun').addEventListener('click', async () => {
     const r = await attempt(() => api('/daily-mail/run', { method: 'POST', body: {} }));
-    if (r) toast(r.skipped ? `Not sent: ${r.skipped}` : `${r.sent} email${r.sent === 1 ? '' : 's'} sent${r.failed?.length ? `, ${r.failed.length} not sent (see Backups & health)` : ''}`);
+    if (r) toast(r.skipped ? `Not sent: ${r.skipped}` : `${r.sent} email${r.sent === 1 ? '' : 's'} sent${r.failed?.length ? `, ${r.failed.length} not sent (see Health, slow spots & backups)` : ''}`);
   });
   for (const c of body.querySelectorAll('[data-mgr]')) c.addEventListener('change', async () => {
     const r = await attempt(() => api('/daily-mail/team', { method: 'PUT', body: { managerId: c.dataset.mgr, on: c.checked } }));
