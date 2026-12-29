@@ -443,7 +443,7 @@ body.drawer-open { overflow: hidden; }
 .pov .who .warn-t { color: var(--warn); }
 .task-link:hover, .task-link:focus-visible { text-decoration-thickness: 2px; }
 
-/* Portfolio tabs: in progress, planned & on hold, completed & cancelled. */
+/* Portfolio tabs: in progress, planned & on hold, completed, cancelled. */
 .ptabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 4px 0 12px; overflow-x: auto; }
 .ptabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 14px; font: inherit; color: var(--muted); cursor: pointer; white-space: nowrap; }
 .ptabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }

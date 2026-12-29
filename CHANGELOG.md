@@ -2,6 +2,11 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.255 · 2026-12-29
+
+- **Portfolio: a tab for cancelled POVs.** Cancelled POVs have their own tab, each with the reason it was cancelled; Completed keeps the completed, won and lost ones.
+- The status at the end of each Portfolio row no longer spills out of its badge.
+
 ## 1.0.254 · 2026-12-29
 
 - **POVs added to Kendra late.** A POV added 14 days or more after its POV task started (or after the task ended), with no tenant, notes or meetings in Kendra, is no longer asked for its meetings, tenant, criteria and missing details. The SE gives the reason, says what happened and whether it was successful, and marks it as done: the POV is completed and nothing more is asked of it. If it is still running, one button follows it as any other POV.

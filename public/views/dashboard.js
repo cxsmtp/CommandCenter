@@ -169,7 +169,8 @@ const isManager = () => ['team_lead', 'leader', 'vp', 'admin'].includes(state.se
 const PTABS = [
   ['progress', 'In progress', (r) => r.stage === 'pov'],
   ['planned', 'Planned & on hold', (r) => ['first_call', 'discovery', 'technical', 'on_hold'].includes(r.stage)],
-  ['done', 'Completed & cancelled', (r) => ['completed', 'won', 'lost', 'cancelled'].includes(r.stage)],
+  ['done', 'Completed', (r) => ['completed', 'won', 'lost'].includes(r.stage)],
+  ['cancelled', 'Cancelled', (r) => r.stage === 'cancelled'],
   // Once an Admin or a manager turns the MEDDIC gate on: the POVs it holds (MEDDIC not acceptable, customers disabled).
   ['gated', 'MEDDIC gate', (r) => ['block', 'stale', 'override'].includes(r.gate?.state)],
   // Hygiene, for managers to discuss: won or lost, yet the POV is still open or its tenant still active.
