@@ -76,3 +76,12 @@ test('a follow-up email is logged like a meeting but never gets an invite', asyn
   const opp = { customer: 'Northwind', sessions: [{ id: 'a', type: 'checkpoint', date: '2027-01-05', title: 'Follow-up meeting' }, { id: 'b', type: 'followup_email', date: '2027-01-08', title: 'Follow-up email' }] };
   assert.deepEqual(upcoming(opp, '2027-01-01').map((s) => s.id), ['a']);
 });
+
+test('converting check-ins: in each week the second empty check-in becomes a follow-up email; one with any details never changes', async () => {
+  const { followupSplit } = await import('../src/opportunities.js');
+  const c = (id, date, extra = {}) => ({ id, type: 'checkpoint', date, title: 'Check-in call', ...extra });
+  // Week of 4 Jan 2027: Tue + Fri; week of 11 Jan: Mon + Thu, the Thu one has notes; week of 18 Jan: one with attendees, one with its own title.
+  const sessions = [c('a', '2027-01-05'), c('b', '2027-01-08'), c('c', '2027-01-11'), c('d', '2027-01-14', { notes: 'agenda sent' }), c('e', '2027-01-18', { attendees: 'Ann' }), c('f', '2027-01-21', { title: 'Pipeline review' }), c('g', '2026-12-20')];
+  assert.deepEqual(followupSplit(sessions, '2027-01-01'), ['b']);
+  assert.deepEqual(followupSplit([...sessions, { id: 'x', type: 'followup_email', date: '2027-01-06' }], '2027-01-01'), [], 'a week that has its follow-up email already is left alone');
+});

@@ -2,6 +2,11 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.245 · 2026-12-29
+
+- **POVs planned before can switch to a follow-up meeting and a follow-up email each week.** On the Meetings tab, "Make N check-ins follow-up emails" shows only when there is something to convert, and asks first. In each week the first check-in stays a meeting (named Follow-up meeting) and the next becomes a Follow-up email.
+- **Only empty check-ins change.** Past check-ins are never touched, and neither is any check-in with details: notes, what was done, next steps, follow-ups, attendees, its own title, or notes already sent. Weeks that already have a follow-up email are left alone too. Each conversion is recorded in the POV's history and in the audit log.
+
 ## 1.0.244 · 2026-12-29
 
 - **Each week of a POV plan has a follow-up meeting and a follow-up email.** These replace the two check-in calls. The SE logs whichever way they followed up, with what was done and what is next. A follow-up email is logged like a meeting and is asked for when it has no notes. It never gets a calendar invite, an "Email the notes" reminder, a place on the deck's or plan slide's sessions, or a count as a meeting held.

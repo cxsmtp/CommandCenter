@@ -1241,3 +1241,35 @@ export function isMuted(opp, now = Date.now()) {
   const u = opp?.mute?.until;
   return u === 'forever' || (u && Date.parse(u) > now);
 }
+
+/**
+ * The check-ins still to come of a POV planned before 1.0.244 (two "Check-in call" meetings a week), as a follow-up
+ * meeting and a follow-up email each week: in each week the first stays a meeting, the next ones become follow-up
+ * emails. Only check-ins in the future with no details at all are touched (hasDetails). Returns the ones that change.
+ */
+// A check-in with anything written on it (notes, what was done, next steps, follow-ups, attendees, its own title, notes
+// sent) is the SE's and is never converted.
+const GENERIC_CHECKIN = /^(check-in call|checkpoint|check-in|follow-up meeting)?$/i;
+export const hasDetails = (x) => Boolean(x.did || x.notes || x.theirNext || x.ourNext || x.followUps || x.attendees || x.notesSentAt || !GENERIC_CHECKIN.test(String(x.title ?? '').trim()));
+
+export function followupSplit(sessions, today = new Date().toISOString().slice(0, 10)) {
+  const weekOf = (d) => {
+    const t = new Date(`${d}T12:00:00Z`);
+    const monday = new Date(t.getTime() - ((t.getUTCDay() + 6) % 7) * 86_400_000);
+    return monday.toISOString().slice(0, 10);
+  };
+  const open = (sessions ?? [])
+    .filter((x) => x.type === 'checkpoint' && x.date >= today && x.status !== 'done' && !hasDetails(x))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const byWeek = new Map();
+  for (const x of open) byWeek.set(weekOf(x.date), [...(byWeek.get(weekOf(x.date)) ?? []), x]);
+  // A week that already has a follow-up email keeps all its check-ins as meetings.
+  const hasEmail = new Set((sessions ?? []).filter((x) => x.type === 'followup_email').map((x) => weekOf(x.date)));
+  const out = [];
+  for (const [week, list] of byWeek) {
+    if (list.length < 2 || hasEmail.has(week)) continue;
+    for (const x of list.slice(1)) out.push(x.id);
+  }
+  return out;
+}
+

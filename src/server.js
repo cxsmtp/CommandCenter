@@ -32,7 +32,7 @@ import { Users, ROLES, PERMISSIONS, DEFAULT_MATRIX, THEMES, validZone } from './
 import { Catalog, CATEGORIES, tenantFacts, evaluate, provingScans } from './catalog.js';
 import { HELPER_RULES, HELPER_VERSION, HELPER_MIN } from './sf-helper-rules.js';
 import { meddicSuggestions } from './meddic-suggest.js';
-import { Opportunities, SF_CLOSED, sfHeld, sfStageClosed, STAGES, CRITERION_STATUS, SESSION_TYPES, ftrOf, sfOppIdOf, sfLockedKeys, publicOpp, keepProof, track, criterionTimeline, progressOf, wordsOf, isMuted, povTeam, customerText } from './opportunities.js';
+import { Opportunities, SF_CLOSED, sfHeld, sfStageClosed, STAGES, CRITERION_STATUS, SESSION_TYPES, followupSplit, hasDetails, ftrOf, sfOppIdOf, sfLockedKeys, publicOpp, keepProof, track, criterionTimeline, progressOf, wordsOf, isMuted, povTeam, customerText } from './opportunities.js';
 import { Monitor } from './monitor.js';
 import { Mailer, TEMPLATES, draft, cleanMessage, toEml } from './mail.js';
 import { notesPdf, notesPdfName, notesMail } from './notes-pdf.js';
@@ -3581,6 +3581,26 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
           });
           return done();
         }
+      }
+      // ——— Check-ins still to come, as a follow-up meeting and a follow-up email each week (POVs planned before) ———
+      if (sub === 'split-followups' && (m === 'GET' || m === 'POST')) {
+        const opp = viewOpp(user, id);
+        const ids = followupSplit(opp.sessions);
+        if (m === 'GET') return send(res, 200, { count: ids.length, dates: (opp.sessions ?? []).filter((x) => ids.includes(x.id)).map((x) => x.date) });
+        if (!opps.canEdit(user, opp, s)) throw fail(403, 'You can view this opportunity but not change it.');
+        if (!ids.length) return done(opps.get(id));
+        const generic = /^(check-in call|checkpoint|check-in)$/i;
+        const changed = opps.mutate(user, id, s, (o) => {
+          for (const x of o.sessions ?? []) {
+            if (ids.includes(x.id)) {
+              x.type = 'followup_email';
+              if (!x.title || generic.test(x.title)) x.title = 'Follow-up email';
+            } else if (x.type === 'checkpoint' && x.date >= new Date().toISOString().slice(0, 10) && x.status !== 'done' && !hasDetails(x) && generic.test(x.title ?? '')) x.title = 'Follow-up meeting';
+          }
+          (o.history ??= []).push({ at: new Date().toISOString(), by: user.id, what: `Made ${ids.length} check-in${ids.length === 1 ? '' : 's'} still to come follow-up emails (a follow-up meeting and a follow-up email each week)` });
+        });
+        audit.record(user, 'opportunity', `"${opp.customer}": ${ids.length} check-in${ids.length === 1 ? '' : 's'} still to come made follow-up emails`, { id });
+        return done(changed ?? opps.get(id));
       }
       // ——— A meeting's notes: the PDF, the email that sends it, and "sent" (which ends the reminder) ———
       if (sub === 'sessions' && parts[3] && ['pdf', 'mail', 'sent'].includes(parts[4])) {

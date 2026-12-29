@@ -1327,7 +1327,7 @@ function unsentBanner(d) {
 }
 function sessions(d) {
   const list = [...(d.opportunity.sessions ?? [])].sort((a, b) => b.date.localeCompare(a.date));
-  return `<div class="toolbar"><span class="muted small">Discovery calls, technical sessions, workshops, follow-ups (a meeting or an email: log whichever you did) and the readout.</span><span class="spacer"></span>${(d.opportunity.sessions ?? []).some((x) => x.status !== 'done' && x.date >= new Date().toISOString().slice(0, 10)) ? '<button class="btn" data-act="invites">Calendar invites</button>' : ''}${current.canEdit ? '<button class="btn primary" data-act="add-session">Session</button>' : ''}</div>
+  return `<div class="toolbar"><span class="muted small">Discovery calls, technical sessions, workshops, follow-ups (a meeting or an email: log whichever you did) and the readout.</span><span id="splitSlot"></span><span class="spacer"></span>${(d.opportunity.sessions ?? []).some((x) => x.status !== 'done' && x.date >= new Date().toISOString().slice(0, 10)) ? '<button class="btn" data-act="invites">Calendar invites</button>' : ''}${current.canEdit ? '<button class="btn primary" data-act="add-session">Session</button>' : ''}</div>
     <div class="list">${list.map((x) => `<div class="item"><div class="top"><div><b>${esc(x.title)}</b> <span class="badge">${esc(state.meta.sessionTypes[x.type] ?? x.type)}</span> ${(x.status || (x.date <= new Date().toISOString().slice(0, 10) ? 'done' : 'planned')) === 'done' ? '<span class="badge ok">Completed</span>' : '<span class="badge warn">Planned</span>'}</div><span class="small muted">${day(x.date)}</span></div>
       ${x.attendees ? `<div class="small muted">${esc(x.attendees)}</div>` : ''}
       ${x.did ? `<div style="margin-top:6px"><b class="small">What we did</b><div class="notes-box small">${esc(x.did)}</div></div>` : ''}
@@ -1738,6 +1738,23 @@ const WIRES = {
   },
   sessions(main, d) {
     on(main, '[data-act="add-session"]', () => editSession(null));
+    // A POV planned before the weekly follow-up email: its check-ins still to come can be split (asked first).
+    if (current.canEdit)
+      api(`/opportunities/${oid()}/split-followups`)
+        .then((r) => {
+          const slot = $('#splitSlot', main);
+          if (!slot || !r.count) return;
+          slot.innerHTML = `<button class="btn sm" data-act="split-followups">${r.count === 1 ? 'Make 1 check-in a follow-up email' : `Make ${r.count} check-ins follow-up emails`}</button>`;
+          slot.querySelector('button').addEventListener('click', async () => {
+            const yes = await ask(`Make ${r.count} of the check-ins still to come follow-up emails?`, {
+              title: 'A follow-up meeting and a follow-up email each week',
+              detail: `In each week the first check-in stays a meeting (named Follow-up meeting) and the next one becomes a Follow-up email, logged the same way but with no invite. Only check-ins in the future with no details on them change (any with notes, attendees, next steps or their own title stay as they are): ${r.dates.join(', ')}.`,
+              ok: 'Make them follow-up emails',
+            });
+            if (yes && (await attempt(() => api(`/opportunities/${oid()}/split-followups`, { method: 'POST', body: {} }), 'Check-ins split: a follow-up meeting and a follow-up email each week'))) rerender();
+          });
+        })
+        .catch(() => {});
     on(main, '[data-act="invites"]', () => invitesDialog());
     on(main, '[data-ics-session]', (b) => attempt(() => download(`/opportunities/${oid()}/calendar`, { sessionId: b.dataset.icsSession, time: '10:00', minutes: 60 }), 'Invite downloaded'));
     on(main, '[data-edit-session]', (b) => editSession(d.opportunity.sessions.find((x) => x.id === b.dataset.editSession)));
