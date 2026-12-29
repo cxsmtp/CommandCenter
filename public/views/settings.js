@@ -502,6 +502,9 @@ async function system(body) {
       ${h.checks.filter((c) => c.level === 'ok').map((c) => `<div class="ok-row" title="${esc(c.text)}"><span class="badge ok">Good</span><b>${esc(c.label)}</b><span class="small muted">${esc(c.text)}</span></div>`).join('')}
     </div></section>
 
+    <section class="panel" id="slowPanel"><div class="head"><h3>Slow spots</h3><span class="small muted">the last 24 hours: each time the server stopped answering for more than 2 s, and what most likely caused it</span><span class="spacer"></span><button class="btn" data-act="copy-slow">Copy</button></div>
+      <div class="body"><pre id="slowText" class="small" style="max-height:320px;overflow:auto;white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;margin:0">Reading…</pre></div></section>
+
     <div class="grid2 sys-pair">
     <section class="panel"><div class="head"><h3 title="Taken by itself every few hours, before every update and every restore. Each one is opened and checked when it is taken. Records stay encrypted and the key is never in a backup: keep the key safe somewhere else.">Backups <span class="small muted" style="text-transform:none;letter-spacing:0">ⓘ</span></h3><div class="row center"><a class="btn" href="/api/system/backup/download">Download the data (encrypted)</a><button class="btn" data-act="drill" title="Restore the newest backup into a scratch folder and read it back">Run a restore drill</button><button class="btn primary" data-act="backup">Back up now</button></div></div>
       <div class="table-wrap"><table><thead><tr><th>Taken</th><th>Why</th><th>Version</th><th class="n">Files</th><th class="n">Size</th><th>Check</th>${h.offsite ? '<th>Off the server</th>' : ''}<th></th></tr></thead><tbody>
@@ -521,6 +524,29 @@ async function system(body) {
   const again = () => system(body);
   pullPanel($('#pullBody', body));
   $('[data-act="recheck"]', body).addEventListener('click', again);
+  // Slow spots: the same text as the daily email, to copy and send to whoever looks after Kendra.
+  api('/system/slow')
+    .then((d) => {
+      const pre = $('#slowText', body);
+      if (pre) pre.textContent = d.text;
+    })
+    .catch((e) => {
+      const pre = $('#slowText', body);
+      if (pre) pre.textContent = e.message;
+    });
+  $('[data-act="copy-slow"]', body).addEventListener('click', async () => {
+    const t = $('#slowText', body)?.textContent ?? '';
+    try {
+      await navigator.clipboard.writeText(t);
+      toast('Slow spots copied: paste them where you need them');
+    } catch {
+      const r = document.createRange();
+      r.selectNodeContents($('#slowText', body));
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+      toast('Selected: press Ctrl+C (⌘C on a Mac) to copy');
+    }
+  });
   $('[data-act="backup"]', body).addEventListener('click', async () => (await attempt(() => api('/system/backup', { method: 'POST', body: {} }), 'Backup taken and checked')) && again());
   for (const b of $$('[data-verify]', body))
     b.addEventListener('click', async () => {

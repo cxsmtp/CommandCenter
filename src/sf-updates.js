@@ -71,6 +71,8 @@ export function techTagPlan(opp, sf = opp?.salesforce ?? {}) {
   for (const [k, v] of Object.entries(had)) if (!state.has(k)) state.set(k, v);
   const changed = [];
   const reasons = [];
+  // The fact behind each tag Kendra sets, for the "Why" next to the suggestion.
+  const facts = {};
   const judged = (k) => ['concern', 'no'].includes(state.get(k));
   const set = (k, v, why) => {
     if (state.get(k) === v) return;
@@ -78,26 +80,40 @@ export function techTagPlan(opp, sf = opp?.salesforce ?? {}) {
     if (why) changed.push(why);
   };
   const over = ['completed', 'won', 'lost'].includes(opp?.stage);
-  if (over) set('POV', opp?.povResult === 'unsuccessful' ? 'no' : 'done', opp?.povResult === 'unsuccessful' ? 'POV completed, not successful' : 'POV completed');
-  else if (!judged('POV')) set('POV', 'progress');
+  if (over) {
+    set('POV', opp?.povResult === 'unsuccessful' ? 'no' : 'done', opp?.povResult === 'unsuccessful' ? 'POV completed, not successful' : 'POV completed');
+    facts.POV = `the POV is ${opp.stage} in Kendra${opp?.povResult ? ` (result: ${opp.povResult})` : ''}`;
+  } else if (!judged('POV')) {
+    set('POV', 'progress');
+    facts.POV = `the POV is not finished${opp?.endDate ? ` (it ends ${opp.endDate})` : ''}`;
+  }
   if (over && opp?.povResult === 'unsuccessful') reasons.push('POV: not successful');
   // Demo is green once a Demo task the SE created is seen in Salesforce (whatever its status), and off (❌) while the
   // POV report, which holds Demo tasks, has none for the opportunity. Solution Demos (MEDDIC report) plays no part;
   // with no Demo task row in the report at all, Demo stays as the SE set it.
-  if (sf.demoTask) set('DEMO', 'done', 'demo done');
-  else if (sf.demoTask === null && state.get('DEMO') !== 'na') {
+  if (sf.demoTask) {
+    set('DEMO', 'done', 'demo done');
+    facts.DEMO = `a Demo task is in Salesforce${sf.demoTask.subject ? ` (“${sf.demoTask.subject}”${sf.demoTask.status ? `, ${sf.demoTask.status}` : ''})` : ''}`;
+  } else if (sf.demoTask === null && state.get('DEMO') !== 'na') {
     set('DEMO', 'no');
+    facts.DEMO = 'the POV report has Demo tasks, but none on this opportunity';
     reasons.push('Demo: no Demo task in Salesforce');
   }
   if (sf.rfpTask) {
     if (sf.rfpTask.done) set('RFP', 'done', 'RFP completed');
     else if (!judged('RFP')) set('RFP', 'progress');
+    facts.RFP = `the RFP task in Salesforce is ${sf.rfpTask.done ? 'completed' : sf.rfpTask.status ? `“${sf.rfpTask.status}”` : 'open'}`;
   }
-  if (hasApma(opp)) set('APMA', 'done', 'APMA done');
+  if (hasApma(opp)) {
+    set('APMA', 'done', 'APMA done');
+    facts.APMA = `the APMA is recorded in Kendra${opp.apma?.date ? ` (${opp.apma.date})` : ''}`;
+  }
   for (const [k, ids] of Object.entries(TECH_PROOF)) {
     const cs = (opp?.criteria ?? []).filter((c) => ids.includes(c.capabilityId || c.capRef) && c.status !== 'na');
     if (!cs.length) continue;
     const miss = cs.filter((c) => c.status === 'not_met');
+    const metN = cs.filter((c) => c.status === 'met').length;
+    if (cs.every((c) => c.status === 'met') || (over && miss.length)) facts[k] = `${metN} of ${cs.length} ${CODE_NAME[k]} criteria met in Kendra${miss.length ? `; not met: ${miss.slice(0, 2).map((c) => c.title).join(', ')}` : ''}`;
     if (cs.every((c) => c.status === 'met')) set(k, 'done', `${CODE_NAME[k]} proven in the POV`);
     else if (over && miss.length) {
       set(k, 'no');
@@ -105,7 +121,7 @@ export function techTagPlan(opp, sf = opp?.salesforce ?? {}) {
     }
   }
   const line = [...state].filter(([, v]) => v !== 'na').map(([k, v]) => `${CODE_NAME[k] ?? k}${TAG_MARK[v] ?? '🕓'}`).join(' ');
-  return { line, changed, reasons };
+  return { line, changed, reasons, facts };
 }
 /** The status line alone (see techTagPlan). */
 export const techTagLine = (opp, sf) => techTagPlan(opp, sf).line;
@@ -118,6 +134,16 @@ const withoutTags = (text) => {
 
 /** Tools of the Azure DevOps family: one "Azure DevOps (on-prem)" in Salesforce covers them all. */
 const AZURE_DEVOPS = /^azure\s*(devops|pipelines?|repos|boards|artifacts|test\s*plans|devops\s*server|tfs)\b|^(tfs|team\s*foundation)/i;
+
+/** Each tag that changes, from what to what, and the fact behind it: "Demo 🕓 → ❌: the POV report has … ". */
+function tagWhy(want, has, facts, retiredOn) {
+  const mark = (v) => TAG_MARK[v] ?? '🕓';
+  const parts = Object.entries(want)
+    .filter(([k, v]) => has[k] !== v)
+    .map(([k, v]) => `${CODE_NAME[k] ?? k} ${k in has ? `${mark(has[k])} → ` : ''}${mark(v)}: ${facts[k] ?? (k in has ? 'as Kendra records it' : 'missing from the line, added as not started yet')}`);
+  if (retiredOn.length) parts.push(`${retiredOn.join(', ')}: retired, taken off the line`);
+  return parts.join(' · ');
+}
 
 export function sfUpdatesOf(opp, { ownerName = '', now = Date.now() } = {}) {
   const sf = opp?.salesforce;
@@ -177,7 +203,7 @@ export function sfUpdatesOf(opp, { ownerName = '', now = Date.now() } = {}) {
         const next = [met.ourNext, ...open].filter(Boolean).map((x) => short(x, 80));
         line = `${techStamp(met.date, ownerName)} ${short(met.did || met.notes, 180)}${next.length ? ` Next: ${next.join('; ')}.` : ''}${why}`;
       } else if (plan.changed.length || why) line = `${techStamp(today, ownerName)} ${plan.changed.length ? `${plan.changed.join('; ')}.` : ''}${why}`.replace(/\s+/g, ' ').trim();
-      const reason = [newNote ? `${sfAt ? `Salesforce’s latest note is from ${sfAt}` : 'Salesforce has no dated note'}; Kendra has the ${met.title || 'meeting'} of ${met.date}` : '', tagsWrong ? `the tag line should read ${tags}${retiredOn.length ? ` (${retiredOn.join(', ')} retired)` : ''}` : ''].filter(Boolean).join('; ');
+      const reason = [newNote ? `${sfAt ? `Salesforce’s latest note is from ${sfAt}` : 'Salesforce has no dated note'}; Kendra has the ${met.title || 'meeting'} of ${met.date}` : '', tagsWrong ? tagWhy(want, has, plan.facts ?? {}, retiredOn) : ''].filter(Boolean).join('; ');
       out.push({ key: 'tech', field: 'Technical status and next steps', salesforce: sf.techStatus ?? '', kendra: [tags, line, body].filter((x) => String(x).trim()).join('\n'), why: reason });
     }
   }

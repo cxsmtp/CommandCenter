@@ -53,7 +53,7 @@ import { proofOf, scanFits } from './evidence.js';
 import { scopedProof, PROOF_VERSION } from './proof.js';
 import { demoOpportunity, demoScreenshot } from './deck-demo.js';
 import { canPreview, previewDeck, fingerprint, prunePreviews, previewProblem } from './deck-preview.js';
-import { lockDataDir, preflight, AdminAlerts, ErrorLog, verifyManifest } from './stability.js';
+import { lockDataDir, preflight, AdminAlerts, ErrorLog, verifyManifest, slowSpotsText } from './stability.js';
 import { readApma, cleanApma, forAnotherCustomer } from './apma.js';
 import { TOOLCHAIN, POV_ROLES, PLAN_DEFAULTS, DEVSECOPS, AM_ROLES } from './toolchain.js';
 import { gaps, rollups, dayReading, insightsMore, acvOnce } from './insights.js';
@@ -81,7 +81,7 @@ import { CxClient } from './cxone/client.js';
 import { deriveConnection, publicConnection, scrubText } from './cxone/endpoints.js';
 import { tenantColours } from '../public/tenant-colour.js';
 import { linkGet, peerCertificate, isCertError } from './link-fetch.js';
-import { track as busyTrack, startSampler, stopSampler } from './busy.js';
+import { track as busyTrack, startSampler, stopSampler, stallsSince } from './busy.js';
 
 // Whole calendar days from today (UTC) to a date: 27 Nov → 18 Dec is 21, whatever the hour.
 const daysTo = (date, now = Date.now()) => Math.round((Date.parse(`${String(date).slice(0, 10)}T00:00:00Z`) - Date.parse(`${new Date(now).toISOString().slice(0, 10)}T00:00:00Z`)) / 86_400_000);
@@ -2469,6 +2469,11 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     if (route === 'GET /system/health') {
       need(user, 'settings.manage');
       return send(res, 200, { checks: healthChecks({ db, backups: backupStore, monitor, audit, updater, watchdog, version: VERSION, certValidTo: certValidTo(), drill: db.read('drill', null), integrity, pull: db.read('backupPull', null) }), corrections: watchdog.corrections, repairs: db.repairs, backups: backupStore.list(), offsite: backupStore.offsite, key: { source: db.vault.source, fingerprint: db.vault.fingerprint }, launched: updater.launched });
+    }
+    if (route === 'GET /system/slow') {
+      need(user, 'settings.manage');
+      const day = stallsSince(Date.now() - 86_400_000);
+      return send(res, 200, { text: slowSpotsText(), count: day.list.filter((x) => x.ms > 2000).length, longestMs: day.list[0]?.ms ?? 0 });
     }
     if (route === 'POST /system/drill') {
       need(user, 'settings.manage');

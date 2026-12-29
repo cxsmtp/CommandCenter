@@ -57,3 +57,14 @@ test('the checks of the process: minimum codes, only its codes, first line, a �
   assert.ok(c?.manager);
   assert.match(c.text, /🔶 on CONF/);
 });
+
+test('the Why of a status line suggestion names each tag that changes and the fact behind it', () => {
+  const tech = (sf, extra = {}) => sfUpdatesOf({ stage: 'pov', endDate: '2027-01-14', sessions: [], criteria: [], ...extra, salesforce: sf }, { ownerName: 'Ann Zed' }).find((u) => u.key === 'tech');
+  const off = tech({ techStatus: 'Demo🕓 POV🕓 APMA🕓 CONF✅ FTR🕓 AI🕓 DA🕓\n20 Dec 26 – AZ kickoff', demoTask: null });
+  assert.equal(off.why, 'Demo 🕓 → ❌: the POV report has Demo tasks, but none on this opportunity');
+  const on = tech({ techStatus: 'Demo🕓 POV🕓 APMA🕓 CONF🕓 FTR🕓 AI🕓 DA🕓', demoTask: { subject: 'Demo', status: 'Completed', done: true } });
+  assert.match(on.why, /^Demo 🕓 → ✅: a Demo task is in Salesforce \(“Demo”, Completed\)$/);
+  const missing = tech({ techStatus: 'Demo✅ POV🕓\nx', demoTask: { subject: 'Demo', status: 'Open' } });
+  assert.match(missing.why, /APMA 🕓: missing from the line, added as not started yet/);
+  assert.doesNotMatch(missing.why, /the tag line should read/);
+});

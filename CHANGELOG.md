@@ -2,6 +2,11 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.243 · 2026-12-29
+
+- **Slow spots can be copied from Kendra.** Settings → System has a Slow spots panel: the last 24 hours, with what most likely caused each stall and the measurements. Its **Copy** button copies the same text as the daily email, technical lines included.
+- **The Technical status suggestion says why, from the facts.** The Why column names each tag that changes, from what to what, and the fact behind it, for example "Demo 🕓 → ❌: the POV report has Demo tasks, but none on this opportunity". Other examples: "a Demo task is in Salesforce (“Demo”, Completed)", "2 of 2 FTR criteria met in Kendra", "the POV is not finished (it ends 2027-01-14)", and for a tag missing from the line, "added as not started yet". It no longer just repeats the line.
+
 ## 1.0.242 · 2026-12-29
 
 - **Each slow spot says what most likely caused it.** A stall now records the CPU time Kendra actually got during it, any memory clean-up (garbage collection) that ran and how long it took, memory in use against its limit, and the machine's load and free memory. From these it gives one plain verdict:
