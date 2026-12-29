@@ -6,6 +6,7 @@
  *   gaps         what is missing or going wrong right now, most serious first, each with what fixes it
  *   roll-ups     by region, team and SE: running POVs by status, results recorded in 12 months (k of n)
  */
+import { isVia, viaName, partnerPeople } from './partner.js';
 import { progressOf, STAGES } from './opportunities.js';
 import { RUNNING_STATUSES, STATUS_VERSION, range95 } from './pov-status.js';
 
@@ -76,7 +77,7 @@ export function gaps(opp, row, { facts = null, people = null, catalog = null, no
     if (left < 0) add('bad', 'key', 'The API key has expired', 'Replace the key');
     else if (left <= 14 && pov) add('warn', 'key', `The API key expires in ${left} day${left === 1 ? '' : 's'}`, 'Replace the key before then');
   }
-  if (!(opp.stakeholders ?? []).some((x) => x.side === 'customer' && x.email)) add('warn', 'stakeholders', 'No customer stakeholder with an email', 'Add the champion and decision makers');
+  if (isVia(opp) ? !partnerPeople(opp).some((x) => x.email) : !(opp.stakeholders ?? []).some((x) => x.side === 'customer' && x.email)) add('warn', 'stakeholders', isVia(opp) ? `No contact at ${viaName(opp)} with an email` : 'No customer stakeholder with an email', isVia(opp) ? 'Add the partner’s technical contact' : 'Add the champion and decision makers');
   const sf = opp.salesforce;
   if (!opp.salesforceUrl && !sf) add('info', 'salesforce', 'No Salesforce link', 'Add the opportunity’s link');
   if (sf) {

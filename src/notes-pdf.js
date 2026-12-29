@@ -4,6 +4,7 @@
  *
  *   notesPdf(opp, session, { by })  → Buffer
  */
+import { isVia } from './partner.js';
 
 // Helvetica's character widths (1/1000 em) for the printable ASCII range; anything else counts as 556.
 const W = [278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584];
@@ -156,7 +157,10 @@ export const notesPdfName = (opp, s) => `${opp.customer} - ${s.title || 'Meeting
 /** The draft email that goes with it: to the customer's attendees, the Checkmarx ones copied. */
 export function notesMail(opp, s, { by = '' } = {}) {
   const names = String(s.attendees ?? '').split(/[,;\n]/).map((x) => x.trim().toLowerCase()).filter(Boolean);
-  const people = (opp.stakeholders ?? []).filter((p) => p.email && (!names.length || names.includes(String(p.name ?? '').trim().toLowerCase())));
+  const people = (opp.stakeholders ?? [])
+    .filter((p) => p.email && (!names.length || names.includes(String(p.name ?? '').trim().toLowerCase())))
+    // Nobody named in the meeting, and a partner is the main technical contact: to the partner, not the customer.
+    .filter((p) => names.length || !isVia(opp) || p.side !== 'customer');
   const external = people.filter((p) => p.side !== 'internal');
   const internal = people.filter((p) => p.side === 'internal');
   const list = (txt) => String(txt ?? '').split('\n').map((l) => l.replace(/^\s*[-•*]\s*/, '').trim()).filter(Boolean);

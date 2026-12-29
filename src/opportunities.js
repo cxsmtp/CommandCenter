@@ -9,6 +9,7 @@
  */
 import { cleanToolchain, cleanPlan, toolchainFromSalesforce, catalogIdsOf } from './toolchain.js';
 import { cleanApma } from './apma.js';
+import { setContact } from './partner.js';
 import { randomUUID } from 'node:crypto';
 import { fail, text, dateOnly, httpUrl, email as cleanEmail, isoOrNull } from './db.js';
 import { deriveConnection } from './cxone/endpoints.js';
@@ -969,7 +970,7 @@ function dropMust(opp, actor, crit, how, reason, onHistory = null) {
 }
 
 export const CLEANERS = {
-  stakeholders: (s) => ({ name: text(s.name, 120), email: cleanEmail(s.email), title: text(s.title, 120), side: s.side === 'internal' ? 'internal' : 'customer', povRole: text(s.povRole, 60), notify: s.notify !== false, inDeck: s.inDeck !== false, invite: s.invite !== false }),
+  stakeholders: (s) => ({ name: text(s.name, 120), email: cleanEmail(s.email), title: text(s.title, 120), side: ['internal', 'partner'].includes(s.side) ? s.side : 'customer', povRole: text(s.povRole, 60), notify: s.notify !== false, inDeck: s.inDeck !== false, invite: s.invite !== false }),
   sessions: (s) => ({ date: dateOnly(s.date) || new Date().toISOString().slice(0, 10), type: SESSION_TYPES[s.type] ? s.type : 'technical', title: text(s.title, 200) || SESSION_TYPES[s.type] || 'Session', attendees: text(s.attendees, 1000), notes: text(s.notes, 20000), followUps: text(s.followUps, 4000), did: text(s.did, 8000), theirNext: text(s.theirNext, 4000), ourNext: text(s.ourNext, 4000), status: ['done', 'planned'].includes(s.status) ? s.status : '', time: /^([01]\d|2[0-3]):[0-5]\d$/.test(String(s.time ?? '')) ? s.time : '', minutes: [15, 30, 45, 60, 90, 120, 180].includes(Number(s.minutes)) ? Number(s.minutes) : 60 }),
   notes: (n, actor, existing) => ({ text: text(n.text, 20000), at: existing?.at ?? new Date().toISOString(), by: existing?.by ?? actor?.id ?? '', pinned: Boolean(n.pinned) }),
   tasks: (t, actor, existing) => ({ title: text(t.title, 300), due: dateOnly(t.due), done: Boolean(t.done), doneAt: t.done ? existing?.doneAt ?? new Date().toISOString() : null, assignee: text(t.assignee, 80) }),
@@ -1094,6 +1095,11 @@ function applyFields(opp, b) {
   // The quarter the deal is expected to close in, as Salesforce has it (given by the SE): "2027-Q1".
   // ACV in US dollars, as the SE gives it: 120000, "120K", "$1.2M" or "120,000". Empty clears it.
   if ('acv' in b) set('acv', acvOf(b.acv));
+  // Who the SE's main technical contact is: the customer directly, or a partner (src/partner.js).
+  if (b.techContact && typeof b.techContact === 'object') {
+    const said = setContact(opp, b.techContact);
+    if (said) changed.push(`main technical contact (${opp.techContact?.lead === 'partner' ? `partner: ${opp.techContact.partner || 'not named'}` : opp.techContact?.lead ? 'the SE, with the customer' : 'not said'})`);
+  }
   if ('closeQuarter' in b) set('closeQuarter', /^\d{4}-Q[1-4]$/.test(String(b.closeQuarter ?? '')) ? String(b.closeQuarter) : '');
   if ('summary' in b && text(b.summary, 4000) !== opp.summary) {
     set('summary', text(b.summary, 4000));

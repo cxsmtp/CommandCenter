@@ -3,6 +3,7 @@
  * SE edits and then sends through the server's SMTP account, downloads as an .eml to send from their own mail
  * client, or copies. Every draft and send is kept in the outbox, so a manager sees what went to the customer.
  */
+import { isVia } from './partner.js';
 import nodemailer from 'nodemailer';
 import MailComposer from 'nodemailer/lib/mail-composer/index.js';
 import { randomUUID } from 'node:crypto';
@@ -29,9 +30,13 @@ const nice = (list) => (list ?? []).filter(Boolean).join(', ');
  * `owner`: the SE; `live`: the tenant's summary when there is one; `catalog`: to name requested capabilities.
  */
 export function draft(template, opp, { owner, live, catalog }) {
-  const customerTo = (opp.stakeholders ?? []).filter((s) => s.side === 'customer' && s.notify && s.email).map((s) => s.email);
+  // Follow-ups go to the customer, or to the partner when the SE's main technical contact is one (src/partner.js): then
+  // the customer's people are left out, for the SE to add where the partner agrees.
+  const via = isVia(opp);
+  const side = via ? 'partner' : 'customer';
+  const customerTo = (opp.stakeholders ?? []).filter((s) => s.side === side && s.notify && s.email).map((s) => s.email);
   const internalCc = (opp.stakeholders ?? []).filter((s) => s.side === 'internal' && s.notify && s.email).map((s) => s.email);
-  const first = (opp.stakeholders ?? []).find((s) => s.side === 'customer' && s.name)?.name.split(/\s+/)[0] ?? 'team';
+  const first = (opp.stakeholders ?? []).find((s) => s.side === side && s.name)?.name.split(/\s+/)[0] ?? 'team';
   const sign = `\nBest regards,\n${owner?.name ?? ''}${owner?.title ? `\n${owner.title}` : ''}${owner?.email ? `\n${owner.email}` : ''}`;
   const d = opp.discovery ?? {};
   const p = progressOf(opp);
@@ -71,27 +76,27 @@ export function draft(template, opp, { owner, live, catalog }) {
         subject: `${opp.customer} × Checkmarx — discovery recap and next steps`,
         body: `Hi ${first},
 
-Thank you for your time${callDay ? ` on ${fmtDate(callDay)}` : ''}. Here is what we heard, so we can make sure we got it right.
+Thank you for your time${callDay ? ` on ${fmtDate(callDay)}` : ''}. Here is what we heard${via ? ` about ${opp.customer}` : ''}, so we can make sure we got it right.
 
-What you want to achieve
+${via ? `What ${opp.customer} wants to achieve` : 'What you want to achieve'}
 ${d.goals || '—'}
 
-Where you are today
+${via ? 'Where they are today' : 'Where you are today'}
 ${d.currentTools || '—'}${d.environment ? `\n${d.environment}` : ''}
 
 Challenges
 ${d.painPoints || '—'}
 
-Your environment
+${via ? 'Their environment' : 'Your environment'}
 ${bullet([(d.languages || opp.toolchain?.languages) && `Languages: ${d.languages || opp.toolchain.languages}`, tools('scm', d.scm) && `Source control: ${tools('scm', d.scm)}`, tools('cicd', d.ci) && `CI/CD: ${tools('cicd', d.ci)}`, tools('feedback', d.tracking) && `Defect tracking: ${tools('feedback', d.tracking)}`, tools('ide', d.ide) && `IDEs: ${tools('ide', d.ide)}`, d.teamSize && `Teams: ${d.teamSize}`]) || '  • —'}
 
-What you would like to see in Checkmarx One
+${via ? 'What they would like to see in Checkmarx One' : 'What you would like to see in Checkmarx One'}
 ${bullet((d.requested ?? []).map(capName)) || '  • —'}
 ${opp.criteria?.length ? `\nProposed success criteria\n${criteriaByCat()}\n` : ''}
 Next steps
 ${d.nextSteps || bullet(['Agree the success criteria above', 'Schedule the technical session', 'Set up the POV tenant'])}
 
-Please reply with anything we missed or got wrong.
+${via ? `Please check it with ${opp.customer} and reply with anything we missed or got wrong.` : 'Please reply with anything we missed or got wrong.'}
 ${sign}`,
       };
     }
@@ -102,15 +107,15 @@ ${sign}`,
         subject: `${opp.customer} × Checkmarx One POV — kick-off${opp.startDate ? ` (${fmtDate(opp.startDate)}${opp.endDate ? ` to ${fmtDate(opp.endDate)}` : ''})` : ''}`,
         body: `Hi ${first},
 
-Your Checkmarx One POV environment is ready${opp.tenant ? ` (tenant "${opp.tenant.tenant}", ${opp.tenant.regionLabel})` : ''}. ${opp.endDate ? `We have until ${fmtDate(opp.endDate)} to show each of the success criteria below.` : ''}
+${via ? `The Checkmarx One POV environment for ${opp.customer}` : 'Your Checkmarx One POV environment'} is ready${opp.tenant ? ` (tenant "${opp.tenant.tenant}", ${opp.tenant.regionLabel})` : ''}. ${opp.endDate ? `We have until ${fmtDate(opp.endDate)} to show each of the success criteria below.` : ''}
 
 Success criteria
 ${criteriaByCat() || '  • to be agreed'}
 
-What we need from you
+${via ? `What we need from you and ${opp.customer}` : 'What we need from you'}
 ${bullet(['Access for the people who will take part (we will send the invitations)', 'The repositories and pipelines in scope', checkIns()])}
 
-I will send a short status every week, with what has been shown and what is next.
+I will send ${via ? 'you ' : ''}a short status every week, with what has been shown and what is next${via ? `, to share with ${opp.customer}` : ''}.
 ${sign}`,
       };
     case 'weekly':
@@ -120,14 +125,14 @@ ${sign}`,
         subject: `${opp.customer} POV — status, week of ${fmtDate(new Date().toISOString().slice(0, 10))}`,
         body: `Hi ${first},
 
-Where the POV stands: ${p.met} of ${p.total} success criteria completed successfully (${p.percent}%)${p.must ? `, ${p.mustMet} of ${p.must} must-haves` : ''}${opp.endDate ? `, ${Math.max(0, daysTo(opp.endDate))} days to go` : ''}.
+Where the ${via ? `${opp.customer} ` : ''}POV stands: ${p.met} of ${p.total} success criteria completed successfully (${p.percent}%)${p.must ? `, ${p.mustMet} of ${p.must} must-haves` : ''}${opp.endDate ? `, ${Math.max(0, daysTo(opp.endDate))} days to go` : ''}.
 ${tenantLine}
 
 ${statusLines() || 'No success criteria yet.'}
 
 Next
 ${bullet((opp.tasks ?? []).filter((t) => !t.done).slice(0, 6).map((t) => `${t.title}${t.due ? ` (by ${fmtDate(t.due)})` : ''}`)) || '  • —'}
-${sign}`,
+${via ? `\nCould you share this with ${opp.customer}, and tell me how it is going on their side: what they have tried, what is in their way, and anything they asked?\n` : ''}${sign}`,
       };
     case 'completion':
       return {
@@ -136,7 +141,7 @@ ${sign}`,
         subject: `${opp.customer} × Checkmarx One POV — results`,
         body: `Hi ${first},
 
-Thank you for the POV. ${p.met} of ${p.total} success criteria were met${p.must ? `, including ${p.mustMet} of the ${p.must} must-haves` : ''}.
+Thank you for ${via ? `running the POV with ${opp.customer}` : 'the POV'}. ${p.met} of ${p.total} success criteria were met${p.must ? `, including ${p.mustMet} of the ${p.must} must-haves` : ''}.
 
 ${statusLines()}
 ${opp.summary ? `\nSummary\n${opp.summary}\n` : ''}${opp.sharepointUrl ? `\nThe full report and supporting documents: ${opp.sharepointUrl}\n` : ''}

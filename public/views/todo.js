@@ -71,11 +71,14 @@ function guideHtml(d) {
   </div></section>`;
 }
 
+/** How many things are to be put right on a POV: a question (who the main technical contact is) is not one. */
+const toDo = (p) => p.items.filter((i) => i.level !== 'info').length;
+
 /** One POV's card: its name, stage, whether it is late, and, once opened, what is to be put right. */
 function povCard(p, items, where) {
   const bad = p.items.filter((i) => i.level === 'bad').length;
   return `<details class="panel td-pov" ${fold(`${where}:${p.id ?? p.external}`)}>
-        <summary>${p.external ? `<a href="${esc(p.external)}" target="_blank" rel="noopener noreferrer" class="td-name">${esc(oppTitle(p))} ↗</a><span class="badge">Not in Kendra</span>` : `<a href="#/opp/${encodeURIComponent(p.id)}" class="td-name">${esc(oppTitle(p))}</a>`}${stageBadge(p.stage)}${p.late ? '<span class="badge bad">Past its end date</span>' : ''}<span class="spacer"></span>${bad ? `<span class="badge bad">${bad} urgent</span>` : ''}<span class="td-n">${p.items.length}</span></summary>
+        <summary>${p.external ? `<a href="${esc(p.external)}" target="_blank" rel="noopener noreferrer" class="td-name">${esc(oppTitle(p))} ↗</a><span class="badge">Not in Kendra</span>` : `<a href="#/opp/${encodeURIComponent(p.id)}" class="td-name">${esc(oppTitle(p))}</a>`}${stageBadge(p.stage)}${p.via ? `<span class="badge" title="The main technical contact is the partner">Via ${esc(p.via.replace(/^the partner$/, 'a partner'))}</span>` : ''}${p.late ? '<span class="badge bad">Past its end date</span>' : ''}<span class="spacer"></span>${bad ? `<span class="badge bad">${bad} urgent</span>` : ''}${toDo(p) ? `<span class="td-n">${toDo(p)}</span>` : '<span class="small muted">a question</span>'}</summary>
         <ul class="td-list">${items.join('')}</ul>
       </details>`;
 }
@@ -121,11 +124,12 @@ function teamPageHtml(d) {
 function pageHtml(d) {
   const name = (d?.name || state.session?.user?.name || '').split(' ')[0];
   if (!d) return '<p class="muted">Reading your POVs…</p>';
-  const n = d.povs.reduce((t, p) => t + p.items.length, 0);
+  const n = d.povs.reduce((t, p) => t + toDo(p), 0);
+  const asked = d.povs.filter((p) => p.items.some((i) => i.level === 'info')).length;
   const bad = d.povs.reduce((t, p) => t + p.items.filter((i) => i.level === 'bad').length, 0);
   const head = `<div class="td-head">
     <div><h1>${esc(greet())}${name ? `, ${esc(name)}` : ''}</h1>
-    <p class="muted">${n ? `${n} thing${n === 1 ? '' : 's'} to put right on ${d.povs.length} of your ${d.open} POV${d.open === 1 ? '' : 's'}${bad ? ` — <b class="td-badtext">${bad} first</b>, in red` : ''}. Each button opens the place it is done; it leaves this list as soon as it is saved.` : d.open ? `All ${d.open} of your POVs are up to date. Thank you.` : 'You have no open POVs of your own.'}</p></div>
+    <p class="muted">${n ? `${n} thing${n === 1 ? '' : 's'} to put right on ${d.povs.filter(toDo).length} of your ${d.open} POV${d.open === 1 ? '' : 's'}${bad ? ` — <b class="td-badtext">${bad} first</b>, in red` : ''}. Each button opens the place it is done; it leaves this list as soon as it is saved.` : d.open ? `All ${d.open} of your POVs are up to date. Thank you.${asked ? ` One question on ${asked} of them.` : ''}` : 'You have no open POVs of your own.'}</p></div>
     <div class="td-links"><a class="btn ${n ? '' : 'primary'}" href="#/dashboard">Go to the Portfolio</a><a class="btn ghost" href="#/settings/guide">User guide</a></div>
   </div>`;
   if (!n) return `${head}<section class="panel td-empty"><div class="td-check" aria-hidden="true">✓</div><p>Nothing is waiting on you.${d.upToDate ? ` ${d.upToDate} POV${d.upToDate === 1 ? '' : 's'} checked.` : ''}</p></section>${teamLink(d.team)}`;

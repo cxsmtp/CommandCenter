@@ -33,6 +33,7 @@ import { Users, ROLES, PERMISSIONS, DEFAULT_MATRIX, THEMES, validZone } from './
 import { Catalog, CATEGORIES, tenantFacts, evaluate, provingScans } from './catalog.js';
 import { HELPER_RULES, HELPER_VERSION, HELPER_MIN } from './sf-helper-rules.js';
 import { meddicSuggestions } from './meddic-suggest.js';
+import { isVia, viaName, partnerPeople, contactSigns, contactQuestion, setContact, setWho } from './partner.js';
 import { Opportunities, SF_CLOSED, sfHeld, sfStageClosed, STAGES, CRITERION_STATUS, SESSION_TYPES, followupSplit, hasDetails, ftrOf, sfOppIdOf, sfLockedKeys, publicOpp, keepProof, track, criterionTimeline, progressOf, wordsOf, isMuted, povTeam, customerText } from './opportunities.js';
 import { Monitor } from './monitor.js';
 import { Mailer, TEMPLATES, draft, cleanMessage, toEml } from './mail.js';
@@ -1088,6 +1089,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     rowCache.set(opp.id, { key, row: value });
     return value;
   }
+  /** The Portfolio's Partner badge: the SE's answer; until there is one, "partner" in the POC task's subject. */
+  const partnerOf = (opp) => ({ partner: opp.techContact?.lead ? isVia(opp) : isPartnerPov(opp.salesforce), partnerName: isVia(opp) ? opp.techContact.partner : '', partnerSaid: Boolean(opp.techContact?.lead) });
   function rowUncached(opp, now, colour) {
     const live = opp.tenant ? monitor.live(opp.id, now) : null;
     const owner = users.get(opp.ownerId);
@@ -1141,7 +1144,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       // For managers: won or lost with the POV or tenant still open, and a 🔶 the SE raised in the status line.
       hygiene: [...hygieneOf(opp, now), ...(opp.salesforce && !['cancelled', 'won', 'lost'].includes(opp.stage) ? techStatusFlags(opp.salesforce, { stage: opp.stage, hasApma: hasApmaOf(opp), now }).filter((f) => f.manager) : [])],
       sfLocked: sfLockedKeys(opp),
-      partner: isPartnerPov(opp.salesforce),
+      ...partnerOf(opp),
       pocTask: opp.salesforce?.subject ?? null,
       muted,
       mute: opp.mute,
@@ -3078,8 +3081,9 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const title = Object.fromEntries(GUIDE.map((g) => [g.key, g.title]));
       const shape = (list) =>
         list
+          .map((p) => (p.questions?.length ? { ...p, items: [...p.items, ...p.questions] } : p))
           .filter((p) => p.items.length)
-          .map((p) => ({ id: p.id, customer: p.customer, name: p.name ?? '', stage: p.stage, late: p.late, external: p.external ?? '', items: p.items.map(({ level, key, text, action, tab, how, done, production, href: out }) => ({ level, key, text, action, how: how ?? '', done: done ?? '', production: Boolean(production), step: title[guideStepOf(key)] ?? 'Other', stepKey: guideStepOf(key), href: out || `#/opp/${encodeURIComponent(p.id)}/${tab}${/\(Edit details\)\s*$/.test(action) ? '?edit=1' : ''}` })) }))
+          .map((p) => ({ id: p.id, customer: p.customer, name: p.name ?? '', stage: p.stage, late: p.late, external: p.external ?? '', via: p.via ?? '', items: p.items.map(({ level, key, text, action, tab, how, done, production, href: out }) => ({ level, key, text, action, how: how ?? '', done: done ?? '', production: Boolean(production), step: title[guideStepOf(key)] ?? 'Other', stepKey: guideStepOf(key), href: out || `#/opp/${encodeURIComponent(p.id)}/${tab}${/\(Edit details\)\s*$/.test(action) ? '?edit=1' : ''}` })) }))
           .sort((a, b) => b.items.filter((i) => i.level === 'bad').length - a.items.filter((i) => i.level === 'bad').length || b.items.length - a.items.length || String(a.customer).localeCompare(String(b.customer)));
       const povs = shape(t.povs);
       // A manager also sees what each SE under them has to put right: one bucket per SE, most to do first.
@@ -3091,7 +3095,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         })
         .filter((x) => x.open)
         .sort((a, b) => b.bad - a.bad || b.items - a.items || a.name.localeCompare(b.name));
-      return send(res, 200, { povs, open: t.povs.length, upToDate: t.povs.length - povs.length, items: t.items, name: user.name, team, guide: GUIDE.map(({ key, title: tt, how }) => ({ key, title: tt, how })) });
+      return send(res, 200, { povs, open: t.povs.length, upToDate: t.povs.filter((p) => !p.items.length).length, items: t.items, name: user.name, team, guide: GUIDE.map(({ key, title: tt, how }) => ({ key, title: tt, how })) });
     }
     if (route === 'GET /daily-mail') {
       const cfg = dailyCfg();
@@ -3717,7 +3721,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       // ——— SFDC data: what the Salesforce reports say about the POV, MEDDIC and the gate ———
       if (sub === 'sfdc') {
         viewOpp(user, id);
-        const raw = opps.get(id);
+        let raw = opps.get(id);
         const canEdit = opps.canEdit(user, raw, s);
         const view = () => {
           const sf = raw.salesforce ?? null;
@@ -3735,7 +3739,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
             updates: sfUpdatesOf(raw, { ownerName: owner?.name ?? '' }),
             taskUrl: taskUrlOf(raw.salesforceUrl, raw.salesforce?.taskId),
             oppUrl: raw.salesforceUrl || (sfId ? oppLinkOf(sfId) : ''),
-            partner: isPartnerPov(raw.salesforce),
+            partner: isVia(raw),
+            contact: { ...signsOf(raw), lead: raw.techContact?.lead ?? '', partner: raw.techContact?.partner ?? '', at: raw.techContact?.at ?? null, person: partnerPeople(raw)[0] ?? null, canAnswer: canEdit || opps.canDirect(user, raw), customer: raw.customer },
             gate: { state: d.state, why: d.why, applies: gateApplies(raw), disabled: (p.disabled ?? []).length, disabledUsers: canEdit ? (p.disabled ?? []).map((x) => x.email || x.username) : [], since: p.since ?? null, lastCheck: p.lastCheck ?? null, error: p.error ?? '', override: d.override, history: [...(p.history ?? [])].reverse().slice(0, 20) },
             canOverride: canEdit,
             overrideDays: OVERRIDE_DAYS,
@@ -3744,6 +3749,22 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
           };
         };
         if (m === 'GET' && !parts[3]) return send(res, 200, view());
+        // Who the main technical contact is (the SE with the customer, or a partner), and who someone in the tenant is.
+        if (['contact', 'who'].includes(parts[3]) && m === 'POST') {
+          if (!canEdit && !opps.canDirect(user, raw)) throw fail(403, 'Only the POV’s SE, their manager or an Admin says this.');
+          const b = await readBody(req);
+          if (parts[3] === 'contact' && !['direct', 'partner', ''].includes(b.lead)) throw fail(400, 'Say who the main technical contact is: you, or a partner.');
+          if (parts[3] === 'who' && (!text(b.key, 200) || !['customer', 'partner', 'other', ''].includes(b.is))) throw fail(400, 'Say who they are: the customer, a partner or someone else.');
+          let said = '';
+          opps.mutate({ ...user, role: 'admin' }, id, s, (o) => {
+            said = parts[3] === 'contact' ? setContact(o, b) : setWho(o, b.key, b.is);
+            if (said) (o.history ??= []).push({ at: new Date().toISOString(), by: user.id, what: said.slice(0, 400) });
+          });
+          if (said) audit.record(user, 'opportunity', `${raw.customer}: ${said}`, { oppId: id });
+          raw = opps.get(id);
+          notify({ id });
+          return send(res, 200, view());
+        }
         if (parts[3] === 'override') {
           if (!canEdit) throw fail(403, 'Only the POV’s SE, their manager or an Admin can keep the tenant open.');
           if (m === 'POST') {
@@ -4379,6 +4400,22 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   // times a second (every open page asks again after each change): it is worked out once and kept until something is
   // saved, a tenant is read, or a minute passes (days left, lateness).
   const seTodayKept = new Map();
+  /** The people in a POV's tenant, worked out once per read of it. */
+  const tenantPeople = new WeakMap();
+  const tenantPeopleOf = (id) => {
+    const snap = monitor.snapshot(id);
+    if (!snap) return [];
+    if (!tenantPeople.has(snap)) tenantPeople.set(snap, peopleActivity(snap).users.map(({ email, username, name, enabled, lastActiveAt }) => ({ email, username, name, enabled, lastActiveAt })));
+    return tenantPeople.get(snap);
+  };
+  /** Our own email domains, and the domains an SE said are a partner's (on any POV). */
+  let partnersKept = { writes: -1, value: null };
+  const knownContacts = () => {
+    if (partnersKept.writes !== db.writes) partnersKept = { writes: db.writes, value: { inside: internalDomains(), partners: new Set(opps.raw().flatMap((o) => (o.contactWho ?? []).filter((x) => x.is === 'partner' && !x.key.includes('@')).map((x) => x.key))) } };
+    return partnersKept.value;
+  };
+  /** What points at a partner on a POV (src/partner.js): people in its tenant who do not look like the customer's. */
+  const signsOf = (opp) => contactSigns(opp, opp.tenant ? tenantPeopleOf(opp.id) : [], knownContacts());
   const seToday = (se, now) => {
     if (now !== undefined) return seTodayOf(se, now);
     const t = Date.now();
@@ -4403,6 +4440,9 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       stage: opp.stage,
       link: linkTo(`opp/${opp.id}`),
       late: Boolean(opp.stage === 'pov' && opp.endDate && r.daysLeft !== null && r.daysLeft < 0),
+      // A question for the SE, not something to put right: on the To do page only, never counted, emailed or against the streak.
+      questions: [contactQuestion(opp, signsOf(opp))].filter(Boolean),
+      via: isVia(opp) ? viaName(opp) : '',
       items: [...(closing.has(opp.id) ? [closing.get(opp.id)] : []), ...(() => {
         const u = opp.stage === 'cancelled' || sfStageClosed(opp.salesforce?.stage) ? [] : sfUpdatesOf(opp, { ownerName: se.name, now });
         return u.length ? [{ level: 'warn', key: 'sf-update', text: `Update Salesforce: ${u.map((x) => x.field).join(', ')}`, action: 'Kendra has the values ready to copy (SFDC data → Update in Salesforce)', tab: 'sfdc' }] : [];

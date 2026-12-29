@@ -1,6 +1,7 @@
 // Success criteria, a step at a time: start from one or more templates, adjust the engines and the integrations with a
 // click each (must have → nice to have → not in this POV), review, done. Used for a new opportunity, for adding
 // criteria to one, and for making or changing a template.
+import { contactFields, wireContact, takeContact } from './contact.js';
 import { $, esc, api, state, can, openDialog, closeDialog, peopleOptions, reloadPeople, toast, quarterSelect, acvInput, typeahead } from '../core.js';
 import { getCatalog } from './new-opportunity.js';
 
@@ -76,6 +77,8 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
   if (edit) {
     for (const [id, list] of existing) w.manual.set(id, list.some((c) => c.priority === 'must') ? 'must' : 'nice');
     w.details = { customer: opp.customer ?? '', name: opp.name ?? '', salesforceUrl: opp.salesforceUrl ?? '', sfTaskUrl: opp.sfTaskUrl ?? '', closeQuarter: opp.closeQuarter ?? '', acv: acvInput(opp.acv), sharepointUrl: opp.sharepointUrl ?? '', startDate: opp.startDate ?? '', endDate: opp.endDate ?? '', ownerId: opp.ownerId, more: true };
+    const pp = (opp.stakeholders ?? []).find((p) => p.side === 'partner');
+    Object.assign(w.details, { techLead: opp.techContact?.lead ?? '', techPartner: opp.techContact?.partner ?? '', techName: pp?.name ?? '', techEmail: pp?.email ?? '' });
     const tc = opp.toolchain ?? {};
     for (const t of TC()) {
       const known = new Set(t.tools.map(([n]) => n));
@@ -193,6 +196,7 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
           <div class="call-person" style="grid-template-columns:1fr 1fr 1fr">
           <input name="am_name" value="${esc(am.name)}" placeholder="Name" aria-label="Account manager name"${(opp?.sfLocked ?? []).includes('accountManager') ? ' readonly class="sf-readonly" title="From Salesforce"' : ''}><input name="am_title" value="${esc(am.title)}" placeholder="Title" aria-label="Title"><input name="am_email" type="email" value="${esc(am.email)}" placeholder="Email" aria-label="Email"></div></div>`;
         })()}
+        ${contactFields({ lead: d.techLead ?? '', partner: d.techPartner ?? '' }, { name: d.techName ?? '', email: d.techEmail ?? '' })}
         <label class="field">Closing quarter <span class="muted">(as in Salesforce)</span>${quarterSelect('closeQuarter', d.closeQuarter ?? '')}</label>
         <label class="field">SFDC task link ${state.session.user.role === 'admin' ? '<span class="muted">(optional for an Admin)</span>' : ''}<input name="sfTaskUrl"${(opp?.sfLocked ?? []).includes('sfTaskUrl') ? ' readonly class="sf-readonly" title="From Salesforce (the POC task)"' : ''} type="url" ${state.session.user.role === 'admin' ? '' : 'required'} value="${esc(d.sfTaskUrl ?? '')}" placeholder="Open the POV task in Salesforce and copy the address bar"></label>
         ${(opp?.sfLocked ?? []).includes('sfTaskUrl') ? '<p class="small muted" style="margin:-4px 0 0">From Salesforce, so it cannot be changed here: it is the POC task of this opportunity in the POV report, and every Salesforce read keeps it the same as Salesforce. If it is the wrong task, put the right one in Salesforce (one task with the Subject POC on the opportunity), then press Get Salesforce data.</p>' : ''}
@@ -416,7 +420,7 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
     }
     let id = opp?.id;
     if (edit) {
-      const { more, stage, ...details } = w.details;
+      const { more, stage, ...details } = takeContact(w.details);
       const p = planNow();
       const lines = (t) => String(t ?? '').split('\n').map((x) => x.trim()).filter(Boolean);
       const toolchain = Object.fromEntries(TC().map((t) => [t.key, { tools: [...w.tools[t.key], ...String(w.toolExtra[t.key] ?? '').split(',').map((x) => x.trim()).filter(Boolean)], access: w.access[t.key] ?? t.access }]));
@@ -443,7 +447,7 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
       return 'ok';
     }
     if (mode === 'new') {
-      const { more, ...details } = w.details;
+      const { more, ...details } = takeContact(w.details);
       if ((details.stage ?? 'pov') !== 'pov' && !w.details.more) delete details.startDate, delete details.endDate;
       const c = w.call;
       const withCall = stepsNow().some(([k]) => k === 'call');
@@ -611,6 +615,7 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
       w.call.people.push({ name: '', email: '', title: '', persona: '' });
       draw(d);
     });
+    wireContact(f);
     for (const b of f.querySelectorAll('[data-pick-stage]'))
       b.addEventListener('click', () => {
         // The hidden field is what the form keeps: set it first, so the redraw does not put the old stage back.

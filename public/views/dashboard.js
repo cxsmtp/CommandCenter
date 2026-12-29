@@ -380,7 +380,7 @@ function projectionCell(r) {
 }
 
 /** The opportunity's name, opening its Salesforce opportunity in a new tab when it has the link. */
-const partnerTag = (r) => (r.partner ? ` <span class="badge" title="Partner POV: the POC task in Salesforce says “${esc(r.pocTask ?? '')}”">Partner</span>` : '');
+const partnerTag = (r) => (r.partner ? ` <span class="badge" title="${r.partnerSaid ? `The main technical contact is ${esc(r.partnerName || 'a partner')}: the SE follows up with them` : `Partner POV: the POC task in Salesforce says “${esc(r.pocTask ?? '')}”`}">${r.partnerName ? `Via ${esc(r.partnerName)}` : 'Partner'}</span>` : '');
 // The opportunity's name (Salesforce's) as the title; the customer under it when the name does not say it.
 const oppName = (r) => (r.salesforceUrl ? `<b class="opp-link" role="link" tabindex="0" data-task="${esc(r.salesforceUrl)}" title="Open the opportunity in Salesforce">${esc(oppTitle(r))} <span class="small">↗</span></b>` : `<b>${esc(oppTitle(r))}</b>`) + partnerTag(r) + (oppSub(r) ? `<span class="small muted opp-sub"> · ${esc(oppSub(r))}</span>` : '');
 /** The POV's SFDC task link, under the SE's name: opens Salesforce in a new tab (a span, as it sits inside a link). */

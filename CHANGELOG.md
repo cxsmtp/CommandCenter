@@ -2,6 +2,13 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.252 · 2026-12-29
+
+- **Who is the main technical contact: the SE, or a partner?** Each POV can now say so, on its SFDC data tab, in the wizard and in Edit details. When it is a partner, the to-dos, planned meetings and drafted emails (recap, kick-off, weekly status, results, meeting notes) are worded for and addressed to the partner's contact, with the customer's people left out for the SE to add. Not said is the same as before: directly with the customer. It can be changed at any time, and each answer is in the POV's history and the audit log.
+- **Kendra asks when somebody in the tenant does not look like the customer's.** The email addresses of the people with access to the tenant are compared with the customer's name, loosely: a word of it, its initials or a short form is enough. Any other domain, or a personal address, is shown on the SFDC data tab for the SE to say whether it is the customer, a partner or someone else. A partner's name in the opportunity's name or the POC task is pointed out too. A partner having access changes nothing by itself.
+- **It is a question, not a task.** It shows on My to do until the main technical contact is said, and is not counted, not in the daily email, and does not break a streak.
+- **People on a POV can be on the partner's side**, next to the customer's and Checkmarx's, and the Portfolio shows "Via" with the partner's name.
+
 ## 1.0.251 · 2026-12-29
 
 - **Tenants are read much faster.** The pages of a long list (scans, projects, people, credits, DAST environments) are asked for side by side, and each part starts as soon as what it needs is there. On a test tenant with 12,000 scans and 400 projects, a first read went from 24 to 6 seconds and the next ones from 6 to 2.5. No more requests at the same time than before (8 per tenant).

@@ -9,6 +9,7 @@
  */
 import { STAGES, sfLockedKeys } from './opportunities.js';
 import { opportunityIdOf } from './salesforce.js';
+import { isVia, viaName, partnerPeople } from './partner.js';
 
 const DAY = 86_400_000;
 const dayOf = (t) => new Date(t).toISOString().slice(0, 10);
@@ -74,21 +75,26 @@ export function compliance(opp, row = {}, { now = Date.now(), sharedWith = [] } 
   if (pov && !opp.tenant) add('bad', 'tenant', 'No Checkmarx One tenant connected', 'Connect the tenant’s API key', 'tenant');
   if (['pov', 'completed'].includes(opp.stage) && !(opp.criteria ?? []).length) add('bad', 'criteria', 'No success criteria agreed', 'Add the success criteria', 'criteria');
   if (pov) {
+    // Who the SE follows up with: the customer, or the partner who is the main technical contact (src/partner.js).
+    const via = isVia(opp);
+    const them = viaName(opp);
     const last = lastWritten(opp);
     const started = opp.startDate && opp.startDate <= today ? opp.startDate : null;
     const since = last ? daysBetween(last, today) : started ? daysBetween(started, today) : 0;
-    if (since > 7) add('warn', 'notes', last ? `No note for ${since} days` : `No note since the POV started ${since} days ago`, 'Write a short note on where the POV is', 'notes');
+    if (since > 7) add('warn', 'notes', last ? `No note for ${since} days` : `No note since the POV started ${since} days ago`, via ? `Ask ${them} where the POV is, and write a short note` : 'Write a short note on where the POV is', 'notes');
     const sessions = opp.sessions ?? [];
     const unwritten = sessions.filter((s) => s.date < today && s.status !== 'done' && !s.notes && !s.did && daysBetween(s.date, today) <= 30);
     for (const s of unwritten.slice(0, 3)) add('warn', `session-notes-${s.id ?? s.date}`, `“${s.title}” on ${s.date} has no notes`, 'Write what was done and what is next, or mark it held', 'notes');
     // A meeting held (on or after the day this reminder came in, so older meetings are not raised again) whose notes
     // were written but not yet sent: the link opens the drafted email with the notes PDF attached.
     const unsent = sessions.filter((s) => s.type !== 'followup_email' && s.date >= NOTES_MAIL_FROM && s.date <= today && daysBetween(s.date, today) <= 3 && s.status !== 'planned' && (s.did || s.notes) && !s.notesSentAt);
-    for (const s of unsent.slice(0, 3)) add('warn', `send-notes-${s.id ?? s.date}`, `The notes of “${s.title}” (${s.date}) are not sent to the customer yet`, 'Send the meeting notes (the email is drafted, with the PDF attached)', `notes?send=${encodeURIComponent(s.id ?? '')}`);
+    for (const s of unsent.slice(0, 3)) add('warn', `send-notes-${s.id ?? s.date}`, `The notes of “${s.title}” (${s.date}) are not sent to ${them} yet`, 'Send the meeting notes (the email is drafted, with the PDF attached)', `notes?send=${encodeURIComponent(s.id ?? '')}`);
     const ahead = sessions.some((s) => s.type !== 'followup_email' && s.date >= today && s.status !== 'done');
     const recent = sessions.some((s) => s.type !== 'followup_email' && held(s, today) && daysBetween(s.date, today) <= 7);
-    if (!ahead && !(opp.endDate && opp.endDate <= today)) add('warn', 'next-meeting', recent ? 'No next meeting planned with the customer' : 'No meeting held this week and none planned', 'Plan the next meeting with the customer', 'notes');
-    if (!(opp.stakeholders ?? []).some((x) => x.side === 'customer' && x.email)) add('warn', 'stakeholder', 'No customer contact with an email', 'Add the champion and decision makers', 'email');
+    if (!ahead && !(opp.endDate && opp.endDate <= today)) add('warn', 'next-meeting', recent ? `No next meeting planned with ${them}` : 'No meeting held this week and none planned', `Plan the next meeting with ${them}`, 'notes');
+    if (via) {
+      if (!partnerPeople(opp).some((x) => x.email)) add('warn', 'stakeholder', `No contact at ${them} with an email`, `Add your technical contact at ${them} (side: Partner)`, 'email');
+    } else if (!(opp.stakeholders ?? []).some((x) => x.side === 'customer' && x.email)) add('warn', 'stakeholder', 'No customer contact with an email', 'Add the champion and decision makers', 'email');
   }
   // What the SE's manager asked for on this POV, not done yet.
   for (const n of (opp.managerNotes ?? []).filter((x) => !x.done)) {
@@ -215,7 +221,7 @@ export function badgesHeld(state) {
  * until it is given a step.
  */
 export const GUIDE = [
-  { key: 'setup', title: 'Set up each POV', how: 'SFDC task link, closing quarter, end date, the tenant’s API key and the success criteria. Change them with the pencil beside each on the Portfolio.', keys: ['sf-link', 'sf-stage', 'task-before-tenant', 'task', 'quarter', 'quarter-past', 'end', 'tenant', 'criteria', 'stakeholder'] },
+  { key: 'setup', title: 'Set up each POV', how: 'SFDC task link, closing quarter, end date, the tenant’s API key and the success criteria. Change them with the pencil beside each on the Portfolio.', keys: ['tech-contact', 'sf-link', 'sf-stage', 'task-before-tenant', 'task', 'quarter', 'quarter-past', 'end', 'tenant', 'criteria', 'stakeholder'] },
   { key: 'salesforce', title: 'Keep Salesforce up to date', how: 'Copy what Kendra has ready (SFDC data → Update in Salesforce) and fill the empty fields in Salesforce, then press Done in Salesforce: the item goes, and the next Salesforce read checks it.', keys: ['sf-update', 'tech', 'tech-flags', 'tools', 'meddic', 'report-gaps', 'demo-task', 'nomoney', 'solutions', 'status', 'type', 'task-not-started', 'trial-no-task'] },
   { key: 'meet', title: 'After each meeting', how: 'Write its notes (Notes & tasks), send them with Email the notes — the PDF is attached — and plan the next meeting.', keys: ['notes', 'next-meeting'], prefixes: ['session-notes-', 'send-notes-'] },
   { key: 'manager', title: 'What your manager asked', how: 'On the POV’s Overview: do it, then mark it done.', prefixes: ['manager-'] },

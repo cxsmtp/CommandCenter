@@ -1944,7 +1944,8 @@ test('To do: each of the SE’s POVs with something to put right, every item wit
   const t = (await call('se1', '/api/todo')).body;
   assert.ok(t.open >= 1);
   const g = (await call('se1', '/api/guide')).body;
-  assert.equal(t.povs.reduce((n, p) => n + p.items.length, 0), g.steps.reduce((n, s) => n + s.count, 0), 'the same checks as the guide and the daily email');
+  // A question (who the main technical contact is) is on the list, and not counted as something to put right.
+  assert.equal(t.povs.reduce((n, p) => n + p.items.filter((i) => i.level !== 'info').length, 0), g.steps.reduce((n, s) => n + s.count, 0), 'the same checks as the guide and the daily email');
   for (const p of t.povs) {
     assert.ok(p.items.length && p.customer);
     for (const i of p.items) {

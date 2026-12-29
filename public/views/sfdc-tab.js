@@ -62,6 +62,34 @@ export async function mountSfdc(box, oppId) {
     }
   }
 
+  // Who the main technical contact is: the SE with the customer, or a partner. Kendra shows what points at a partner
+  // (people in the tenant who do not look like the customer's, a partner in the opportunity's name); only the answer counts.
+  let picking = false;
+  function contactPanel() {
+    const c = d.contact;
+    if (!c) return '';
+    const dis = c.canAnswer ? '' : ' disabled';
+    const partner = c.partner || c.people.find((p) => p.is === 'partner')?.name || c.name?.name || '';
+    const theirs = c.person ?? c.people.find((p) => p.is === 'partner')?.people[0] ?? null;
+    const lead = picking ? 'partner' : c.lead;
+    const WHO = [['customer', 'The customer'], ['partner', 'A partner'], ['other', 'Someone else']];
+    const state = c.lead === 'partner' ? `<b>${esc(c.partner || 'A partner')}</b>` : c.lead === 'direct' ? '<b>The SE, with the customer</b>' : c.ask ? '<span class="warn-t"><b>Please confirm</b></span>' : '<span class="muted">Not said: the SE, with the customer</span>';
+    return `<section class="panel sf-contact"><div class="head"><h3>Main technical contact</h3><span>${state}</span></div><div class="body">
+      ${c.people.length ? `<p class="small" style="margin:0 0 8px">These people have access to the tenant, and their address does not say they are ${esc(c.customer)}’s. Who are they?</p>
+      <div class="table-wrap"><table><thead><tr><th>Address</th><th>People</th><th>Why Kendra asks</th><th>Who they are</th></tr></thead><tbody>
+      ${c.people.map((p) => `<tr><td><b>${esc(p.key)}</b></td><td class="small">${p.people.map((x) => `${esc(x.name || x.email)}${x.lastActiveAt ? ` <span class="muted">active ${esc(when(x.lastActiveAt))}</span>` : ' <span class="muted">not active yet</span>'}`).join('<br>')}${p.n > p.people.length ? `<br><span class="muted">and ${p.n - p.people.length} more</span>` : ''}</td><td class="small${p.likely ? '' : ' muted'}">${esc(p.why)}</td>
+        <td data-v="${esc(WHO.find(([k]) => k === p.is)?.[1] ?? 'Not said yet')}"><div class="status-pick" role="group" aria-label="Who ${esc(p.key)} is">${WHO.map(([k, l]) => `<button type="button" data-who="${esc(p.key)}" data-is="${k}" aria-pressed="${p.is === k}"${dis}>${l}</button>`).join('')}</div></td></tr>`).join('')}
+      </tbody></table></div>` : ''}
+      ${c.name ? `<p class="small" style="margin:8px 0 0">${esc(c.name.text)}.</p>` : ''}
+      <p style="margin:12px 0 6px"><b>Who is the main technical contact on this POV?</b></p>
+      <div class="status-pick" role="group" aria-label="Main technical contact"><button type="button" data-lead="direct" aria-pressed="${lead === 'direct'}"${dis}>The SE, directly with the customer</button><button type="button" data-lead="partner" aria-pressed="${lead === 'partner'}"${dis}>The partner</button></div>
+      ${lead === 'partner' && c.canAnswer ? `<form id="sfContact" class="stack" style="gap:8px;margin-top:10px;max-width:640px"><label class="field">Partner<input name="partner" maxlength="120" value="${esc(partner)}" placeholder="The partner’s company"></label>
+        <div class="row"><label class="field">Your contact there <span class="muted">(optional)</span><input name="name" maxlength="120" value="${esc(theirs?.name ?? '')}"></label><label class="field">Their email<input name="email" type="email" value="${esc(theirs?.email ?? '')}"></label></div>
+        <div class="row" style="gap:8px"><button class="btn ${c.lead === 'partner' ? '' : 'primary'}">${c.lead === 'partner' ? 'Save' : 'Follow up with the partner'}</button>${picking ? '<button type="button" class="btn ghost" data-lead-cancel>Cancel</button>' : ''}</div></form>` : ''}
+      <p class="small muted" style="margin:8px 0 0">${c.lead === 'partner' ? 'Meetings, follow-up emails and to-dos on this POV are with the partner.' : 'A partner having access changes nothing by itself. When the partner is the main contact, meetings, follow-up emails and to-dos are with them.'}</p>
+    </div></section>`;
+  }
+
   function gatePanel() {
     const g = d.gate;
     const [cls, label] = STATE[g.state] ?? ['muted', g.state];
@@ -125,7 +153,7 @@ export async function mountSfdc(box, oppId) {
     WHERE = WHERE_OF();
     const s = d.sf;
     if (!s) {
-      box.innerHTML = `${gatePanel()}<section class="panel"><div class="body"><p style="margin:0">Nothing from Salesforce yet for this POV.</p><p class="small muted">An Admin brings the POV report and the MEDDIC report in (Get Salesforce data): they are matched to this POV by its Opportunity ID${d.sfId ? ` <code>${esc(d.sfId)}</code>` : ' (add the Salesforce link first)'}.</p></div></section>`;
+      box.innerHTML = `${d.contact?.ask ? contactPanel() : ''}${gatePanel()}${d.contact?.ask ? '' : contactPanel()}<section class="panel"><div class="body"><p style="margin:0">Nothing from Salesforce yet for this POV.</p><p class="small muted">An Admin brings the POV report and the MEDDIC report in (Get Salesforce data): they are matched to this POV by its Opportunity ID${d.sfId ? ` <code>${esc(d.sfId)}</code>` : ' (add the Salesforce link first)'}.</p></div></section>`;
       wire();
       return;
     }
@@ -139,7 +167,7 @@ export async function mountSfdc(box, oppId) {
       else if (key === 'dashboard') rows.push([label, { optional: true, why: 'Optional: not filled in Salesforce' }]);
       else rows.push([label, { why: key in s ? 'Empty in Salesforce: fill it on the POV task' : povRead ? 'Not in the POV report: add the column to the report' : 'Not read: the POV report has had no row for this opportunity (see Get Salesforce data)' }]);
     }
-    box.innerHTML = `${gatePanel()}
+    box.innerHTML = `${d.contact?.ask ? contactPanel() : ''}${gatePanel()}${d.contact?.ask ? '' : contactPanel()}
       ${WHERE.map(([where, title, linkText, url]) => wherePanel(where, title, linkText, url, flags)).join('')}
       ${meddicPanel()}
       ${s.techStatus !== undefined ? `<section class="panel"><div class="head"><h3>Technical status and next steps</h3><span class="small muted">mandatory in Salesforce</span></div><div class="body">${s.techStatus ? `<p style="margin:0">${para(s.techStatus)}</p>` : '<p class="bad-t" style="margin:0">Empty</p>'}</div></section>` : ''}
@@ -151,6 +179,29 @@ export async function mountSfdc(box, oppId) {
   }
 
   function wire() {
+    const say = (path, body, done) => attempt(async () => {
+      d = await api(`${base}/${path}`, { method: 'POST', body });
+      picking = false;
+      draw();
+      if (done) toast(done);
+    });
+    box.querySelectorAll('[data-who]').forEach((b) => b.addEventListener('click', () => say('who', { key: b.dataset.who, is: b.getAttribute('aria-pressed') === 'true' ? '' : b.dataset.is })));
+    box.querySelectorAll('[data-lead]').forEach((b) => b.addEventListener('click', () => {
+      if (b.dataset.lead === 'direct') return d.contact.lead === 'direct' ? null : say('contact', { lead: 'direct' }, 'Saved: you follow up with the customer directly');
+      if (d.contact.lead === 'partner') return null;
+      picking = true;
+      draw();
+      return box.querySelector('#sfContact input')?.focus();
+    }));
+    box.querySelector('[data-lead-cancel]')?.addEventListener('click', () => {
+      picking = false;
+      draw();
+    });
+    box.querySelector('#sfContact')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const v = (n) => e.target.querySelector(`[name="${n}"]`).value.trim();
+      say('contact', { lead: 'partner', partner: v('partner'), contact: { name: v('name'), email: v('email') } }, 'Saved: follow-ups are with the partner');
+    });
     box.querySelectorAll('[data-tipcopy]').forEach((b) => b.addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(d.meddicTips[b.dataset.tipcopy].text);

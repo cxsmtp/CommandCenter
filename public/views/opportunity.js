@@ -1,4 +1,5 @@
 // One opportunity, from discovery to the outcome: the micro view a manager drills into and the SE works in.
+import { contactFields, wireContact, takeContact } from './contact.js';
 import { oppTitle, oppSub, $, $$, esc, fmt, api, pngFromSvg, state, can, ago, when, day, tc, toast, attempt, download, copy, openDialog, closeDialog, formData, HEALTH, sevBar, sevLegend, progressBar, ring, scanTypeBadge, stageBadge, daysBadge, alertList, table, peopleOptions, reloadPeople, ask, quarterSelect, quarterLabel, acvText, acvInput, typeahead } from '../core.js';
 
 const AM_ROLES = ['Account manager', 'Checkmarx sponsor'];
@@ -1328,13 +1329,16 @@ function unsentBanner(d) {
   const list = current.canEdit ? [...(d.opportunity.sessions ?? [])].filter(unsentNotes).sort((a, b) => b.date.localeCompare(a.date)) : [];
   return list.map((x) => `<div class="panel body row center" style="margin-bottom:12px;gap:12px;justify-content:space-between"><div><b>Send the notes of “${esc(x.title)}”</b><div class="small muted">Held ${day(x.date)}. The email is drafted for you, with the notes as a PDF attached.</div></div><button class="btn primary" data-mail-notes="${esc(x.id)}">Email the notes</button></div>`).join('');
 }
+/** The main technical contact is a partner: meetings and follow-ups are with them. */
+const viaPartner = (o) => o.techContact?.lead === 'partner';
+const withWhom = (o, x) => (viaPartner(o) && x.status !== 'done' && x.date >= new Date().toISOString().slice(0, 10) ? ` <span class="badge">With ${esc(o.techContact.partner || 'the partner')}</span>` : '');
 function sessions(d) {
   const list = [...(d.opportunity.sessions ?? [])].sort((a, b) => b.date.localeCompare(a.date));
   return `<div class="toolbar"><span class="muted small">Discovery calls, technical sessions, workshops, follow-ups (a meeting or an email: log whichever you did) and the readout.</span><span id="splitSlot"></span><span class="spacer"></span>${(d.opportunity.sessions ?? []).some((x) => x.status !== 'done' && x.date >= new Date().toISOString().slice(0, 10)) ? '<button class="btn" data-act="invites">Calendar invites</button>' : ''}${current.canEdit ? '<button class="btn primary" data-act="add-session">Session</button>' : ''}</div>
-    <div class="list">${list.map((x) => `<div class="item"><div class="top"><div><b>${esc(x.title)}</b> <span class="badge">${esc(state.meta.sessionTypes[x.type] ?? x.type)}</span> ${(x.status || (x.date <= new Date().toISOString().slice(0, 10) ? 'done' : 'planned')) === 'done' ? '<span class="badge ok">Completed</span>' : '<span class="badge warn">Planned</span>'}</div><span class="small muted">${day(x.date)}</span></div>
+    <div class="list">${list.map((x) => `<div class="item"><div class="top"><div><b>${esc(x.title)}</b> <span class="badge">${esc(state.meta.sessionTypes[x.type] ?? x.type)}</span>${withWhom(d.opportunity, x)} ${(x.status || (x.date <= new Date().toISOString().slice(0, 10) ? 'done' : 'planned')) === 'done' ? '<span class="badge ok">Completed</span>' : '<span class="badge warn">Planned</span>'}</div><span class="small muted">${day(x.date)}</span></div>
       ${x.attendees ? `<div class="small muted">${esc(x.attendees)}</div>` : ''}
       ${x.did ? `<div style="margin-top:6px"><b class="small">What we did</b><div class="notes-box small">${esc(x.did)}</div></div>` : ''}
-      ${x.theirNext || x.ourNext ? `<div class="row small" style="margin-top:6px;align-items:flex-start">${x.theirNext ? `<div class="grow"><b>Next from the customer</b><div class="notes-box">${esc(x.theirNext)}</div></div>` : ''}${x.ourNext ? `<div class="grow"><b>From our side</b><div class="notes-box">${esc(x.ourNext)}</div></div>` : ''}</div>` : ''}
+      ${x.theirNext || x.ourNext ? `<div class="row small" style="margin-top:6px;align-items:flex-start">${x.theirNext ? `<div class="grow"><b>Next from ${viaPartner(d.opportunity) ? 'the partner and the customer' : 'the customer'}</b><div class="notes-box">${esc(x.theirNext)}</div></div>` : ''}${x.ourNext ? `<div class="grow"><b>From our side</b><div class="notes-box">${esc(x.ourNext)}</div></div>` : ''}</div>` : ''}
       ${x.notes ? `<div class="notes-box" style="margin-top:6px">${esc(x.notes)}</div>` : ''}
       ${x.followUps ? `<div style="margin-top:6px"><b class="small">Follow-ups</b><div class="notes-box small">${esc(x.followUps)}</div></div>` : ''}
       <div class="row" style="margin-top:8px">${hasNotes(x) ? `${current.canEdit && !x.notesSentAt && x.type !== 'followup_email' ? `<button class="btn sm${unsentNotes(x) ? ' primary' : ''}" data-mail-notes="${esc(x.id)}">Email the notes</button>` : ''}<a class="btn sm" href="/api/opportunities/${esc(oid())}/sessions/${esc(x.id)}/pdf" target="_blank" rel="noopener">Notes PDF</a>${x.notesSentAt ? `<span class="badge ok" title="${esc(when(x.notesSentAt))}">Notes sent ${ago(x.notesSentAt)}</span>${current.canEdit ? `<button class="btn sm ghost" data-mail-notes="${esc(x.id)}">Email again</button>` : ''}` : ''}` : ''}${x.type === 'followup_email' && current.canEdit ? `<a class="btn sm${hasNotes(x) ? '' : ' primary'}" href="${esc(tabHref('email', 'weekly'))}">Write the follow-up email</a>` : ''}<button class="btn sm" data-copy-session="${esc(x.id)}">Copy</button>${x.type !== 'followup_email' && x.status !== 'done' && x.date >= new Date().toISOString().slice(0, 10) ? `<button class="btn sm" data-ics-session="${esc(x.id)}">Invite (.ics)</button>` : ''}${current.canEdit ? `<button class="btn sm" data-edit-session="${esc(x.id)}">Edit</button><button class="btn sm ghost danger" data-del-session="${esc(x.id)}">Remove</button>` : ''}</div></div>`).join('') || '<div class="empty panel">No sessions yet.</div>'}</div>`;
@@ -1368,7 +1372,7 @@ function email(d) {
   const cols = [
     { label: 'Name', key: (p) => p.name, html: (p) => `<b>${esc(p.name)}</b><div class="small muted">${esc(p.title)}</div>` },
     { label: 'Email', key: (p) => p.email, html: (p) => (p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : '—') },
-    { label: 'Side', key: (p) => p.side, html: (p) => (team(p) ? `${p.inDeck === false ? "" : "<span class=\"badge\">POV team</span> "}${esc(roleOf(p) || 'Checkmarx')}` : `Customer (to)${p.povRole ? ` · ${esc(p.povRole)}` : ''}`) },
+    { label: 'Side', key: (p) => p.side, html: (p) => (team(p) ? `${p.inDeck === false ? "" : "<span class=\"badge\">POV team</span> "}${esc(roleOf(p) || 'Checkmarx')}` : `${p.side === 'partner' ? `Partner${viaPartner(o) ? ' (to)' : ''}` : `Customer${viaPartner(o) ? '' : ' (to)'}`}${p.povRole ? ` · ${esc(p.povRole)}` : ''}`) },
     { label: 'Gets emails', key: (p) => p.notify, html: (p) => (p.notify ? (team(p) ? '✓ cc' : '✓') : '—') },
     { label: 'Invited', key: (p) => (p.invite !== false && p.email ? 'yes' : 'no'), html: (p) => (p.invite !== false && p.email ? '✓' : '—') },
     { label: 'In the deck', key: (p) => (p.inDeck !== false ? 'yes' : 'no'), html: (p) => (p.inDeck !== false ? '✓' : '<span class="muted">Not shown</span>') },
@@ -1513,7 +1517,7 @@ const VIEWS = {
   guard: () => guardTab(),
   sfdc: () => sfdcTab(),
   criteria,
-  notes: (d) => `${unsentBanner(d)}${notes(d)}<h2 class="sec-title">Sessions with the customer</h2>${sessions(d)}`,
+  notes: (d) => `${unsentBanner(d)}${notes(d)}<h2 class="sec-title">Sessions with ${viaPartner(d.opportunity) ? esc(d.opportunity.techContact.partner || 'the partner') : 'the customer'}</h2>${sessions(d)}`,
   email: (d) => `${(d.opportunity.goals ?? []).length ? '<section class="panel talk-panel" id="talkTrack" hidden></section>' : ''}${email(d)}<details class="panel fold-panel" ${wants('discovery') ? 'open' : ''}><summary><h3>Discovery</h3><span class="small muted">goals, tools, what they want to see</span></summary><div class="body">${discovery(d)}</div></details>`,
   report: (d) => `${report(d)}<details class="panel fold-panel"><summary><h3>Everything that happened</h3><span class="small muted">${(d.opportunity.history ?? []).length} entries</span></summary>${history(d)}</details>`,
 };
@@ -2076,8 +2080,10 @@ function editDetails() {
      <label class="field">SFDC task link${state.session.user.role === 'admin' ? ' <span class="muted">(optional for an Admin)</span>' : ''}<input name="sfTaskUrl" type="url" ${state.session.user.role === 'admin' ? '' : 'required'} value="${esc(o.sfTaskUrl ?? '')}" placeholder="${TASK_HINT}"${(o.sfLocked ?? []).includes('sfTaskUrl') ? ' readonly class="sf-readonly" title="From Salesforce (the POC task)"' : ''}></label>
       ${(o.sfLocked ?? []).includes('sfTaskUrl') ? SF_TASK_NOTE : ''}
      <label class="field">SharePoint site link<input name="sharepointUrl" type="url" value="${esc(o.sharepointUrl)}"></label>
+     ${contactFields(o.techContact, (o.stakeholders ?? []).find((p) => p.side === 'partner'))}
      <div class="row">${toBacklogOk() ? '<button type="button" class="btn ghost" id="oppToBacklog">Move back to Trials not in Kendra</button>' : ''}<button type="button" class="btn ghost danger" id="delOpp">Delete this opportunity</button></div>`,
-    (b) => api(`/opportunities/${oid()}`, { method: 'PATCH', body: b }),
+    (b) => api(`/opportunities/${oid()}`, { method: 'PATCH', body: takeContact(b) }),
+    { onOpen: wireContact },
   ).then(() => {});
 }
 async function removeOpportunity() {
@@ -2397,7 +2403,7 @@ function addFromTenant(d) {
         return `<label class="tp-row${on ? ' muted' : ''}" data-find="${esc(`${nameOf(p)} ${p.email}`.toLowerCase())}"><input type="checkbox" name="pick" value="${i}" ${on ? 'disabled' : ''}>
           <span><b>${esc(nameOf(p))}</b><span class="small muted"> ${esc(p.email)}${on ? ' · already on the POV' : p.lastActiveAt ? ` · active ${ago(p.lastActiveAt)}` : ' · not active yet'}</span></span>
           <select name="role_${i}" aria-label="POV role" ${on ? 'disabled' : ''}><option value="">POV role…</option>${roles.map((r) => `<option>${esc(r)}</option>`).join('')}</select>
-          <select name="side_${i}" aria-label="Side" ${on ? 'disabled' : ''}><option value="customer" ${internal ? '' : 'selected'}>Customer</option><option value="internal" ${internal ? 'selected' : ''}>Internal</option></select></label>`;
+          <select name="side_${i}" aria-label="Side" ${on ? 'disabled' : ''}><option value="customer" ${internal ? '' : 'selected'}>Customer</option><option value="partner">Partner</option><option value="internal" ${internal ? 'selected' : ''}>Internal</option></select></label>`;
       }).join('') || '<p class="muted">Nobody yet: the tenant’s people appear once its API key may read them.</p>'}</div>
       <p class="form-error" id="tpErr" role="alert"></p>
       <div class="dialog-actions"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn primary">Add the people ticked</button></div></form>`,
@@ -2419,7 +2425,7 @@ function addFromTenant(d) {
           try {
             for (const i of picked) {
               const p = people[i];
-              await api(`/opportunities/${oid()}/stakeholders`, { method: 'POST', body: { name: nameOf(p), email: p.email, title: '', side: f[`side_${i}`].value, povRole: f[`role_${i}`].value, notify: f[`side_${i}`].value === 'customer' } });
+              await api(`/opportunities/${oid()}/stakeholders`, { method: 'POST', body: { name: nameOf(p), email: p.email, title: '', side: f[`side_${i}`].value, povRole: f[`role_${i}`].value, notify: f[`side_${i}`].value !== 'internal' } });
             }
             closeDialog('ok');
             toast(`${picked.length} ${picked.length === 1 ? 'person' : 'people'} added`);
@@ -2484,7 +2490,7 @@ function editPerson(p, { extra = false } = {}) {
     'personForm',
     p ? 'Edit person' : extra ? 'Someone on invites and notes only' : 'New stakeholder',
     `<div class="row"><label class="field">Name<input name="name" value="${esc(p?.name ?? '')}" required></label><label class="field">Title<input name="title" value="${esc(p?.title ?? '')}"></label></div>
-     <div class="row"><label class="field">Email<input type="email" name="email" value="${esc(p?.email ?? '')}"></label><label class="field">Side<select name="side"><option value="customer">Customer (emails go to them)</option><option value="internal" ${p?.side === 'internal' ? 'selected' : ''}>Internal (copied)</option></select></label></div>
+     <div class="row"><label class="field">Email<input type="email" name="email" value="${esc(p?.email ?? '')}"></label><label class="field">Side<select name="side"><option value="customer">Customer (emails go to them)</option><option value="partner" ${p?.side === 'partner' ? 'selected' : ''}>Partner (emails go to them when they are the main technical contact)</option><option value="internal" ${p?.side === 'internal' ? 'selected' : ''}>Internal (copied)</option></select></label></div>
      <label class="field">POV role<select name="povRole"><option value="">—</option>${(state.meta.povRoles ?? []).map((r) => `<option ${p?.povRole === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></label>
      <label class="check"><input type="checkbox" name="notify" ${p?.notify !== false ? 'checked' : ''}> Include in POV emails</label>
      <label class="check"><input type="checkbox" name="invite" ${p?.invite !== false ? 'checked' : ''}> Invite to the POV meetings (calendar file)</label>
