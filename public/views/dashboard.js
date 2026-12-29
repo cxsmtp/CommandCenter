@@ -727,7 +727,7 @@ function openTools() {
       <nav class="more-list">
         <button type="button" data-t="sf"><span>Bring in a Salesforce report</span><small class="muted">Stage, ACV (in US dollars) and close date beside each POV</small></button>
         <button type="button" data-t="results"><span>Results pages</span><small class="muted">One per POV, to share or download</small></button>
-        <button type="button" data-action="refresh-all"><span>Read every POV tenant now</span><small class="muted">Otherwise every ${state.overview?.intervalMinutes ?? 10} minutes, by itself</small></button>
+        <button type="button" data-action="refresh-all"><span>Read every POV tenant now</span><small class="muted">Otherwise every ${(state.overview?.intervalMinutes ?? 480) >= 60 ? `${Math.round(((state.overview?.intervalMinutes ?? 480) / 60) * 10) / 10} hours` : `${state.overview?.intervalMinutes} minutes`}, by itself</small></button>
       </nav>
       <div class="dialog-actions"><button class="btn" data-close>Close</button></div></div>`,
     {

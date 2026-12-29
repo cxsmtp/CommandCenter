@@ -149,7 +149,7 @@ function organisation(body, data) {
   const s = data.settings;
   body.innerHTML = `${SAVES}<div class="grid2 org-cols"><div class="stack" id="orgLeft"><section class="panel st-panel"><div class="st-ph"><h2>Kendra</h2><span class="st-aside">The name, logo and look are under Branding</span></div>
     <form id="orgForm" class="st-form">
-      <label class="field">Read each running POV tenant every <span class="small muted">minutes, 1 to 1,440</span><input type="number" name="refreshMinutes" min="1" max="1440" value="${esc(s.refreshMinutes)}"></label>
+      <label class="field">Read each running POV tenant every <span class="small muted">minutes, 1 to 1,440 (480 = every 8 hours; each tenant can still be read at once from its Tenant tab)</span><input type="number" name="refreshMinutes" min="1" max="1440" value="${esc(s.refreshMinutes)}"></label>
       <label class="field">Results presentation<select name="reportStyle"><option value="classic" ${s.reportStyle !== 'team' ? 'selected' : ''}>Classic (Kendra’s own design)</option><option value="team" ${s.reportStyle === 'team' ? 'selected' : ''}>Team template (the WIP design, in the uploaded template)</option></select></label>
       <label class="field">Sales regions <span class="small muted">separated by commas; Insights and the people’s regions use these</span><input name="salesRegions" value="${esc((s.salesRegions ?? []).join(', '))}" placeholder="AMA, AMS, Europe"></label>
       <label class="opt"><input type="checkbox" name="weeklyDrafts" ${s.weeklyDrafts ? 'checked' : ''}><span><b>Weekly status drafts</b><small>Every Monday, a draft for each running POV waits in its Email tab. It is never sent by itself.</small></span></label>

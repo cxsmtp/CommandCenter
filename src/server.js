@@ -96,7 +96,7 @@ const DAY = 86_400_000;
 const KINDS = new Set(['stakeholders', 'sessions', 'notes', 'tasks', 'criteria']);
 // Read on the clock: the POVs in flight and the planned ones (src/monitor.js cadence() paces the rest).
 const POLLED_STAGES = new Set(['pov', 'first_call', 'discovery', 'technical']);
-const DEFAULT_SETTINGS = { orgName: 'Kendra', refreshMinutes: 30, defaultTheme: 'orbit', defaultMode: 'light', lookForAll: false, weeklyDrafts: true, reportStyle: 'classic', salesRegions: ['AMA', 'AMS', 'Europe'] };
+const DEFAULT_SETTINGS = { orgName: 'Kendra', refreshMinutes: 480, defaultTheme: 'orbit', defaultMode: 'light', lookForAll: false, weeklyDrafts: true, reportStyle: 'classic', salesRegions: ['AMA', 'AMS', 'Europe'] };
 
 export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT, 'data'), collectFn, verifyKey = defaultVerify, secureCookies = process.env.CC_SECURE_COOKIES === 'true', updaterOptions = null, backupOptions = null, startBackground = true, tls = false, clientFor = null } = {}) {
   const SEV_RANK = (v) => { const i = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'INFO'].indexOf(v); return i < 0 ? 9 : i; };

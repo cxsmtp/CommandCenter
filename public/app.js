@@ -146,7 +146,7 @@ function shell() {
         <div class="crumbs" id="crumbs"></div>
         <button class="btn ghost tb-find" data-action="find" title="Search opportunities, people and pages (Ctrl K)" aria-label="Search"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span class="tb-find-t">Search</span><kbd>${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'} K</kbd></button>
         <span class="refresh-note" id="refreshNote" aria-live="polite"></span>
-        ${can('settings.manage') ? '<button class="btn ghost" data-action="refresh-all" title="Read every POV tenant now, whatever its schedule (Admins)">Refresh</button>' : ''}
+        ${can('settings.manage') ? '<button class="btn ghost" data-action="refresh-all" title="On a POV: read its tenant now. Elsewhere: read every POV tenant now, whatever its schedule (Admins)">Refresh</button>' : ''}
         <span class="tb-me"><button class="tb-who" data-action="me" aria-haspopup="true" aria-expanded="false"><b>${esc(u.name)}</b><small>${esc(u.roleLabel)}</small></button>
           <span class="tb-menu" id="meMenu" hidden><a href="#/settings/profile">Your profile &amp; look</a><a href="#/settings/help">Get help</a><button type="button" data-action="signout">Sign out</button></span></span>
         <button class="btn ghost bell" data-action="notices" aria-label="Notifications" aria-haspopup="dialog" title="Notifications"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0"/></svg><span class="badge-n" id="bellN" ${state.session.unread ? '' : 'hidden'}>${state.session.unread > 99 ? '99+' : state.session.unread || ''}</span></button>
@@ -314,12 +314,12 @@ function refreshNote() {
   const rows = state.overview.rows ?? [];
   if (rows.some((x) => x.live?.refreshing)) return (el.textContent = 'Reading Checkmarx One…');
   const next = rows.filter((x) => x.tenant).map((x) => Date.parse(x.live?.nextAt ?? '')).filter(Boolean);
-  if (!next.length) return (el.textContent = `Tenants read every ${state.overview.intervalMinutes} min`);
+  if (!next.length) return (el.textContent = `Tenants read every ${everyText(state.overview.intervalMinutes)}`);
   const s = Math.max(0, Math.round((Math.min(...next) - Date.now()) / 1000));
   // A read already due (or a POV with no tenant to read) shows no frozen 0:00.
-  if (!s) return (el.textContent = `Tenants read every ${state.overview.intervalMinutes} min`);
+  if (!s) return (el.textContent = `Tenants read every ${everyText(state.overview.intervalMinutes)}`);
   // In whole minutes: a clock ticking every second in the bar reads as the page refreshing.
-  el.textContent = `Next read in ${Math.max(1, Math.ceil(s / 60))} min · every ${state.overview.intervalMinutes} min`;
+  el.textContent = `Next read in ${everyText(Math.max(1, Math.ceil(s / 60)))} · every ${everyText(state.overview.intervalMinutes)}`;
 }
 setInterval(refreshNote, 30_000);
 document.addEventListener('click', (e) => {
@@ -421,6 +421,30 @@ function connectStream() {
 }
 
 // ——— Read every POV tenant now: progress while it runs, then what it found ———
+// The top bar's Refresh: on a POV (its page, or open in the drawer) only that POV's tenant is read; elsewhere all of them.
+async function refreshHere() {
+  const r = route();
+  const id = r.view === 'opp' ? r.id : r.open;
+  if (id) {
+    try {
+      await api(`/opportunities/${encodeURIComponent(id)}/refresh`, { method: 'POST' });
+    } catch (error) {
+      // No tenant on this POV: say so, rather than reading every tenant.
+      return toast(error.message, { bad: true });
+    }
+    toast('Reading this POV’s tenant: the page shows it in a moment.');
+    document.dispatchEvent(new CustomEvent('cc:want-update'));
+    return;
+  }
+  return refreshAllTenants();
+}
+/** Minutes as people say them: "30 min", "8 h", "1 h 30 min". */
+export function everyText(min) {
+  const m = Number(min) || 0;
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  return m % 60 ? `${h} h ${m % 60} min` : `${h} h`;
+}
 async function refreshAllTenants() {
   let job;
   try {
@@ -564,7 +588,7 @@ document.addEventListener('click', async (e) => {
     }
     return;
   }
-  if (action === 'refresh-all') return refreshAllTenants();
+  if (action === 'refresh-all') return refreshHere();
   if (action === 'find') return openFind();
   if (action === 'notices') return $('#noticePanel') ? closeNotices() : openNotices();
   const go = e.target.closest('[data-go]');

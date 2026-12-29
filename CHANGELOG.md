@@ -2,6 +2,11 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.248 · 2026-12-29
+
+- **Refresh on a POV reads only that POV's tenant.** The top bar's Refresh, on a POV's page or with one open in the drawer, reads just that tenant (and says so if the POV has no tenant). Elsewhere it still reads every tenant. The Tenant tab's own Refresh now is unchanged.
+- **Tenants read every 8 hours by default.** New instances get 480 minutes. An instance with its own interval keeps it: set 480 in Settings to read every 8 hours. The bar shows the interval in hours ("Tenants read every 8 h", "Next read in 6 h 40 min").
+
 ## 1.0.247 · 2026-12-29
 
 - **A task link that comes from Salesforce says so.** When the POV report has the opportunity's POC task, the SFDC task link follows Salesforce at every read, so it cannot be changed in Kendra. It now looks read-only (muted, dashed border). A note under it says where it comes from, and that a wrong task is put right in Salesforce (one task with the Subject POC on the opportunity), followed by Get Salesforce data. This applies in the POV editor, Edit details, and when a cancelled POV runs again. The account manager's name from Salesforce looks read-only too.
