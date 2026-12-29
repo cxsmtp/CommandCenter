@@ -2,6 +2,13 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.251 · 2026-12-29
+
+- **Tenants are read much faster.** The pages of a long list (scans, projects, people, credits, DAST environments) are asked for side by side, and each part starts as soon as what it needs is there. On a test tenant with 12,000 scans and 400 projects, a first read went from 24 to 6 seconds and the next ones from 6 to 2.5. No more requests at the same time than before (8 per tenant).
+- **A tenant read holds nobody up.** A long scan history is added to the proof record in small steps, and the tenant's data is written to disk in the background.
+- **The proof record counts each scan once.** After a tenant's first read, the scans of the last day could be counted twice.
+- **Team to do and My to do start closed.** Each SE and each opportunity shows as one line with how many things are urgent and how many there are in all. What you open or close stays that way when you come back or reload, in that browser.
+
 ## 1.0.250 · 2026-12-29
 
 - **The server no longer stops while it checks the audit log.** Every 5 minutes, and each time the Audit log, Health or About page was opened, every record ever kept was checked again while everyone waited, for longer as the log grew. The check now runs in a thread of its own: soon after the start, then every hour, and again when one of those pages is opened and the last check is over 10 minutes old. It still checks every record. The pages show the last result and when it was checked.

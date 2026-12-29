@@ -1,11 +1,21 @@
 // To do: where an SE lands when they sign in. Every POV of theirs with something to put right, most urgent first, each
 // thing with one button that opens the very place it is done. The same checks as the daily email (GET /todo), so
 // what is done here is gone from the list (and from the email) as soon as it is saved.
-import { oppTitle, esc, api, state, stageBadge, download, toast, attempt, ask } from '../core.js';
+import { oppTitle, esc, api, state, stageBadge, download, toast, attempt, ask, local } from '../core.js';
 
 let step = '';
 
 let last = null;
+
+// Every SE and every opportunity starts closed; the ones a person opened stay open (and the ones closed stay closed)
+// when they come back, reload, or the list is drawn again. Kept in their browser, per person.
+const openKey = () => `cc.todo.open.${state.session?.user?.id ?? ''}`;
+const isOpen = (k) => local.get(openKey(), []).includes(k);
+function keepOpen(k, open) {
+  const others = local.get(openKey(), []).filter((x) => x !== k);
+  local.set(openKey(), open ? [...others, k].slice(-500) : others);
+}
+const fold = (k) => `data-fold="${esc(k)}"${isOpen(k) ? ' open' : ''}`;
 const ARROW = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
 const greet = () => {
   const h = new Date().getHours();
@@ -61,12 +71,13 @@ function guideHtml(d) {
   </div></section>`;
 }
 
-/** One POV's card: its name, stage, whether it is late, and what is to be put right. */
-function povCard(p, mkItem) {
-  return `<section class="panel td-pov">
-        <header>${p.external ? `<a href="${esc(p.external)}" target="_blank" rel="noopener noreferrer" class="td-name">${esc(oppTitle(p))} ↗</a><span class="badge">Not in Kendra</span>` : `<a href="#/opp/${encodeURIComponent(p.id)}" class="td-name">${esc(oppTitle(p))}</a>`}${stageBadge(p.stage)}${p.late ? '<span class="badge bad">Past its end date</span>' : ''}<span class="td-n">${p.items.length}</span></header>
-        <ul class="td-list">${p.items.map(mkItem).join('')}</ul>
-      </section>`;
+/** One POV's card: its name, stage, whether it is late, and, once opened, what is to be put right. */
+function povCard(p, items, where) {
+  const bad = p.items.filter((i) => i.level === 'bad').length;
+  return `<details class="panel td-pov" ${fold(`${where}:${p.id ?? p.external}`)}>
+        <summary>${p.external ? `<a href="${esc(p.external)}" target="_blank" rel="noopener noreferrer" class="td-name">${esc(oppTitle(p))} ↗</a><span class="badge">Not in Kendra</span>` : `<a href="#/opp/${encodeURIComponent(p.id)}" class="td-name">${esc(oppTitle(p))}</a>`}${stageBadge(p.stage)}${p.late ? '<span class="badge bad">Past its end date</span>' : ''}<span class="spacer"></span>${bad ? `<span class="badge bad">${bad} urgent</span>` : ''}<span class="td-n">${p.items.length}</span></summary>
+        <ul class="td-list">${items.join('')}</ul>
+      </details>`;
 }
 
 /** The manager's team: a bucket per SE with what they have to put right, those with the most urgent first. */
@@ -78,9 +89,9 @@ function teamHtml(team) {
     <div class="td-team-head"><h2>By SE</h2><span class="muted small">${total ? `${total} thing${total === 1 ? '' : 's'} to put right across ${waiting.length} of ${team.length} SE${team.length === 1 ? '' : 's'}` : `All ${team.length} SE${team.length === 1 ? ' is' : 's are'} up to date`}</span></div>
     ${team
       .map(
-        (s) => `<details class="panel td-se" ${s.bad ? 'open' : ''}>
+        (s) => `<details class="panel td-se" ${fold(`se:${s.id ?? s.name}`)}>
       <summary><b>${esc(s.name)}</b>${s.team && s.team !== s.name ? `<span class="small muted">${esc(s.team)}’s team</span>` : ''}<span class="spacer"></span>${s.bad ? `<span class="badge bad">${s.bad} urgent</span>` : ''}${s.items ? `<span class="td-n">${s.items}</span>` : '<span class="small ok-t">✓ Up to date</span>'}<span class="muted small">${s.open} open POV${s.open === 1 ? '' : 's'}</span></summary>
-      <div class="td-se-body">${s.povs.length ? s.povs.map((p) => povCard(p, (i) => itemHtml(i, false, p.id, true))).join('') : '<p class="small muted" style="margin:0">Nothing waiting on them.</p>'}</div>
+      <div class="td-se-body">${s.povs.length ? s.povs.map((p) => povCard(p, p.items.map((i) => itemHtml(i, false, p.id, true)), 'team')).join('') : '<p class="small muted" style="margin:0">Nothing waiting on them.</p>'}</div>
     </details>`,
       )
       .join('')}
@@ -128,10 +139,7 @@ function pageHtml(d) {
         first = false;
         return h;
       });
-      return `<section class="panel td-pov">
-        <header>${p.external ? `<a href="${esc(p.external)}" target="_blank" rel="noopener noreferrer" class="td-name">${esc(oppTitle(p))} ↗</a><span class="badge">Not in Kendra</span>` : `<a href="#/opp/${encodeURIComponent(p.id)}" class="td-name">${esc(oppTitle(p))}</a>`}${stageBadge(p.stage)}${p.late ? '<span class="badge bad">Past its end date</span>' : ''}<span class="td-n">${p.items.length}</span></header>
-        <ul class="td-list">${items.join('')}</ul>
-      </section>`;
+      return povCard(p, items, 'mine');
     })
     .join('');
   return `${head}${guideHtml(d)}${cards}${d.upToDate ? `<p class="small muted td-foot">${d.upToDate} other POV${d.upToDate === 1 ? ' is' : 's are'} up to date.</p>` : ''}${teamLink(d.team)}`;
@@ -156,6 +164,8 @@ export async function renderTodo(main, { crumbs, team = false }) {
   draw();
   if (main.tdWired) return;
   main.tdWired = true;
+  // "toggle" does not bubble: caught on its way down.
+  main.addEventListener('toggle', (e) => e.target.dataset?.fold && keepOpen(e.target.dataset.fold, e.target.open), true);
   main.addEventListener('click', async (e) => {
     const s = e.target.closest('[data-step]');
     if (s && main.querySelector('.td')) {

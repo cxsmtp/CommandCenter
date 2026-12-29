@@ -93,6 +93,25 @@ export class Vault {
     fs.renameSync(tmp, file);
   }
 
+  /** As writeFile without the previous copy, waiting for the disk without holding up the server. */
+  async writeFileSoon(file, data) {
+    await fs.promises.mkdir(path.dirname(file), { recursive: true });
+    const tmp = `${file}.${process.pid}.${randomBytes(3).toString('hex')}.tmp`;
+    try {
+      const fd = await fs.promises.open(tmp, 'w', 0o600);
+      try {
+        await fd.writeFile(this.encrypt(data));
+        await fd.sync();
+      } finally {
+        await fd.close();
+      }
+      await fs.promises.rename(tmp, file);
+    } catch (error) {
+      await fs.promises.rm(tmp, { force: true }).catch(() => {});
+      throw error;
+    }
+  }
+
   readFile(file) {
     return this.decrypt(fs.readFileSync(file));
   }

@@ -600,7 +600,8 @@ iframe.mailprev { width: 100%; height: 60vh; border: 1px solid var(--line, #e5e7
 .td-badtext { color: var(--bad, #c62828); }
 .td-links { display: flex; gap: 8px; flex-wrap: wrap; }
 .td-pov { padding: 0; overflow: hidden; }
-.td-pov > header { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line, rgba(127,127,127,.2)); }
+.td-pov > summary { display: flex; flex-wrap: wrap; cursor: pointer; list-style: none; align-items: center; gap: 8px; padding: 10px 14px; }
+.td-pov[open] > summary { border-bottom: 1px solid var(--line, rgba(127,127,127,.2)); }
 .td-name { font-weight: 600; font-size: 15px; color: inherit; text-decoration: none; }
 .td-name:hover { text-decoration: underline; }
 .td-n { margin-left: auto; font-size: 12px; min-width: 22px; height: 22px; border-radius: 11px; display: inline-grid; place-items: center; background: var(--panel-2); }
@@ -635,10 +636,10 @@ iframe.mailprev { width: 100%; height: 60vh; border: 1px solid var(--line, #e5e7
 .td-team-head h2 { margin: 0; font-size: 17px; }
 .td-se { padding: 0; overflow: hidden; }
 .td-se > summary { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 14px; cursor: pointer; list-style: none; }
-.td-se > summary::-webkit-details-marker { display: none; }
-.td-se > summary::before { content: '›'; display: inline-block; transition: transform .15s; color: var(--muted, #888); }
-.td-se[open] > summary::before { transform: rotate(90deg); }
-.td-se > summary .td-n { margin-left: 0; }
+.td-se > summary::-webkit-details-marker, .td-pov > summary::-webkit-details-marker { display: none; }
+.td-se > summary::before, .td-pov > summary::before { content: '›'; display: inline-block; transition: transform .15s; color: var(--muted, #888); }
+.td-se[open] > summary::before, .td-pov[open] > summary::before { transform: rotate(90deg); }
+.td-se > summary .td-n, .td-pov > summary .td-n { margin-left: 0; }
 .td-se-body { display: grid; gap: 10px; padding: 0 14px 14px; }
 .td-se-body .td-pov { box-shadow: none; }
 

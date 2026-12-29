@@ -45,7 +45,25 @@ export function historyFrom(proof) {
 }
 
 /** Add a read's scans to the record. `complete` says the scans were read without error, so the record can move on. */
-export function mergeProof(proof, scans, { tenant = '', at = new Date().toISOString(), complete = true } = {}) {
+export function mergeProof(proof, scans, opts) {
+  const work = merging(proof, scans, opts);
+  let step = work.next();
+  while (!step.done) step = work.next();
+  return step.value;
+}
+
+/** The same, letting the server answer others every few hundred scans (a first read can bring thousands). */
+export async function mergeProofGently(proof, scans, opts) {
+  const work = merging(proof, scans, opts);
+  let step = work.next();
+  while (!step.done) {
+    await new Promise((r) => setImmediate(r));
+    step = work.next();
+  }
+  return step.value;
+}
+
+function* merging(proof, scans, { tenant = '', at = new Date().toISOString(), complete = true } = {}) {
   const p = proof && proof.tenant === tenant && proof.v === PROOF_VERSION ? structuredClone(proof) : emptyProof(tenant);
   p.projects ??= {};
   p.seen ??= [];
@@ -79,7 +97,11 @@ export function mergeProof(proof, scans, { tenant = '', at = new Date().toISOStr
     if (Date.parse(when) < Date.parse(cur.f)) Object.assign(cur, { f: when, fs: s.id });
     if (Date.parse(when) > Date.parse(cur.l)) Object.assign(cur, { l: when, ls: s.id });
   };
+  let n = 0;
+  const added = [];
   for (const s of scans ?? []) {
+    n += 1;
+    if (n % 500 === 0) yield;
     if (!s?.id || !done(s)) continue;
     const origins = [...new Set([s.origin, s.originRaw, s.userAgent, s.toolTag].map(originKey).filter(Boolean))];
     // An engine counts when it finished in the scan (its own status Completed); older reads only knew the list.
@@ -113,11 +135,13 @@ export function mergeProof(proof, scans, { tenant = '', at = new Date().toISOStr
     for (const o of origins) note(p.origins, o, s);
     if (!seenIds.has(s.id)) {
       seenIds.add(s.id);
+      added.push(s.id);
       p.scans += 1;
     }
   }
   // Remember recent scan ids only (the overlap between reads), not the whole history.
-  p.seen = [...seenIds].slice(-2000);
+  // Scans come newest first: turned round, so the newest are the ones remembered.
+  p.seen = [...p.seen, ...added.reverse()].slice(-2000);
   if (complete) p.syncedTo = at;
   return p;
 }

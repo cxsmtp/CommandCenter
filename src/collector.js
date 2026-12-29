@@ -8,13 +8,17 @@
  *
  * A handful of calls for a POV-sized tenant. Reads only: nothing is ever written to Checkmarx One.
  */
-import { CxClient, mapWithConcurrency } from './cxone/client.js';
+import { CxClient, extractItems, mapWithConcurrency } from './cxone/client.js';
 
 export const SCAN_WINDOW_DAYS = 7;
 const MAX_SCANS = Number(process.env.CC_MAX_SCANS) || 500;
 const MAX_HISTORY_SCANS = Number(process.env.CC_MAX_HISTORY_SCANS) || 20000;
 const MAX_PROJECTS = Number(process.env.CC_MAX_PROJECTS) || 500;
 const CHUNK = 50;
+/** Pages of one list asked for at the same time. */
+const PAGES_AT_ONCE = 5;
+/** Lets the server answer whoever is waiting before going on. */
+const breathe = () => new Promise((r) => setImmediate(r));
 const DAY = 86_400_000;
 export const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'];
 // Engine counters in GET /api/scan-summary (package counters would count SCA twice).
@@ -199,10 +203,46 @@ export function severityOf(summary) {
   return sev;
 }
 
+/**
+ * Every row of an offset/limit list: the first page says how many there are, the rest are asked for side by side (a
+ * few at a time, within the client's own limit). Rows that moved to the next page meanwhile are kept once.
+ */
+async function allRows(client, path, { query = {}, itemsKey, limit = 100, maxItems = 1000 }) {
+  // The most rows any page said there are: the list can grow while it is read.
+  let known = null;
+  const page = async (offset) => {
+    const body = await client.request(path, { query: { ...query, offset, limit } });
+    const said = Number(body?.filteredTotalCount ?? body?.totalCount);
+    if (Number.isFinite(said)) known = Math.max(known ?? 0, said);
+    return extractItems(body, itemsKey);
+  };
+  const first = await page(0);
+  const total = known;
+  const seen = new Set();
+  const rows = [];
+  const take = (items) => {
+    for (const r of items) if (!r?.id || !seen.has(r.id)) (r?.id && seen.add(r.id), rows.push(r));
+    return items.length;
+  };
+  let got = take(first);
+  if (got === limit) {
+    const offsets = [];
+    for (let o = limit; o < Math.min(total ?? 0, maxItems); o += limit) offsets.push(o);
+    for (const items of await mapWithConcurrency(offsets, PAGES_AT_ONCE, page)) got = take(items);
+    // No total, or rows added meanwhile pushed the last ones further down: read on until they are all here.
+    for (let o = (offsets.length + 1) * limit; got === limit && rows.length < Math.min(known ?? maxItems, maxItems); o += limit) got = take(await page(o));
+  }
+  return { total, rows: rows.slice(0, maxItems) };
+}
+
 export async function scansSince(client, since, max = MAX_SCANS) {
+  const from = timeOf(since);
+  const { rows } = await allRows(client, '/api/scans', { query: { 'from-date': since, sort: '-created_at' }, itemsKey: 'scans', maxItems: max });
   const out = [];
-  for await (const scan of client.paginate('/api/scans', { query: { 'from-date': since, sort: '-created_at' }, itemsKey: 'scans', limit: 100, maxItems: max })) {
-    if (scan?.id && timeOf(scan.createdAt) >= timeOf(since)) out.push(slimScan(scan));
+  for (const scan of rows) {
+    if (scan?.id && timeOf(scan.createdAt) >= from) out.push(slimScan(scan));
+    // Thousands of scans on a first read: others get their turn in between.
+    if (out.length % 500 === 499) await breathe();
   }
   return out;
 }
@@ -213,21 +253,9 @@ async function activeScans(client) {
 }
 
 async function listProjects(client) {
-  const projects = [];
-  let total = null;
-  const first = await client.request('/api/projects', { query: { limit: 100, offset: 0 } });
-  total = Number(first?.filteredTotalCount ?? first?.totalCount);
-  const take = (p) => projects.push({ id: text(p.id, 80), name: text(p.name ?? p.id, 300), createdAt: p.createdAt ?? null, repoUrl: text(p.repoUrl, 500), mainBranch: text(p.mainBranch, 200), groups: Array.isArray(p.groups) ? p.groups.slice(0, 10) : [] });
-  (Array.isArray(first?.projects) ? first.projects : []).forEach(take);
-  if (Number.isFinite(total) && total > projects.length) {
-    for (let offset = 100; offset < Math.min(total, MAX_PROJECTS); offset += 100) {
-      const page = await client.request('/api/projects', { query: { limit: 100, offset } });
-      const rows = Array.isArray(page?.projects) ? page.projects : [];
-      rows.forEach(take);
-      if (rows.length < 100) break;
-    }
-  }
-  return { total: Number.isFinite(total) ? total : projects.length, list: projects };
+  const { total, rows } = await allRows(client, '/api/projects', { itemsKey: 'projects', maxItems: MAX_PROJECTS });
+  const list = rows.map((p) => ({ id: text(p.id, 80), name: text(p.name ?? p.id, 300), createdAt: p.createdAt ?? null, repoUrl: text(p.repoUrl, 500), mainBranch: text(p.mainBranch, 200), groups: Array.isArray(p.groups) ? p.groups.slice(0, 10) : [] }));
+  return { total: total ?? list.length, list };
 }
 
 /** Open results on each project's latest completed scan: totals and per project. */
@@ -273,15 +301,20 @@ const n0 = (v) => (v === null || v === undefined || v === '' || !Number.isFinite
  * tenant, a key without the permission).
  */
 async function credits(client, projectNames) {
-  const info = await quietly(() => client.request('/api/credits/info', { retries: 1 }));
-  const rows = [];
-  for (let page = 1; page <= 20; page += 1) {
-    const body = await quietly(() => client.request('/api/credits/consumption', { query: { viewBy: 'project', period: 'last_30_days', page, size: 100, sort_by: 'creditsUsed', sort_order: 'desc' }, retries: 1 }));
-    if (!body) break;
-    const items = Array.isArray(body?.items) ? body.items : Array.isArray(body) ? body : [];
-    rows.push(...items);
-    const pages = Number(body?.totalPages);
-    if (!items.length || (Number.isFinite(pages) ? page >= pages : items.length < 100)) break;
+  const usagePage = (page) => quietly(() => client.request('/api/credits/consumption', { query: { viewBy: 'project', period: 'last_30_days', page, size: 100, sort_by: 'creditsUsed', sort_order: 'desc' }, retries: 1 }));
+  const itemsOf = (body) => (Array.isArray(body?.items) ? body.items : Array.isArray(body) ? body : []);
+  const [info, first] = await Promise.all([quietly(() => client.request('/api/credits/info', { retries: 1 })), usagePage(1)]);
+  const rows = [...itemsOf(first)];
+  const pages = Number(first?.totalPages);
+  if (rows.length && Number.isFinite(pages)) {
+    const rest = Array.from({ length: Math.max(0, Math.min(pages, 20) - 1) }, (_, i) => i + 2);
+    for (const body of await mapWithConcurrency(rest, PAGES_AT_ONCE, usagePage)) rows.push(...itemsOf(body));
+  } else if (rows.length === 100) {
+    for (let page = 2; page <= 20; page += 1) {
+      const items = itemsOf(await usagePage(page));
+      rows.push(...items);
+      if (items.length < 100) break;
+    }
   }
   // Each project's credits over 30 days, split by what used them: AI Triage (1 credit each), AI Remediation (3 each)
   // and the rest, its Fusion scans' (the other actions it counts are those scans). The FTR command center reads it alike.
@@ -734,13 +767,13 @@ async function clientsOf(client, iam) {
     const words = `${c?.clientId ?? ''} ${c?.name ?? ''} ${c?.description ?? ''}`;
     for (const [key, re] of Object.entries(INTEGRATIONS)) if (re.test(words)) named.push({ key, id: c.id });
   }
-  for (const { key, id } of named.slice(0, 12)) {
+  await mapWithConcurrency(named.slice(0, 12), 4, async ({ key, id }) => {
     const sessions = await Promise.all(['user-sessions', 'offline-sessions'].map((k) => client.request(`${iam}/clients/${encodeURIComponent(id)}/${k}`, { query: { first: 0, max: 50 }, retries: 1 }).catch(() => [])));
     const last = sessions.flat().map((x) => Number(x?.lastAccess)).filter(Number.isFinite).sort((a, b) => b - a)[0];
     const cur = (out[key] ??= { clients: 0, lastSeen: null });
     cur.clients += 1;
     if (last && (!cur.lastSeen || last > Date.parse(cur.lastSeen))) cur.lastSeen = new Date(last).toISOString();
-  }
+  });
   return out;
 }
 
@@ -749,12 +782,9 @@ async function dastEnvironments(client) {
   const first = await client.request('/api/dast/scans/environments', { query: { from: 1, to: 100 }, retries: 1 });
   const envs = Array.isArray(first?.environments) ? [...first.environments] : [];
   const total = Math.min(n0(first?.totalItems) ?? envs.length, 1000);
-  for (let from = 101; from <= total && envs.length < total; from += 100) {
-    const page = await client.request('/api/dast/scans/environments', { query: { from, to: from + 99 }, retries: 1 }).catch(() => null);
-    const rows = Array.isArray(page?.environments) ? page.environments : [];
-    envs.push(...rows);
-    if (rows.length < 100) break;
-  }
+  const starts = [];
+  if (envs.length === 100) for (let from = 101; from <= total; from += 100) starts.push(from);
+  for (const page of await mapWithConcurrency(starts, PAGES_AT_ONCE, (from) => client.request('/api/dast/scans/environments', { query: { from, to: from + 99 }, retries: 1 }).catch(() => null))) envs.push(...(Array.isArray(page?.environments) ? page.environments : []));
   return { ...first, environments: envs };
 }
 
@@ -810,13 +840,13 @@ const SUPPLY_CHAIN_QUERY = 'query ($scanId: UUID!, $where: SupplyChainExtendedDt
 export async function supplyChain(client, scanIds) {
   let checked = 0;
   let risks = 0;
-  for (const scanId of scanIds.slice(0, 20)) {
+  await mapWithConcurrency(scanIds.slice(0, 20), PAGES_AT_ONCE, async (scanId) => {
     const r = await client.request('/api/sca/graphql/graphql', { method: 'POST', body: { query: SUPPLY_CHAIN_QUERY, variables: { scanId, where: { and: [{ and: [{ isIgnore: { eq: false } }] }] } } }, retries: 1 }).catch(() => null);
     const d = r?.data?.supplyChainRisksByScanId;
-    if (!d) continue;
+    if (!d) return;
     checked += 1;
     risks += n0(d.totalCount) ?? 0;
-  }
+  });
   return checked ? { checked, risks } : null;
 }
 
@@ -894,8 +924,16 @@ async function iamPeople(client, connection, now) {
   if (!connection?.iamUrl || !connection?.tenant) return null;
   const base = `${connection.iamUrl}/auth/admin/realms/${encodeURIComponent(connection.tenant)}`;
   const users = [];
+  // Sign-ins: only when the realm stores login events and the key may view them. Asked for along with the people.
+  const from = new Date(now - SCAN_WINDOW_DAYS * DAY).toISOString().slice(0, 10);
+  const eventsAsked = quietly(() => client.request(`${base}/events`, { query: { type: 'LOGIN', dateFrom: from, max: 2000 }, retries: 1 }));
+  eventsAsked.catch(() => {}); // waited for below; people that cannot be read end this first
+  const usersPage = (first) => quietly(() => client.request(`${base}/users`, { query: { first, max: 200, briefRepresentation: false }, retries: 1 }));
+  // The list does not say how long it is: after a full first page, three pages at a time.
+  let ahead = [];
   for (let first = 0; first < 2000; first += 200) {
-    const page = await quietly(() => client.request(`${base}/users`, { query: { first, max: 200, briefRepresentation: false }, retries: 1 }));
+    if (!ahead.length) ahead = first === 0 ? [await usersPage(0)] : await Promise.all([first, first + 200, first + 400].filter((x) => x < 2000).map(usersPage));
+    const page = ahead.shift();
     if (!page) return first === 0 ? { users: [], denied: true, eventsKnown: false } : { users, denied: false, eventsKnown: false };
     const batch = Array.isArray(page) ? page : [];
     for (const u of batch) {
@@ -910,9 +948,7 @@ async function iamPeople(client, connection, now) {
     }
     if (batch.length < 200) break;
   }
-  // Sign-ins: only when the realm stores login events and the key may view them.
-  const from = new Date(now - SCAN_WINDOW_DAYS * DAY).toISOString().slice(0, 10);
-  const events = await quietly(() => client.request(`${base}/events`, { query: { type: 'LOGIN', dateFrom: from, max: 2000 }, retries: 1 }));
+  const events = await eventsAsked;
   const logins = new Map();
   // Sign-ins through single sign-on: the event names the identity provider used (counts and the latest only).
   let sso = Array.isArray(events) ? { logins: 0, users: 0, last: null } : null;
@@ -1018,33 +1054,42 @@ export async function collect(connection, { client = new CxClient(connection), n
   };
   // Authentication first: a rejected key fails the whole read, with Checkmarx One's reason.
   const identity = await client.identity();
-  const [projects, scans, active] = await Promise.all([
-    part('projects', () => listProjects(client), { total: null, list: [] }),
-    // Back to `historyFrom` when asked (the tenant's whole history the first time): the POV's proof record needs it.
-    part('scans', () => (historyFrom && historyFrom < since ? scansSince(client, historyFrom, MAX_HISTORY_SCANS) : scansSince(client, since)), []),
-    part('running', () => activeScans(client), []),
-  ]);
-  const names = new Map(projects.list.map((p) => [p.id, p.name]));
+  // Each part starts as soon as what it needs is there, instead of waiting for the slowest of the step before.
+  const projectsRead = part('projects', () => listProjects(client), { total: null, list: [] });
+  // Back to `historyFrom` when asked (the tenant's whole history the first time): the POV's proof record needs it.
+  const scansRead = part('scans', () => (historyFrom && historyFrom < since ? scansSince(client, historyFrom, MAX_HISTORY_SCANS) : scansSince(client, since)), []);
+  const activeRead = part('running', () => activeScans(client), []);
+  const findingsRead = projectsRead.then((p) => (p.list.length ? part('findings', () => latestFindings(client, p.list.map((x) => x.id)), null) : { critical: 0, high: 0, medium: 0, low: 0, info: 0, total: 0, byProject: {} }));
   // The slow parts (credits, AI settings, IAM people, ASPM) every hour; in between, the last read's are kept.
   const keep = !slow && previous;
   // The Analytics dashboard for the POV's projects: every project but those muted on the POV (demos, tests).
   const muted = new Set(scope?.exclude ?? []);
-  const analyticsScope = { projectIds: muted.size ? projects.list.map((p) => p.id).filter((pid) => !muted.has(pid)) : [], range: scope?.range ?? '30d' };
-  const [creditInfo, ai, people, aspmInfo, analyticsInfo, evidenceInfo] = keep
+  const analyticsScope = (p) => ({ projectIds: muted.size ? p.list.map((x) => x.id).filter((pid) => !muted.has(pid)) : [], range: scope?.range ?? '30d' });
+  const newestFirst = (list) => [...list].sort((a, b) => timeOf(b.updatedAt ?? b.createdAt) - timeOf(a.updatedAt ?? a.createdAt));
+  const slowRead = keep
     ? [previous.credits ?? null, previous.ai ?? null, previous.people ?? null, previous.aspm ?? null, previous.analytics ?? null, previous.evidence ?? null]
-    : await Promise.all([part('credits', () => credits(client, names), null), part('ai', () => tenantAi(client), null), part('people', () => iamPeople(client, connection, now), null), part('aspm', () => aspm(client, connection, { projects: [...scans].sort((a, b) => timeOf(b.updatedAt ?? b.createdAt) - timeOf(a.updatedAt ?? a.createdAt)).map((x) => x.projectId) }), null), part('analytics', () => analytics(client, analyticsScope), null), part('evidence', () => evidenceSources(client, { scans }), null)]);
-  const findings = projects.list.length ? await part('findings', () => latestFindings(client, projects.list.map((p) => p.id)), null) : { critical: 0, high: 0, medium: 0, low: 0, info: 0, total: 0, byProject: {} };
+    : [
+        projectsRead.then((p) => part('credits', () => credits(client, new Map(p.list.map((x) => [x.id, x.name]))), null)),
+        part('ai', () => tenantAi(client), null),
+        part('people', () => iamPeople(client, connection, now), null),
+        scansRead.then((list) => part('aspm', () => aspm(client, connection, { projects: newestFirst(list).map((x) => x.projectId) }), null)),
+        projectsRead.then((p) => part('analytics', () => analytics(client, analyticsScope(p)), null)),
+        scansRead.then((list) => part('evidence', () => evidenceSources(client, { scans: list }), null)),
+      ];
   // Malicious packages: asked of the latest scans with the slow parts, kept in between.
-  if (aspmInfo && findings?.byProject) {
-    if (keep) aspmInfo.supplyChain = previous.aspm?.supplyChain ?? null;
-    else {
-      const latest = Object.values(findings.byProject).filter((p) => p.scanId).sort((a, b) => timeOf(b.scanAt) - timeOf(a.scanAt)).map((p) => p.scanId);
-      aspmInfo.supplyChain = latest.length ? await part('supplyChain', () => supplyChain(client, latest), null) : null;
-    }
-  }
+  const supplyRead = keep
+    ? (previous.aspm?.supplyChain ?? null)
+    : findingsRead.then((f) => {
+        const latest = Object.values(f?.byProject ?? {}).filter((p) => p.scanId).sort((a, b) => timeOf(b.scanAt) - timeOf(a.scanAt)).map((p) => p.scanId);
+        return latest.length ? part('supplyChain', () => supplyChain(client, latest), null) : null;
+      });
+  const [projects, scans, active, findings, supply, ...slowParts] = await Promise.all([projectsRead, scansRead, activeRead, findingsRead, supplyRead, ...slowRead]);
+  const [creditInfo, ai, people, aspmInfo, analyticsInfo, evidenceInfo] = slowParts;
+  if (aspmInfo && findings?.byProject) aspmInfo.supplyChain = supply;
   // Nothing at all could be read (a rejected key, an unreachable tenant): the read failed.
   if (['projects', 'scans', 'running'].every((name) => errors.some((e) => e.part === name))) {
-    throw Object.assign(new Error(errors[0].message), { status: errors[0].status, errors, kind: errors.find((e) => e.kind)?.kind ?? (/fetch failed|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|timed out|could not reach/i.test(errors[0].message) ? 'unreachable' : undefined) });
+    const first = errors.find((e) => ['projects', 'scans', 'running'].includes(e.part));
+    throw Object.assign(new Error(first.message), { status: first.status, errors, kind: errors.find((e) => e.kind)?.kind ?? (/fetch failed|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|timed out|could not reach/i.test(first.message) ? 'unreachable' : undefined) });
   }
   const recent = scans.filter((s) => timeOf(s.createdAt) >= timeOf(since)).slice(0, MAX_SCANS);
   const older = scans.length > recent.length ? scans.filter((s) => timeOf(s.createdAt) < timeOf(since)) : [];

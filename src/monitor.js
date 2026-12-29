@@ -22,7 +22,7 @@ import { collect, summarize, healthOf, scansSince, rangeView, rangeFrom, RANGES 
 import { CxClient } from './cxone/client.js';
 import { Vault } from './vault.js';
 import { begin } from './busy.js';
-import { mergeProof, historyFrom, proofScans } from './proof.js';
+import { mergeProofGently, historyFrom, proofScans } from './proof.js';
 
 const SLOW_EVERY_MS = 60 * 60_000;
 const MAX_BACKOFF_MS = 60 * 60_000;
@@ -108,22 +108,25 @@ export class Monitor extends EventEmitter {
     return entry;
   }
 
-  #persist(id, entry) {
+  async #persist(id, entry) {
     if (!SAFE_ID.test(id)) return;
     const done = begin(`tenant read (${this.#source.connection?.(id)?.tenant ?? id}): saving its data`);
     try {
-      this.#write(id, entry);
+      await this.#write(id, entry);
     } finally {
       done();
     }
   }
 
-  #write(id, entry) {
+  async #write(id, entry) {
     // A snapshot is a cache of what Checkmarx One says: no previous copy is needed, the next read rebuilds it.
     const json = JSON.stringify({ snapshot: entry.snapshot, previous: entry.previous, error: entry.error, history: entry.history, failures: entry.failures, proof: entry.proof, baseline: entry.baseline ?? null });
     const done = begin(`tenant read (${this.#source.connection?.(id)?.tenant ?? id}): encrypting and writing ${(json.length / 1048576).toFixed(1)} MB`);
     try {
-      this.#vault.writeFile(path.join(this.#dir, `${id}.json`), json, { keepPrevious: false });
+      const file = path.join(this.#dir, `${id}.json`);
+      await this.#vault.writeFileSoon(file, json);
+      // The POV was deleted while its data was being written: nothing of it stays.
+      if (this.#state.get(id) !== entry) await fs.promises.rm(file, { force: true });
     } finally {
       done();
     }
@@ -268,7 +271,7 @@ export class Monitor extends EventEmitter {
         const nScans = (snapshot.scans?.length ?? 0) + (snapshot.older?.length ?? 0);
         const merged = begin(`tenant read (${name}): adding ${nScans} scans to its proof record`);
         try {
-          entry.proof = mergeProof(sameTenant ? entry.proof : null, [...(snapshot.scans ?? []), ...(snapshot.older ?? [])], { tenant: connection.tenant, at: snapshot.at, complete: scansOk });
+          entry.proof = await mergeProofGently(sameTenant ? entry.proof : null, [...(snapshot.scans ?? []), ...(snapshot.older ?? [])], { tenant: connection.tenant, at: snapshot.at, complete: scansOk });
         } finally {
           merged();
         }
@@ -293,10 +296,10 @@ export class Monitor extends EventEmitter {
       } finally {
         this.stats.reads += 1;
         this.stats.lastReadMs = Date.now() - started;
-        entry.refreshing = null;
         try {
-          this.#persist(id, entry);
+          await this.#persist(id, entry);
         } catch {}
+        entry.refreshing = null;
         done();
         this.schedule(id);
         this.emit('update', { id });
