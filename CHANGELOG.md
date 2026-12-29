@@ -2,6 +2,11 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.246 · 2026-12-29
+
+- **A Follow-up email opens its draft.** On the Meetings tab, each Follow-up email has **Write the follow-up email**. It opens the Customer tab with the weekly status email already drafted (customer, contacts, the week's progress). After sending it, log it with Edit as usual.
+- **Edit on a POV never looks dead.** The editor reads the catalog, templates and libraries before it opens, which takes a while on a busy server. The button now reads "Opening…" at once. If something goes wrong it says what, instead of doing nothing. A page opened before an update asks to be reloaded. The same applies to adding success criteria.
+
 ## 1.0.245 · 2026-12-29
 
 - **POVs planned before can switch to a follow-up meeting and a follow-up email each week.** On the Meetings tab, "Make N check-ins follow-up emails" shows only when there is something to convert, and asks first. In each week the first check-in stays a meeting (named Follow-up meeting) and the next becomes a Follow-up email.

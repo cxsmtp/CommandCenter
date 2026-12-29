@@ -1334,7 +1334,7 @@ function sessions(d) {
       ${x.theirNext || x.ourNext ? `<div class="row small" style="margin-top:6px;align-items:flex-start">${x.theirNext ? `<div class="grow"><b>Next from the customer</b><div class="notes-box">${esc(x.theirNext)}</div></div>` : ''}${x.ourNext ? `<div class="grow"><b>From our side</b><div class="notes-box">${esc(x.ourNext)}</div></div>` : ''}</div>` : ''}
       ${x.notes ? `<div class="notes-box" style="margin-top:6px">${esc(x.notes)}</div>` : ''}
       ${x.followUps ? `<div style="margin-top:6px"><b class="small">Follow-ups</b><div class="notes-box small">${esc(x.followUps)}</div></div>` : ''}
-      <div class="row" style="margin-top:8px">${hasNotes(x) ? `${current.canEdit && !x.notesSentAt && x.type !== 'followup_email' ? `<button class="btn sm${unsentNotes(x) ? ' primary' : ''}" data-mail-notes="${esc(x.id)}">Email the notes</button>` : ''}<a class="btn sm" href="/api/opportunities/${esc(oid())}/sessions/${esc(x.id)}/pdf" target="_blank" rel="noopener">Notes PDF</a>${x.notesSentAt ? `<span class="badge ok" title="${esc(when(x.notesSentAt))}">Notes sent ${ago(x.notesSentAt)}</span>${current.canEdit ? `<button class="btn sm ghost" data-mail-notes="${esc(x.id)}">Email again</button>` : ''}` : ''}` : ''}<button class="btn sm" data-copy-session="${esc(x.id)}">Copy</button>${x.type !== 'followup_email' && x.status !== 'done' && x.date >= new Date().toISOString().slice(0, 10) ? `<button class="btn sm" data-ics-session="${esc(x.id)}">Invite (.ics)</button>` : ''}${current.canEdit ? `<button class="btn sm" data-edit-session="${esc(x.id)}">Edit</button><button class="btn sm ghost danger" data-del-session="${esc(x.id)}">Remove</button>` : ''}</div></div>`).join('') || '<div class="empty panel">No sessions yet.</div>'}</div>`;
+      <div class="row" style="margin-top:8px">${hasNotes(x) ? `${current.canEdit && !x.notesSentAt && x.type !== 'followup_email' ? `<button class="btn sm${unsentNotes(x) ? ' primary' : ''}" data-mail-notes="${esc(x.id)}">Email the notes</button>` : ''}<a class="btn sm" href="/api/opportunities/${esc(oid())}/sessions/${esc(x.id)}/pdf" target="_blank" rel="noopener">Notes PDF</a>${x.notesSentAt ? `<span class="badge ok" title="${esc(when(x.notesSentAt))}">Notes sent ${ago(x.notesSentAt)}</span>${current.canEdit ? `<button class="btn sm ghost" data-mail-notes="${esc(x.id)}">Email again</button>` : ''}` : ''}` : ''}${x.type === 'followup_email' && current.canEdit ? `<a class="btn sm${hasNotes(x) ? '' : ' primary'}" href="${esc(tabHref('email', 'weekly'))}">Write the follow-up email</a>` : ''}<button class="btn sm" data-copy-session="${esc(x.id)}">Copy</button>${x.type !== 'followup_email' && x.status !== 'done' && x.date >= new Date().toISOString().slice(0, 10) ? `<button class="btn sm" data-ics-session="${esc(x.id)}">Invite (.ics)</button>` : ''}${current.canEdit ? `<button class="btn sm" data-edit-session="${esc(x.id)}">Edit</button><button class="btn sm ghost danger" data-del-session="${esc(x.id)}">Remove</button>` : ''}</div></div>`).join('') || '<div class="empty panel">No sessions yet.</div>'}</div>`;
 }
 
 // ——— Notes & tasks ———
@@ -1829,6 +1829,8 @@ const WIRES = {
     on(main, '[data-outbox]', (li) => fill(d.outbox.find((m) => m.id === li.dataset.outbox)));
     if (wants('discovery')) load('discovery');
     if (wants('completion')) load('completion');
+    // From a Follow-up email on the Meetings tab: the weekly status email, drafted.
+    if (wants('weekly')) load('weekly');
     const msg = () => formData(form);
     // Send is offered only when every recipient is in the team (Kendra's own email domains); a customer's email is
     // downloaded and sent from the person's own mail.
@@ -2130,21 +2132,42 @@ function connectTenant() {
 }
 
 /** Every section of the new-opportunity wizard, on this opportunity: any step, any time, saved from any step. */
-async function editAll(section = '') {
-  const { criteriaWizard } = await import('./criteria-wizard.js');
-  if (await criteriaWizard({ mode: 'edit', opp: current.opportunity, section })) {
-    toast('Saved');
-    rerender();
+/**
+ * Opens the POV editor (the wizard). It reads the catalog, templates and libraries first, which a busy server can make
+ * slow: the button that opened it says "Opening…" meanwhile, and anything that goes wrong is said, never silent (a page
+ * loaded before an update asks to be reloaded).
+ */
+async function openWizard(opts, savedText) {
+  const btn = document.activeElement?.closest?.('button');
+  const label = btn?.textContent;
+  if (btn?.dataset.opening) return;
+  if (btn) (btn.dataset.opening = '1'), (btn.disabled = true), (btn.textContent = 'Opening…');
+  const restore = () => {
+    if (btn?.isConnected) (btn.disabled = false), (btn.textContent = label), delete btn.dataset.opening;
+  };
+  let criteriaWizard;
+  try {
+    ({ criteriaWizard } = await import('./criteria-wizard.js'));
+  } catch {
+    restore();
+    return toast('Kendra was updated since this page opened: reload the page (F5) and press Edit again.', { bad: true });
+  }
+  try {
+    const wizard = criteriaWizard({ ...opts, opp: current.opportunity });
+    // The editor is open once its dialog shows: the button is itself again then.
+    const shown = setInterval(() => document.querySelector('dialog[open]') && (clearInterval(shown), restore()), 150);
+    const saved = await wizard.finally(() => (clearInterval(shown), restore()));
+    if (saved) {
+      toast(savedText);
+      rerender();
+    }
+  } catch (error) {
+    restore();
+    toast(`The editor could not open: ${error.message}`, { bad: true });
   }
 }
-
-async function addCapabilities() {
-  const { criteriaWizard } = await import('./criteria-wizard.js');
-  if (await criteriaWizard({ mode: 'add', opp: current.opportunity })) {
-    toast('Success criteria added');
-    rerender();
-  }
-}
+const editAll = (section = '') => openWizard({ mode: 'edit', section }, 'Saved');
+const addCapabilities = () => openWizard({ mode: 'add' }, 'Success criteria added');
 
 // ——— Demonstrated by the SE ———
 function demoLine(c) {
