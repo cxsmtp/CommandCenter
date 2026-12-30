@@ -22,18 +22,20 @@ export class CxApiError extends Error {
 }
 
 export class Semaphore {
+  #first = [];
   #queue = [];
   #active = 0;
   constructor(limit) {
     this.limit = limit;
   }
-  async run(task) {
-    if (this.#active >= this.limit) await new Promise((resolve) => this.#queue.push(resolve));
+  /** `first`: goes ahead of what is waiting (never of what is running). */
+  async run(task, { first = false } = {}) {
+    if (this.#active >= this.limit) await new Promise((resolve) => (first ? this.#first : this.#queue).push(resolve));
     else this.#active += 1;
     try {
       return await task();
     } finally {
-      const next = this.#queue.shift();
+      const next = this.#first.shift() ?? this.#queue.shift();
       if (next) next();
       else this.#active -= 1;
     }
@@ -129,7 +131,7 @@ export class CxClient {
     return url;
   }
 
-  async request(path, { method = 'GET', query, body, accept = ACCEPT, retries = 2 } = {}) {
+  async request(path, { method = 'GET', query, body, accept = ACCEPT, retries = 2, first = false } = {}) {
     const url = this.#target(path);
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value === undefined || value === null || value === '') continue;
@@ -150,7 +152,7 @@ export class CxClient {
             signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
           });
           return [r, await r.text().catch(() => '')];
-        });
+        }, { first });
       } catch (error) {
         lastError = new CxApiError(`Could not reach Checkmarx One at ${url.host}: ${networkReason(error)}.`, { status: 502, path: url.pathname });
         if (attempt === retries) throw lastError;

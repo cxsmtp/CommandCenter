@@ -55,3 +55,41 @@ test('the proof record counts a scan once, also when the day of overlap is read 
   assert.equal(next.scans, 5000);
   assert.equal(next.engines.sast.count, 5000);
 });
+
+test('what Checkmarx One says about a finished scan is asked once, and a failed answer is asked again', async () => {
+  const { keptAnswers, supplyChain } = await import('../src/collector.js');
+  let asked = [];
+  let down = new Set(['s2']);
+  const client = {
+    request: async (_p, { body }) => {
+      const id = body.variables.scanId;
+      asked.push(id);
+      if (down.has(id)) throw Object.assign(new Error('busy'), { status: 503 });
+      return { data: { supplyChainRisksByScanId: id === 's3' ? null : { totalCount: 2 } } };
+    },
+  };
+  const now = T0;
+  const one = keptAnswers(null, now);
+  assert.deepEqual(await supplyChain(client, ['s1', 's2', 's3'], { kept: one }), { checked: 1, risks: 2 });
+  assert.deepEqual(Object.keys(one.used).sort(), ['supply:s1', 'supply:s3']);
+  asked = [];
+  down = new Set();
+  const two = keptAnswers(JSON.parse(JSON.stringify(one.used)), now + 8 * 3_600_000);
+  assert.deepEqual(await supplyChain(client, ['s1', 's2', 's3', 's4'], { kept: two }), { checked: 3, risks: 6 });
+  assert.deepEqual(asked, ['s2', 's4'], 'only the failed one and the new scan are asked');
+  asked = [];
+  // A day later they are asked again; a scan no longer looked at is not carried along.
+  const three = keptAnswers(two.used, now + 40 * 3_600_000);
+  await supplyChain(client, ['s1'], { kept: three });
+  assert.deepEqual(asked, ['s1']);
+  assert.deepEqual(Object.keys(three.used), ['supply:s1']);
+});
+
+test('the numbers a page shows go ahead of the extras that wait; nothing is lost', async () => {
+  const { Semaphore } = await import('../src/cxone/client.js');
+  const s = new Semaphore(1);
+  const order = [];
+  const job = (name, first) => s.run(async () => { order.push(name); await new Promise((r) => setTimeout(r, 1)); }, { first });
+  await Promise.all([job('a'), job('extra 1'), job('extra 2'), job('scans', true), job('findings', true)]);
+  assert.deepEqual(order, ['a', 'scans', 'findings', 'extra 1', 'extra 2']);
+});

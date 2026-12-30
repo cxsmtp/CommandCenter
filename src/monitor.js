@@ -5,7 +5,7 @@
  * when someone asks.
  *
  * Built for hundreds of tenants at once:
- *   - at most CC_READ_CONCURRENCY tenants (3) are read at the same time, in short bursts; the rest queue, a person's
+ *   - at most CC_READ_CONCURRENCY tenants (5) are read at the same time, in short bursts; the rest queue, a person's
  *     "Refresh now" ahead of the clock
  *   - the first reads after a start are spread over the whole interval, never all at once
  *   - each tenant keeps its client, so its sign-in token is reused until it expires
@@ -42,8 +42,13 @@ class Lanes {
   get waiting() {
     return this.#high.length + this.#low.length;
   }
-  async run(task, { high = false } = {}) {
-    if (this.active >= this.limit) await new Promise((resolve) => (high ? this.#high : this.#low).push(resolve));
+  /** Someone asked for one that waits in the clock's queue: it goes ahead. */
+  hurry(key) {
+    const i = this.#low.findIndex((r) => r.key === key);
+    if (i >= 0) this.#high.push(...this.#low.splice(i, 1));
+  }
+  async run(task, { high = false, key = '' } = {}) {
+    if (this.active >= this.limit) await new Promise((resolve) => (high ? this.#high : this.#low).push(Object.assign(resolve, { key })));
     else this.active += 1;
     try {
       return await task();
@@ -74,7 +79,7 @@ export class Monitor extends EventEmitter {
    * @param {object} o
    * @param {{ ids(): string[], polled(id): boolean, connection(id): object }} o.source
    */
-  constructor({ source, dataDir, intervalMinutes = 10, collectFn = collect, concurrency = Number(process.env.CC_READ_CONCURRENCY) || 3 }) {
+  constructor({ source, dataDir, intervalMinutes = 10, collectFn = collect, concurrency = Number(process.env.CC_READ_CONCURRENCY) || 5 }) {
     super();
     this.setMaxListeners(0);
     this.#lanes = new Lanes(Math.max(1, concurrency));
@@ -256,6 +261,7 @@ export class Monitor extends EventEmitter {
       this.schedule(id);
       return Promise.resolve(entry.snapshot);
     }
+    if (force && entry.refreshing) this.#lanes.hurry(id);
     entry.refreshing ??= (async () => {
       this.emit('update', { id, refreshing: true });
       const started = Date.now();

@@ -15,6 +15,12 @@ const MAX_SCANS = Number(process.env.CC_MAX_SCANS) || 500;
 const MAX_HISTORY_SCANS = Number(process.env.CC_MAX_HISTORY_SCANS) || 20000;
 const MAX_PROJECTS = Number(process.env.CC_MAX_PROJECTS) || 500;
 const CHUNK = 50;
+// The severity counts are the slowest answer of a read: fewer scans a request, more requests side by side.
+const SUMMARY_CHUNK = 15;
+const SUMMARIES_AT_ONCE = 6;
+// What Checkmarx One says about one finished scan is asked once: its results stay, its risks are asked again after a day.
+const RESULTS_KEPT_MS = 30 * 86_400_000;
+const RISKS_KEPT_MS = 20 * 3_600_000;
 /** Pages of one list asked for at the same time. */
 const PAGES_AT_ONCE = 5;
 /** Lets the server answer whoever is waiting before going on. */
@@ -211,7 +217,7 @@ async function allRows(client, path, { query = {}, itemsKey, limit = 100, maxIte
   // The most rows any page said there are: the list can grow while it is read.
   let known = null;
   const page = async (offset) => {
-    const body = await client.request(path, { query: { ...query, offset, limit } });
+    const body = await client.request(path, { query: { ...query, offset, limit }, first: true });
     const said = Number(body?.filteredTotalCount ?? body?.totalCount);
     if (Number.isFinite(said)) known = Math.max(known ?? 0, said);
     return extractItems(body, itemsKey);
@@ -247,8 +253,27 @@ export async function scansSince(client, since, max = MAX_SCANS) {
   return out;
 }
 
+/**
+ * Answers about finished scans, kept from one read to the next (with the snapshot): { key: { at, v } }. `ask` gives the
+ * one kept, or asks and keeps it; an answer that failed (null) is never kept. Only what this read used goes on.
+ */
+export function keptAnswers(before = null, now = Date.now()) {
+  const used = {};
+  const ask = async (key, maxAge, fn) => {
+    const hit = Object.hasOwn(before ?? {}, key) ? before[key] : null;
+    if (hit && now - hit.at < maxAge) {
+      used[key] = hit;
+      return hit.v;
+    }
+    const v = await fn();
+    if (v !== null && v !== undefined) used[key] = { at: now, v };
+    return v;
+  };
+  return { ask, used };
+}
+
 async function activeScans(client) {
-  const page = await client.request('/api/scans', { query: { statuses: ['Queued', 'Running'], sort: '-created_at', limit: 100, offset: 0 } });
+  const page = await client.request('/api/scans', { query: { statuses: ['Queued', 'Running'], sort: '-created_at', limit: 100, offset: 0 }, first: true });
   return (Array.isArray(page?.scans) ? page.scans : []).filter((s) => /queued|running/i.test(String(s?.status))).map(slimScan);
 }
 
@@ -262,13 +287,13 @@ async function listProjects(client) {
 async function latestFindings(client, projectIds) {
   const lastScans = Object.create(null);
   await mapWithConcurrency(chunks(projectIds, CHUNK), 4, async (ids) => {
-    const answer = await client.request('/api/projects/last-scan', { query: { 'project-ids': ids, 'scan-status': 'Completed' } });
+    const answer = await client.request('/api/projects/last-scan', { query: { 'project-ids': ids, 'scan-status': 'Completed' }, first: true });
     for (const [pid, scan] of Object.entries(answer ?? {})) if (SAFE_KEY(pid) && scan?.id) lastScans[pid] = { id: text(scan.id, 80), at: scan.updatedAt ?? scan.createdAt ?? null };
   });
   const byScan = new Map(Object.entries(lastScans).map(([pid, s]) => [s.id, pid]));
   const byProject = Object.create(null);
-  await mapWithConcurrency(chunks([...byScan.keys()], CHUNK), 4, async (ids) => {
-    const answer = await client.request('/api/scan-summary', { query: { 'scan-ids': ids } });
+  await mapWithConcurrency(chunks([...byScan.keys()], SUMMARY_CHUNK), SUMMARIES_AT_ONCE, async (ids) => {
+    const answer = await client.request('/api/scan-summary', { query: { 'scan-ids': ids }, first: true });
     for (const summary of Array.isArray(answer?.scansSummaries) ? answer.scansSummaries : []) {
       const pid = byScan.get(text(summary?.scanId, 80));
       if (pid) byProject[pid] = { ...severityOf(summary), ...aiStatesOf(summary), scanId: lastScans[pid].id, scanAt: lastScans[pid].at };
@@ -473,7 +498,7 @@ async function credits(client, projectNames) {
  *                 GET /api/queries/presets: presets made by the customer (built-in ones have small ids, theirs large)
  * No names are kept: only counts, scores and dates.
  */
-export async function aspm(client, connection = null, { projects = [] } = {}) {
+export async function aspm(client, connection = null, { projects = [], inventory = () => aiInventory(client) } = {}) {
   // Each part on its own: a page this tenant lacks, or one that fails, leaves the others standing.
   const soft = (fn) => fn().catch(() => null);
   const iam = connection?.iamUrl && connection?.tenant ? `${connection.iamUrl}/auth/admin/realms/${encodeURIComponent(connection.tenant)}` : null;
@@ -494,7 +519,7 @@ export async function aspm(client, connection = null, { projects = [] } = {}) {
     soft(() => client.request('/api/queries/presets', { retries: 1 })),
     soft(() => client.request('/api/projects/schedules', { query: { offset: 0, limit: 100 }, retries: 1 })),
     soft(() => client.request('/api/contributors/insights', { retries: 1 })),
-    soft(() => client.request('/api/ai-sc/global-inventory/results', { query: { limit: 100, offset: 0 }, retries: 1 })),
+    soft(inventory),
     iam ? soft(() => clientsOf(client, iam)) : null,
   ]);
   // AI Inventory: the AI models, agents and MCP servers found in the code (counted whatever the list's wrapper).
@@ -551,6 +576,8 @@ export async function aspm(client, connection = null, { projects = [] } = {}) {
   };
 }
 
+const MICRO_RESULTS = [['secrets', 'sscs-secret-detection'], ['scorecard', 'sscs-scorecard']];
+
 /**
  * What proves the POV's success criteria beyond the scans (from the Checkmarx One capability map, Dec 2026), read with
  * the slow parts. Counts, names of reports and dates only; nothing about people, no code, no findings' content.
@@ -571,12 +598,14 @@ export async function aspm(client, connection = null, { projects = [] } = {}) {
  *               Triage, Remediation, DAST Correlation)
  * Each part on its own: one this tenant lacks, or one that fails, is null and the others stand.
  */
-export async function evidenceSources(client, { scans = [] } = {}) {
+export async function evidenceSources(client, { scans = [], kept = keptAnswers(), inventory: models = () => aiInventory(client) } = {}) {
   const soft = (fn) => fn().catch(() => null);
   const filters = { tags: [], states: [], groups: [], projects: [], applications: [], scanners: [], branchNames: [], environments: [], severities: [] };
   const kpi = (area, k, range = '1y') => soft(() => client.request(`/api/data_analytics/${area}`, { method: 'POST', body: { kpi: k, format: 'category', filters, range: { definedRange: range }, step: '1d' }, retries: 1 }));
   const total = (r) => n0(r?.total ?? r?.data?.total ?? r?.value ?? r?.data?.value) ?? (Array.isArray(r?.data) ? r.data.reduce((t, x) => t + (n0(x?.value) ?? 0), 0) : null);
   const byCategory = (r) => (Array.isArray(r?.data) ? Object.fromEntries(r.data.filter((x) => x?.category).map((x) => [text(x.category, 40), n0(x.value) ?? 0])) : null);
+  // The AI models' risks: asked along with the rest, not after it.
+  const llmAsked = llmRisks(client, { kept, inventory: models }).catch(() => null);
   // The micro-engines' results on the latest scans that ran them (at most 3 scans): secrets and Repository Health.
   const micro = scans.filter((x) => x.done?.microengines !== undefined || (x.engines ?? []).includes('microengines')).filter((x) => /completed|partial/i.test(x.status)).slice(0, 3);
   const [audit, users1y, fixed1y, users30d, fixed30d, realtime30d, suggested30d, triages, remediations, remBy, inventory, orgs, sastPresets, iacPresets, details, byActionBody, ...microResults] = await Promise.all([
@@ -596,7 +625,15 @@ export async function evidenceSources(client, { scans = [] } = {}) {
     soft(() => client.request('/api/preset-manager/iac/presets', { query: { limit: 100, offset: 0 }, retries: 1 })),
     soft(() => client.request('/api/contributors/insights_details', { retries: 1 })),
     soft(() => client.request('/api/credits/consumption/by-action', { query: { period: 'last_90_days' }, retries: 1 })),
-    ...micro.map((x) => soft(() => client.request('/api/results', { query: { 'scan-id': x.id, limit: 1000, offset: 0 }, retries: 1 }))),
+    // Megabytes for two counts that never change once the scan is finished: asked once per scan.
+    ...micro.map((x) =>
+      soft(() =>
+        kept.ask(`results:${x.id}`, RESULTS_KEPT_MS, async () => {
+          const list = arrayIn(await client.request('/api/results', { query: { 'scan-id': x.id, limit: 1000, offset: 0 }, retries: 1 }), ['results', 'data', 'items']);
+          return list && Object.fromEntries(MICRO_RESULTS.map(([key, type]) => [key, list.filter((r) => r?.type === type).length]));
+        }),
+      ),
+    ),
   ]);
   // The audit log, by event: how many and the latest; reports by name; the MCP's own actions.
   let auditOut = null;
@@ -637,10 +674,10 @@ export async function evidenceSources(client, { scans = [] } = {}) {
   };
   const results = {};
   micro.forEach((scan, i) => {
-    const list = arrayIn(microResults[i], ['results', 'data', 'items']);
-    if (!list) return;
-    for (const [key, type] of [['secrets', 'sscs-secret-detection'], ['scorecard', 'sscs-scorecard']]) {
-      const count = list.filter((r) => r?.type === type).length;
+    const counts = microResults[i];
+    if (!counts) return;
+    for (const [key] of MICRO_RESULTS) {
+      const count = counts[key];
       if (count && !results[key]) results[key] = { count, scanId: scan.id, projectId: scan.projectId, project: scan.projectName, at: scan.updatedAt ?? scan.createdAt };
     }
   });
@@ -678,12 +715,14 @@ export async function evidenceSources(client, { scans = [] } = {}) {
       : null,
     aiAssist: [triages, remediations, remBy].some(Boolean) ? { triages: total(triages), remediations: total(remediations), byOutcome: byCategory(remBy) } : null,
     aiAssets,
-    llmRisk: aiAssets?.['AI Model'] ? await llmRisks(client).catch(() => null) : null,
+    llmRisk: aiAssets?.['AI Model'] ? await llmAsked : null,
     results: micro.length ? results : null,
     scmOrgs: orgs == null ? null : n0(orgs?.count ?? orgs?.total ?? orgs),
     presets: sastPresets || iacPresets ? { sast: custom(sastPresets), iac: custom(iacPresets) } : null,
   };
 }
+
+const aiInventory = (client) => client.request('/api/ai-sc/global-inventory/results', { query: { limit: 100, offset: 0 }, retries: 1 });
 
 /**
  * The LLM Scanner's risk evaluation of each AI model found, as the scan's AI Supply Chain view reads it:
@@ -692,15 +731,20 @@ export async function evidenceSources(client, { scans = [] } = {}) {
  * Google…) cannot be evaluated: Checkmarx One answers why (NON_SCANNABLE_URL), and they are counted as such.
  * Returns { models, evaluated, risks, bySeverity, notScannable, examples: [model names not evaluated] }; counts only.
  */
-async function llmRisks(client) {
-  const inv = await client.request('/api/ai-sc/global-inventory/results', { query: { limit: 100, offset: 0 }, retries: 1 });
+async function llmRisks(client, { kept, inventory }) {
+  const inv = await inventory();
   const seen = new Set();
   const models = (arrayIn(inv, ['data', 'results', 'items']) ?? [])
     .filter((x) => /ai model/i.test(x?.asset?.asset_type?.display_format ?? '') && x?.project?.scan_id && x?.asset?.asset_identifier)
     .filter((x) => !seen.has(`${x.project.scan_id}|${x.asset.asset_identifier}`) && seen.add(`${x.project.scan_id}|${x.asset.asset_identifier}`))
     .slice(0, 25);
   if (!models.length) return null;
-  const answers = await Promise.all(models.map((x) => client.request(`/api/ai-sc/reader/scans/${encodeURIComponent(x.project.scan_id)}/assets/${encodeURIComponent(x.asset.asset_identifier)}/risks`, { retries: 1 }).then((r) => ({ x, r }), () => ({ x, r: null }))));
+  const asked = async (x) => {
+    const r = await client.request(`/api/ai-sc/reader/scans/${encodeURIComponent(x.project.scan_id)}/assets/${encodeURIComponent(x.asset.asset_identifier)}/risks`, { retries: 1 });
+    // Only what is counted below is kept.
+    return r && { failureReason: r.failureReason ? text(r.failureReason, 60) : null, totalRisks: r.totalRisks ?? null, riskCountBySeverity: r.riskCountBySeverity ?? null };
+  };
+  const answers = await Promise.all(models.map((x) => kept.ask(`llm:${x.project.scan_id}|${text(x.asset.asset_identifier, 200)}`, RISKS_KEPT_MS, () => asked(x)).then((r) => ({ x, r }), () => ({ x, r: null }))));
   const out = { models: answers.length, evaluated: 0, risks: 0, bySeverity: {}, notScannable: 0, unread: 0, examples: [] };
   for (const { x, r } of answers) {
     if (!r) out.unread += 1;
@@ -837,15 +881,20 @@ const SUPPLY_CHAIN_QUERY = 'query ($scanId: UUID!, $where: SupplyChainExtendedDt
  * Malicious and suspicious packages (SCA's supply chain risks), as the SCA results page asks for them: POST
  * /api/sca/graphql/graphql, one question per project's latest scan (at most 20). Null when nothing answers.
  */
-export async function supplyChain(client, scanIds) {
+export async function supplyChain(client, scanIds, { kept = keptAnswers() } = {}) {
   let checked = 0;
   let risks = 0;
   await mapWithConcurrency(scanIds.slice(0, 20), PAGES_AT_ONCE, async (scanId) => {
-    const r = await client.request('/api/sca/graphql/graphql', { method: 'POST', body: { query: SUPPLY_CHAIN_QUERY, variables: { scanId, where: { and: [{ and: [{ isIgnore: { eq: false } }] }] } } }, retries: 1 }).catch(() => null);
-    const d = r?.data?.supplyChainRisksByScanId;
-    if (!d) return;
+    const found = await kept.ask(`supply:${scanId}`, RISKS_KEPT_MS, async () => {
+      const r = await client.request('/api/sca/graphql/graphql', { method: 'POST', body: { query: SUPPLY_CHAIN_QUERY, variables: { scanId, where: { and: [{ and: [{ isIgnore: { eq: false } }] }] } } }, retries: 1 });
+      if (!r?.data || r.errors) return null;
+      // A scan without SCA has none: known too, and not asked again.
+      const d = r.data.supplyChainRisksByScanId;
+      return { risks: d ? n0(d.totalCount) ?? 0 : null };
+    }).catch(() => null);
+    if (!found || found.risks === null) return;
     checked += 1;
-    risks += n0(d.totalCount) ?? 0;
+    risks += found.risks;
   });
   return checked ? { checked, risks } : null;
 }
@@ -1062,6 +1111,10 @@ export async function collect(connection, { client = new CxClient(connection), n
   const findingsRead = projectsRead.then((p) => (p.list.length ? part('findings', () => latestFindings(client, p.list.map((x) => x.id)), null) : { critical: 0, high: 0, medium: 0, low: 0, info: 0, total: 0, byProject: {} }));
   // The slow parts (credits, AI settings, IAM people, ASPM) every hour; in between, the last read's are kept.
   const keep = !slow && previous;
+  // Answers about scans already asked about, and the AI models found (needed twice, asked once).
+  const kept = keptAnswers(previous?.kept, now);
+  let models = null;
+  const inventory = () => (models ??= aiInventory(client));
   // The Analytics dashboard for the POV's projects: every project but those muted on the POV (demos, tests).
   const muted = new Set(scope?.exclude ?? []);
   const analyticsScope = (p) => ({ projectIds: muted.size ? p.list.map((x) => x.id).filter((pid) => !muted.has(pid)) : [], range: scope?.range ?? '30d' });
@@ -1072,16 +1125,16 @@ export async function collect(connection, { client = new CxClient(connection), n
         projectsRead.then((p) => part('credits', () => credits(client, new Map(p.list.map((x) => [x.id, x.name]))), null)),
         part('ai', () => tenantAi(client), null),
         part('people', () => iamPeople(client, connection, now), null),
-        scansRead.then((list) => part('aspm', () => aspm(client, connection, { projects: newestFirst(list).map((x) => x.projectId) }), null)),
+        scansRead.then((list) => part('aspm', () => aspm(client, connection, { projects: newestFirst(list).map((x) => x.projectId), inventory }), null)),
         projectsRead.then((p) => part('analytics', () => analytics(client, analyticsScope(p)), null)),
-        scansRead.then((list) => part('evidence', () => evidenceSources(client, { scans: list }), null)),
+        scansRead.then((list) => part('evidence', () => evidenceSources(client, { scans: list, kept, inventory }), null)),
       ];
   // Malicious packages: asked of the latest scans with the slow parts, kept in between.
   const supplyRead = keep
     ? (previous.aspm?.supplyChain ?? null)
     : findingsRead.then((f) => {
         const latest = Object.values(f?.byProject ?? {}).filter((p) => p.scanId).sort((a, b) => timeOf(b.scanAt) - timeOf(a.scanAt)).map((p) => p.scanId);
-        return latest.length ? part('supplyChain', () => supplyChain(client, latest), null) : null;
+        return latest.length ? part('supplyChain', () => supplyChain(client, latest, { kept }), null) : null;
       });
   const [projects, scans, active, findings, supply, ...slowParts] = await Promise.all([projectsRead, scansRead, activeRead, findingsRead, supplyRead, ...slowRead]);
   const [creditInfo, ai, people, aspmInfo, analyticsInfo, evidenceInfo] = slowParts;
@@ -1093,7 +1146,7 @@ export async function collect(connection, { client = new CxClient(connection), n
   }
   const recent = scans.filter((s) => timeOf(s.createdAt) >= timeOf(since)).slice(0, MAX_SCANS);
   const older = scans.length > recent.length ? scans.filter((s) => timeOf(s.createdAt) < timeOf(since)) : [];
-  return { at: new Date(now).toISOString(), ms: Date.now() - started, identity, projects, scans: recent, older, active, findings, credits: creditInfo, ai, people, aspm: aspmInfo, analytics: analyticsInfo, evidence: evidenceInfo, errors };
+  return { at: new Date(now).toISOString(), ms: Date.now() - started, identity, projects, scans: recent, older, active, findings, credits: creditInfo, ai, people, aspm: aspmInfo, analytics: analyticsInfo, evidence: evidenceInfo, kept: keep ? previous.kept ?? {} : kept.used, errors };
 }
 
 /**

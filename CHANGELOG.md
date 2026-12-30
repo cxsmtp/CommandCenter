@@ -2,6 +2,14 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.261 · 2026-12-30
+
+- **Tenants are read about twice as fast.** On a real tenant (615 scans, 29 projects) a first read went from 12.8 to
+  7.2 seconds, and the reads after it from 6.2 to 3.5. What Checkmarx One says about a finished scan is asked once and
+  kept (a day for its risks), the severity counts are asked in smaller pieces side by side, and projects, scans and
+  findings go ahead of the extras. Never more than 8 requests at the same time to a tenant, as before.
+- Five tenants are read at the same time instead of three. Pressing Refresh on a POV that waits for its turn puts it first.
+
 ## 1.0.260 · 2026-12-30
 
 - Buttons on a POV say what they do: "Add session", "Add stakeholder" and "Add other person" (were "Session", "Stakeholder" and "Other person").

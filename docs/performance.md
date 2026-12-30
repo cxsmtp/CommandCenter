@@ -14,8 +14,8 @@ center at the same time, 10 rounds (400 requests).
 | Command center, 40 people at once | p50 **45 ms**, p95 407 ms (the first round, every scope new), 0 errors |
 | What a VP sees | all 300 POVs, 1.1 MB of JSON, sent compressed (about a tenth) |
 
-Against real tenants a read takes seconds, not milliseconds. Tenants are read in short bursts, 3 at a time
-(`CC_READ_CONCURRENCY`), so no read ever weighs on the server or the pages: at about 15 s a read, about 180 tenants
+Against real tenants a read takes seconds, not milliseconds. Tenants are read in short bursts, 5 at a time
+(`CC_READ_CONCURRENCY`), so no read ever weighs on the server or the pages: at about 7 s a read, about 600 tenants
 are read in a 15-minute interval. Quiet tenants are read three
 times less often, and the slow parts (credits, IAM people, AI settings) once an hour, so a real cycle is lighter.
 Raise `CC_READ_CONCURRENCY` for more tenants, or the interval.
