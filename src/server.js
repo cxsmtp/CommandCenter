@@ -795,7 +795,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   /** Bring a Salesforce report in: match its rows to POVs and keep their fields. */
   async function importReport(buf, meta, actor = null, only = null) {
     const rows = await readTable(buf, meta);
-    const { records, columns } = recordsOf(rows);
+    const { records, columns, extra } = recordsOf(rows);
     // The trials report: kept as the trials backlog, not put onto the POVs (the POV report brings their fields).
     if (isTrialsReport(columns, meta?.name ?? meta?.subject ?? '')) {
       // What Salesforce sent, kept for the trials tab (rows, rows with an Opportunity ID, the columns) and the file
@@ -821,7 +821,24 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       return { rows: r.rows, matched: r.rows - r.missing, unmatched: r.missing, trials: r, detail: { matched: [], unmatched: [] } };
     }
     if (columns.some((c) => ['subject', 'taskId', 'taskStatus'].includes(c))) noteTrialTasks(records, actor);
-    return applySfRecords(records, columns, meta, actor, only);
+    const done = applySfRecords(records, columns, meta, actor, only);
+    noteFields(extra, meta, actor);
+    return done;
+  }
+  /** The fields the reports have that Kendra has none of its own for: { [label]: { first, file, ask: '' | 'se' | 'am' } }. */
+  const sfFields = () => ({ ...db.read('sffields', {}) });
+  /** A column seen for the first time: kept from now on, and said once to who brought the report in (or the Admins). */
+  function noteFields(labels, meta, actor) {
+    const all = sfFields();
+    const fresh = labels.filter((l) => !Object.hasOwn(all, l));
+    if (!fresh.length || Object.keys(all).length > 300) return;
+    const at = new Date().toISOString();
+    for (const l of fresh) all[l] = { first: at, file: text(meta.name || meta.subject, 200), ask: '' };
+    db.write('sffields', all);
+    const list = `${fresh.slice(0, 6).join(', ')}${fresh.length > 6 ? ` and ${fresh.length - 6} more` : ''}`;
+    audit.record(actor, 'salesforce', `New in the Salesforce report, kept from now on: ${fresh.join(', ')}`.slice(0, 900));
+    sfTrail([{ level: 'info', text: `server: new columns, kept from now on: ${fresh.join(', ')}` }]);
+    for (const id of actor?.id ? [actor.id] : users.list().filter((u) => u.role === 'admin' && u.active !== false).map((u) => u.id)) notices.add(id, { kind: 'chase', text: `☁️ New from Salesforce, now on each POV: ${list}. Tap to have the weekly emails ask for ${fresh.length === 1 ? 'it' : 'them'}`, key: `sffield|${fresh.join('|')}`.slice(0, 200) });
   }
   /** Salesforce opportunities (from a report, the report mailbox or the API) onto the POVs they belong to. */
   function applySfRecords(records, columns, meta, actor = null, only = null) {
@@ -3240,6 +3257,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         return send(res, 200, {
           today, due: dueFrom(today), readAt: reads.at(-1) ?? '',
           people: people.map(({ povs, progress, ...p }) => ({ ...p, povs: povs.map((x) => ({ id: x.id, customer: x.customer, name: x.name, group: groupOf(x.stage), items: x.items.map(brief) })), still: progress.still, fresh: progress.fresh, done: progress.done.length, unread: progress.unread, reminder: progress.reminder, last: progress.last ? { at: progress.last.at, due: progress.last.due, by: progress.last.byName, n: progress.last.items.length } : null })),
+          fields: chaseFields(user),
           log: log.slice(0, 200).map(({ id, at, byName, by, kind, name, to, subject, items, due }) => ({ id, at, byName, mine: by === user.id, kind, name, to, subject, n: items.length, due })),
         });
       }
@@ -3263,6 +3281,16 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         const note = text(b.note, 2000);
         const want = (Array.isArray(b.who) ? b.who : []).map(String).slice(0, 300);
         const picked = chasePeople(user, today).filter((p) => want.includes(p.key));
+        if (route === 'POST /chase/field') {
+          const all = sfFields();
+          const l = String(b.label ?? '');
+          if (!Object.hasOwn(all, l)) throw fail(404, 'No such field.');
+          if (!['', 'se', 'am'].includes(b.ask)) throw fail(400, 'Ask whom?');
+          all[l] = { ...all[l], ask: b.ask };
+          db.write('sffields', all);
+          audit.record(user, 'salesforce', b.ask ? `The weekly emails ask the ${b.ask === 'se' ? 'SE' : 'account manager'} for “${l}” when it is empty in Salesforce` : `The weekly emails no longer ask for “${l}”`);
+          return send(res, 200, { ok: true });
+        }
         if (route === 'POST /chase/address') {
           const p = picked[0];
           const to = cleanEmail(b.email);
@@ -4700,6 +4728,11 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   const chaseStore = () => ({ log: [], drafts: {}, emails: {}, ...structuredClone(db.read('chase', {})) });
   /** The emails to people whose POVs this manager sees: their own, and those sent within their team. */
   const chaseMine = (user, x) => user.role === 'admin' || x.by === user.id || users.isBelow(user, x.by);
+  /** The new fields on this person's POVs, with how many have them filled. */
+  const chaseFields = (user) => {
+    const sfs = opps.raw().filter((o) => groupOf(o.stage) && !o.insightsOff && (user.role === 'admin' || o.ownerId === user.id || users.isBelow(user, o.ownerId))).map((o) => o.salesforce?.extra).filter(Boolean);
+    return Object.entries(sfFields()).map(([label, x]) => ({ label, ask: x.ask, first: x.first, file: x.file, on: sfs.filter((e) => e[label]).length, filled: sfs.filter((e) => e[label]?.v).length })).filter((x) => x.on || x.ask).sort((a, b) => b.first.localeCompare(a.first) || a.label.localeCompare(b.label));
+  };
   const chaseItems = (p) => p.povs.flatMap((x) => x.items.map((i) => ({ id: i.id, opp: x.id, customer: x.customer, field: i.field })));
   /** Everyone to write to: the SEs under this manager and the account managers of the POVs, each with what is open. */
   const chasePeople = (user, today, now = Date.now()) => {
@@ -4713,14 +4746,16 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     // An account manager's address: the one a manager gave, a person in Kendra by that name, or as on any POV.
     const amMail = (name) => {
       const k = looseNm(name);
+      const inSf = raw.find((o) => cleanEmail(o.salesforce?.ownerEmail) && looseNm(o.salesforce.owner) === k)?.salesforce.ownerEmail;
       const onPov = raw.flatMap((o) => o.stakeholders ?? []).find((p) => p.side === 'internal' && p.email && looseNm(p.name) === k)?.email;
-      return st.emails[k] || personNamed(name)?.email || onPov || '';
+      return st.emails[k] || cleanEmail(inSf) || personNamed(name)?.email || onPov || '';
     };
     const guess = (name) => {
       const d = String(user.email ?? '').split('@')[1];
       const w = String(name).toLowerCase().normalize('NFKD').replace(/[^a-z\s-]/g, '').trim().split(/\s+/).filter(Boolean);
       return d && d !== 'meridian.local' && w.length > 1 ? `${w[0]}.${w.at(-1)}@${d}` : '';
     };
+    const asks = Object.entries(sfFields()).filter(([, x]) => x.ask).map(([label, x]) => ({ label, ask: x.ask }));
     const readAt = new Map();
     for (const opp of raw) {
       if (!groupOf(opp.stage) || opp.insightsOff || cancelOpen(opp)) continue;
@@ -4732,7 +4767,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       readAt.set(opp.id, read);
       // Taken off by its manager, or marked done in Salesforce and not read since.
       const skip = (k) => isExcluded(opp, k) || Boolean(opp.todoDone?.[k] && !(read > opp.todoDone[k].at));
-      const { se, am } = askedOf(opp, { seName: owner.name, today, now, tenant: opp.tenant ? monitor.tenantLife(opp.id) : null, hasApma: hasApmaOf(opp), late: lateOpen(opp) || lateDone(opp), updates: sf ? sfUpdatesOf(opp, { ownerName: owner.name, now }) : [], tips: sf ? meddicSuggestions(opp) : {}, skip });
+      const { se, am } = askedOf(opp, { seName: owner.name, today, now, tenant: opp.tenant ? monitor.tenantLife(opp.id) : null, hasApma: hasApmaOf(opp), asks, late: lateOpen(opp) || lateDone(opp), updates: sf ? sfUpdatesOf(opp, { ownerName: owner.name, now }) : [], tips: sf ? meddicSuggestions(opp) : {}, skip });
       const sfId = opportunityIdOf(opp.salesforceUrl) || sf?.id || '';
       const pov = { id: opp.id, customer: opp.customer, name: opp.name ?? '', stage: opp.stage, se: owner.name, readAt: read, links: { opp: opp.salesforceUrl || (sfId ? oppLinkOf(sfId) : ''), task: taskUrlOf(opp.salesforceUrl, sf?.taskId) || opp.sfTaskUrl || '', kendra: linkTo(`opp/${opp.id}`) } };
       const put = (p, items) => items.length && p.povs.push({ ...pov, items: items.map((i) => ({ ...i, opp: opp.id, id: itemId(opp.id, i) })) });

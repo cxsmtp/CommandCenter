@@ -9,7 +9,7 @@ import { askedOf, chaseMail, dueFrom, progressSince } from '../src/chase.js';
 const today = '2027-01-12';
 const now = Date.parse(`${today}T09:00:00Z`);
 const base = { id: 'o1', customer: 'Northwind A', stage: 'pov', startDate: '2027-01-04', endDate: '2027-01-20', salesforceUrl: 'https://northwind.lightning.force.com/lightning/r/Opportunity/006AB000001TSKAYA4/view', criteria: [{ id: 'c1', title: 'Finds the known flaws', test: 'Scan the sample app: all 5 found', status: 'in_progress', priority: 'must', due: '2027-01-10' }, { id: 'c2', title: 'Works for our developers', test: '', status: 'not_started', priority: 'must' }], managerNotes: [{ id: 'n1', text: 'Who decides on their side?', byName: 'Tia Lead', at: '2027-01-08T10:00:00Z', done: false, reply: '' }, { id: 'n2', text: 'Answered one', done: false, reply: 'Yes' }] };
-const sf = { stage: 'Requirements Definition', owner: 'Ann Owner', povTasks: 1, taskStatus: 'Not Started', startDate: '2027-01-04', endDate: '2027-01-08', primarySolution: '', techStatus: '', closeDate: '2026-12-31', nextStep: '', painPoints: '', champion: '', meddicAt: '2027-01-12T08:00:00Z', importedAt: '2027-01-12T08:00:00Z' };
+const sf = { stage: 'Requirements Definition', owner: 'Ann Owner', povTasks: 1, taskStatus: 'Not Started', startDate: '2027-01-04', endDate: '2027-01-08', primarySolution: '', techStatus: '', closeDate: '2026-12-31', nextStep: '', painPoints: '', champion: 'TBD', meddicAt: '2027-01-12T08:00:00Z', importedAt: '2027-01-12T08:00:00Z' };
 const keys = (l) => l.map((i) => i.key);
 
 test('SE: Salesforce tasks, clear success criteria and open notes, never MEDDIC; account manager: MEDDIC and the opportunity', () => {
@@ -19,6 +19,11 @@ test('SE: Salesforce tasks, clear success criteria and open notes, never MEDDIC;
   assert.ok(!se.some((i) => i.part === 'meddic' || /medd/i.test(i.field + i.put)));
   for (const k of ['stage', 'close', 'next']) assert.ok(keys(am).includes(k), k);
   assert.ok(am.filter((i) => i.part === 'meddic').length >= 2);
+  const mail = chaseMail({ kind: 'am', name: 'Ann Owner', from: 'Tia Lead', povs: [{ id: 'o1', customer: 'Northwind A', stage: 'pov', links: {}, items: am.map((i) => ({ ...i, id: i.key })) }], progress: progressSince([], []), due: '2027-01-15' });
+  assert.match(mail.subject, /^Urgent: MEDDIC needed for the POV to proceed, \d+ updates on 1 opportunity/);
+  assert.match(mail.text, /MEDDIC details below are incomplete or inconclusive for the POV to proceed/);
+  assert.match(mail.text, /Once completed, please reply to this email to confirm\. If there is a reason/);
+  assert.match(mail.html, /Inconclusive/);
   const st = se.find((i) => i.key === 'status');
   assert.deepEqual([st.now, st.put, st.where], ['Not Started', 'In Progress', 'POC task']);
 });

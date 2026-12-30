@@ -34,7 +34,7 @@ export class PovLog {
 
 /** One report as it came, read the way an import reads it: { kind, ok, why, rows, heads, unread, cols, rec, tasks, others }. */
 export async function readOne(kind, got, opp) {
-  const out = { kind, label: REPORTS[kind], url: got?.url ?? '', ok: Boolean(got?.ok), why: String(got?.why ?? '').slice(0, 300), rows: 0, heads: [], unread: [], cols: [], rec: null, how: '', tasks: [], others: [] };
+  const out = { kind, label: REPORTS[kind], url: got?.url ?? '', ok: Boolean(got?.ok), why: String(got?.why ?? '').slice(0, 300), rows: 0, heads: [], unread: [], fresh: [], cols: [], rec: null, how: '', tasks: [], others: [] };
   if (!out.ok) return out;
   try {
     const rows = await readTable(Buffer.from(got.text ?? '', 'utf8'), { name: `${out.label}.csv` });
@@ -42,7 +42,9 @@ export async function readOne(kind, got, opp) {
     if (map) {
       out.heads = rows[map.header].map((h) => String(h ?? ''));
       const used = new Set(Object.values(map.cols));
-      out.unread = out.heads.filter((h, i) => h && !used.has(i));
+      const extra = new Set(map.extra.map((x) => x.i));
+      out.fresh = map.extra.map((x) => x.label);
+      out.unread = out.heads.filter((h, i) => h && !used.has(i) && !extra.has(i));
       const at = (r, k) => String(r[map.cols[k]] ?? '').trim();
       const sfId = opportunityIdOf(opp.salesforceUrl) || opp.salesforce?.id || '';
       if (map.cols.id !== undefined && map.cols.subject !== undefined) out.tasks = rows.slice(map.header + 1).filter((r) => sameId(at(r, 'id').replace(/[^A-Za-z0-9]/g, ''), sfId)).map((r) => ({ subject: at(r, 'subject'), status: at(r, 'taskStatus') }));
@@ -90,8 +92,13 @@ export function diagnose(opp, reports, { held = false, when = (t) => t } = {}) {
       if (link) compare.push({ report: r.label, field: 'SFDC task link on the POV', salesforce: link, kendra: show(opp.sfTaskUrl), same: String(opp.sfTaskUrl ?? '').includes(String(r.rec.taskId).slice(0, 15)), why: opp.sfTaskUrl ? 'Another task’s link is on the POV.' : 'Filled in when a read brings the POC task.' });
       for (const k of ['startDate', 'endDate']) if (r.rec[k]) compare.push({ report: r.label, field: `${labelOf(k)} on the POV`, salesforce: r.rec[k], kendra: show(opp[k]), same: opp[k] === r.rec[k], why: opp[k] === r.rec[k] ? '' : 'Filled in from the POC task by a read.' });
     }
+    for (const [label, x] of Object.entries(r.rec.extra ?? {})) {
+      const mine = sf?.extra?.[label];
+      const ok = same(x.v, mine?.v) || (empty(x.v) && Boolean(mine) && mine.kind !== r.kind);
+      compare.push({ report: r.label, field: label, salesforce: show(x.v), kendra: show(mine?.v), same: ok, why: ok ? '' : mine ? 'Salesforce says something else now.' : 'A new column: the next read brings it in.' });
+    }
     for (const [k, v] of Object.entries(r.rec)) {
-      if (['id', 'povTasks'].includes(k)) continue;
+      if (['id', 'povTasks', 'extra'].includes(k)) continue;
       const mine = sf?.[k];
       const src = sf?.from?.[k];
       // Empty in this report, filled by the other one (Type): kept on purpose, so not a difference a read would settle.
@@ -138,6 +145,7 @@ export function troubleFiles({ opp, version, by, at, reports, texts, diag, held,
       `  asked: ${r.url || 'no report link is set'}`,
       ...(r.heads.length ? [`  columns: ${r.heads.join(' | ')}`] : []),
       ...(r.unread.length ? [`  columns Kendra does not read: ${r.unread.join(' | ')}`] : []),
+      ...(r.fresh?.length ? [`  new columns, kept by their own name: ${r.fresh.join(' | ')}`] : []),
       ...(r.tasks.length ? [`  tasks: ${r.tasks.map((t) => `${t.subject || '—'} (${t.status || '—'})`).join(', ')}`] : []),
     ]),
     '',

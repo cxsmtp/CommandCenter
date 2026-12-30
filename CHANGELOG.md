@@ -2,6 +2,15 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.270 · 2026-12-30
+
+- 🆕 **New fields in your Salesforce reports are picked up by themselves.** Add a column to a report and the next read keeps it: it shows on the POV's SFDC tab, its changes are in the history, and whoever brought the report in is told once.
+- A column that was renamed or turned round (“Bug Tracking (Other)”, “Repository Source”) is read as the field Kendra already knows. Record IDs and amounts not in US dollars stay out.
+- **Weekly emails → New from your reports**: one tap says whether the SE or the account manager is asked for a new field when it is empty. Nobody is asked until you say so.
+- Add “Opportunity Owner: Email” to a report and the account managers' addresses fill in by themselves.
+- 📧 The weekly emails now end with: once completed, reply to confirm, and give the reason for anything that cannot be completed.
+- The account manager's email says that MEDDIC is incomplete or inconclusive for the POV to proceed, and marks each field as one or the other.
+
 ## 1.0.269 · 2026-12-30
 
 - 📧 **Weekly emails** (Team to do → 📧 Weekly emails): an urgent email drafted for every SE and every account manager, with each field to complete on their running, planned and completed POVs: what is there now, what to put, and links to the opportunity and the POC task.

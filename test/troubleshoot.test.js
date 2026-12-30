@@ -55,7 +55,7 @@ test('a POC task in Salesforce that Kendra does not have: said, field by field, 
   const zip = await JSZip.loadAsync(Buffer.from(r.body.zip, 'base64'));
   assert.deepEqual(Object.keys(zip.files), ['1 Summary.txt', '2 On the screen.txt', '3 What Kendra holds.json', '4 Kendra log.txt', '5 POV report.csv']);
   const sum = await zip.file('1 Summary.txt').async('string');
-  assert.match(sum, /columns Kendra does not read: Extra column/);
+  assert.match(sum, /new columns, kept by their own name: Extra column/);
   assert.match(sum, /≠ POV report · POC task\n {4}Salesforce: POC\n {4}Kendra: {5}—/);
   assert.match(await zip.file('2 On the screen.txt').async('string'), /Nothing yet/);
   assert.match(await zip.file('4 Kendra log.txt').async('string'), /this read: step one/);

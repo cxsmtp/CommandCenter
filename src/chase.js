@@ -77,7 +77,7 @@ function criteriaAsks(opp, today) {
  * (meddicSuggestions); `skip(key)`: a to-do its manager excluded, or marked done and not checked by a read since;
  * `late`: added to Kendra too late to follow, so its criteria are not asked, its Salesforce fields are.
  */
-export function askedOf(opp, { seName = '', today, now = Date.now(), tenant = null, hasApma = false, late = false, updates = [], tips = {}, skip = () => false } = {}) {
+export function askedOf(opp, { seName = '', today, now = Date.now(), tenant = null, hasApma = false, late = false, asks = [], updates = [], tips = {}, skip = () => false } = {}) {
   const se = late ? [] : criteriaAsks(opp, today);
   // What a manager wrote on the POV and nobody answered yet.
   for (const n of (opp.managerNotes ?? []).filter((x) => !x.done && !x.reply && !skip(`manager-${x.id}`))) {
@@ -120,6 +120,9 @@ export function askedOf(opp, { seName = '', today, now = Date.now(), tenant = nu
     const picked = [...new Set((opp.criteria ?? []).map((c) => engines[c.capabilityId || c.capRef]).filter(Boolean))];
     for (const [k, label] of [['primarySolution', 'Primary Solution'], ['secondarySolution', 'Secondary Solution']]) if (k in sf && !filled(sf[k])) s('solutions', k, 'POC task', label, '', `The ${k === 'primarySolution' ? 'main' : 'second'} product under evaluation${picked.length ? ` (the success criteria name ${picked.join(', ')})` : ''}`);
   }
+  // New fields of the reports a manager asks for, each from the one who fills it.
+  const own = (who) => asks.filter((x) => x.ask === who && sf.extra?.[x.label] && !filled(sf.extra[x.label].v));
+  for (const { label } of own('se')) s([], `x-${label}`, sf.extra[label].task ? 'POC task' : 'Opportunity', label, '', 'Fill it in Salesforce, or N/A when it does not apply');
   // The values Kendra has ready, field by field.
   for (const u of updates) {
     if (u.key === 'tech') continue;
@@ -146,6 +149,7 @@ export function askedOf(opp, { seName = '', today, now = Date.now(), tenant = nu
   if (flags.type) a('type', 'type', 'Opportunity', 'Type', sf.type, 'The type that matches the ACV (New Business, Upsell or Renewal)', flags.type.text, 'warn');
   if (!PLANNED.includes(opp.stage) && 'acvNew' in sf && ![sf.acvNew, sf.acvUpsell, sf.acvRenewal].some((n) => n > 0)) a([], 'acv', 'Opportunity', 'ACV', 'No ACV', 'The expected new business (or upsell) ACV', 'A POV is spent on this opportunity');
   else if (flags.nomoney) a('nomoney', 'acv', 'Opportunity', 'ACV New Business / Upsell', '0', 'The new ACV the POV is for, or tell me there is none', 'Only renewal ACV on it');
+  for (const { label } of own('am')) a([], `x-${label}`, 'Opportunity', label, '', 'Fill it in Salesforce, or N/A when it does not apply');
   // All of MEDDIC is the account manager's.
   const md = meddicOf(sf, now);
   if (md.known && !over) {
@@ -156,6 +160,9 @@ export function askedOf(opp, { seName = '', today, now = Date.now(), tenant = nu
       // A date that has passed is no draft for what comes.
       if ((tip?.text?.match(/\d{4}-\d{2}-\d{2}/g) ?? []).some((d) => d < today)) tip = { points: tip.points };
       m('meddic', `md-${f.key}`, 'MEDDIC', f.label, f.key === 'demos' ? 'Not ticked' : f.value, f.key === 'demos' ? 'Tick it once the solution demo was held' : tip?.text ? `${tip.text}\n(a draft from what the SE noted: check it first)` : tip?.points?.[0] ?? 'The customer’s own answer', f.why === 'Empty' || f.key === 'demos' ? '' : f.why);
+      const it = am.find((x) => x.key === `md-${f.key}`);
+      // Nothing there, or something that does not say it.
+      if (it) it.where = f.value && f.key !== 'demos' ? 'Inconclusive' : 'Incomplete';
     }
   }
   return { se, am };
@@ -210,15 +217,21 @@ export function chaseMail({ kind, name, from, povs, progress, due, note = '' }) 
   const by = fmtDay(due);
   const what = am ? 'opportunity' : 'POV';
   const pl = (k) => (k === 1 ? what : am ? 'opportunities' : 'POVs');
-  const subject = `${r ? `Urgent, reminder ${r}: ` : 'Urgent: '}${plural(n, 'update')} on ${povs.length} ${pl(povs.length)}, by ${by}`;
+  const subject = `${r ? `Urgent, reminder ${r}: ` : 'Urgent: '}${am && items.some((i) => i.part === 'meddic') ? 'MEDDIC needed for the POV to proceed, ' : ''}${plural(n, 'update')} on ${povs.length} ${pl(povs.length)}, by ${by}`;
+  // An account manager's email is about MEDDIC first: without it the POV cannot go on.
+  const md = items.filter((i) => i.part === 'meddic');
+  const mdPovs = povs.filter((x) => x.items.some((i) => i.part === 'meddic')).length;
+  const vague = md.filter((i) => i.where === 'Inconclusive').length;
+  const proceed = md.length ? `The MEDDIC details below are ${vague === md.length ? 'inconclusive' : vague ? 'incomplete or inconclusive' : 'incomplete'} for the ${mdPovs === 1 ? 'POV' : 'POVs'} to proceed.` : '';
   const lead = r
-    ? `${progress.still} of the updates I asked for on ${fmtDay(progress.last.at)} ${progress.still === 1 ? 'is' : 'are'} still open${r >= 3 ? `, some for the ${r + 1}th time` : ''}. Please complete them by ${by}, or reply with what is in the way.${progress.unread ? ' Updated in the last days already? Then thank you: Salesforce was not read again since.' : ''}`
+    ? `${proceed ? `${proceed} ` : ''}${progress.still} of the updates I asked for on ${fmtDay(progress.last.at)} ${progress.still === 1 ? 'is' : 'are'} still open${r >= 3 ? `, some for the ${r + 1}th time` : ''}. Please complete them by ${by}.${progress.unread ? ' Updated in the last days already? Then thank you: Salesforce was not read again since.' : ''}`
     : am
-      ? `A POV is planned, running or completed on your ${povs.length === 1 ? 'opportunity' : 'opportunities'} below. MEDDIC and the opportunity’s details are not complete, so ${povs.length === 1 ? 'it is' : 'they are'} not compliant. Please complete them in Salesforce by ${by}.`
+      ? proceed
+        ? `${proceed} Please complete them${items.length > md.length ? ', and the opportunity’s other details,' : ''} in Salesforce by ${by}.`
+        : `A POV is planned, running or completed on your ${povs.length === 1 ? 'opportunity' : 'opportunities'} below, and the opportunity’s details are not complete. Please complete them in Salesforce by ${by}.`
       : `Your POVs below are not compliant yet: Salesforce details, success criteria or answers are missing. Please complete them by ${by}. Salesforce is the source of truth, so update it there first; Kendra only reads it and helps with what to put.`;
-  const foot = am
-    ? 'Nothing to send back: the next Salesforce read clears what is done. The SE named on each POV can help with the technical answers.'
-    : 'Nothing to send back: the next Salesforce read clears what is done. If something cannot be filled, reply with the reason.';
+  const reply = 'Once completed, please reply to this email to confirm. If there is a reason any of these cannot be completed, let me know that as well.';
+  const foot = am ? 'The SE named on each POV, in copy, can help with the technical answers.' : '';
   const thanks = progress.done.length ? `Done since ${fmtDay(progress.last.at)}, thank you: ${progress.done.slice(0, 8).map((i) => `${i.customer}: ${i.field}`).join('; ')}${progress.done.length > 8 ? ` and ${progress.done.length - 8} more` : ''}.` : '';
   const askedText = (i) => { const x = progress.asked[i.id]; return x ? `Asked ${x.n === 1 ? 'on' : `${x.n} times since`} ${fmtDay(x.first)}` : ''; };
   const urgent = items.filter((i) => i.level === 'bad').length;
@@ -246,7 +259,8 @@ ${p(esc(lead))}
 ${p(`<b>${n}</b> to complete · <span style="color:#b91c1c;">&#9679;</span> <b>${urgent}</b> urgent · due <b>${esc(by)}</b>`, 'background:#fef2f2;border-left:4px solid #b91c1c;padding:8px 12px;')}
 ${groups.map(([label, list]) => `<p style="${F}font-size:12px;letter-spacing:.04em;color:#6b7280;margin:16px 0 6px;"><b>${esc(label.toUpperCase())}</b></p>\n${list.map(htmlPov).join('\n')}`).join('\n')}
 ${thanks ? p(`✅ ${esc(thanks)}`) : ''}
-${p(esc(foot))}
+${p(`↩️ <b>${esc(reply)}</b>`, 'background:#eff6ff;border-left:4px solid #1d4ed8;padding:8px 12px;')}
+${foot ? p(esc(foot)) : ''}
 ${p(`Regards,<br>${esc(from)}`)}
 </div></body></html>`;
 
@@ -257,7 +271,7 @@ ${p(`Regards,<br>${esc(from)}`)}
       ...[['Opportunity', x.links.opp], ...(am ? [] : [['POC task', x.links.task], ['POV in Kendra', x.links.kendra]])].filter(([, u]) => u).map(([l, u]) => `${l}: ${u}`),
       ...Object.keys(PARTS).flatMap((k) => { const l = x.items.filter((i) => i.part === k); return l.length ? [`-- ${PARTS[k].replace(/^\S+ /, '')}`, ...l.map((i) => `${i.level === 'bad' ? '[!]' : '[ ]'} ${i.field} (${i.where})${askedText(i) ? ` · ${askedText(i)}` : ''}\n    Now: ${i.now.replace(/\n/g, ' ')}\n    Put: ${i.put.replace(/\n/g, '\n         ')}${i.why ? `\n    Why: ${i.why}` : ''}`)] : []; }),
     ].join('\n'))]),
-    thanks, foot, `Regards,\n${from}`,
+    thanks, reply, foot, `Regards,\n${from}`,
   ].filter(Boolean).join('\n\n');
   return { subject, html, text };
 }

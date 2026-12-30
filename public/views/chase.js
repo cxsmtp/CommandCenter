@@ -8,6 +8,7 @@ let d = null;
 let due = '';
 let note = '';
 let open = '';
+let fieldsOpen = false;
 
 const NOTES = [{ i: '📋', t: 'These records go into this week’s forecast review.' }, { i: '⏰', t: 'I will go through what is left in our next 1:1.' }, { i: '🙋', t: 'Call me if anything here is blocked.' }];
 const STATE = {
@@ -69,6 +70,7 @@ function html() {
     </div></section>
     ${group('se', 'SEs', '☁️ Salesforce tasks · 🎯 success criteria · 📣 your notes')}
     ${group('am', 'Account managers', '🩺 MEDDIC · ☁️ the opportunity')}
+    ${d.fields.length ? `<details class="panel ch-log ch-fields" ${fieldsOpen ? 'open' : ''}><summary><h3>New from your reports</h3><span class="small muted">${d.fields.length}</span></summary><div class="table-wrap"><table><thead><tr><th>Salesforce field</th><th>Filled</th><th>Ask when empty</th></tr></thead><tbody>${d.fields.map((x) => `<tr><td><b>${esc(x.label)}</b></td><td data-v="${x.on ? x.filled / x.on : 0}">${x.filled} of ${x.on}</td><td><span class="seg" role="group" aria-label="Who is asked for ${esc(x.label)}">${[['', '🙅 Nobody'], ['se', '🛠️ SE'], ['am', '💼 Account manager']].map(([k, l]) => `<button type="button" class="btn sm ${x.ask === k ? 'primary' : 'ghost'}" aria-pressed="${x.ask === k}" data-field="${esc(x.label)}" data-ask="${k}">${l}</button>`).join(' ')}</span></td></tr>`).join('')}</tbody></table></div></details>` : ''}
     ${d.log.length ? `<details class="panel ch-log"><summary><h3>Sent emails</h3><span class="small muted">${d.log.length}</span></summary><div class="table-wrap"><table><thead><tr><th>Sent</th><th>To</th><th>Subject</th><th>Asked</th><th>By</th><th></th></tr></thead><tbody>${d.log.map((x) => `<tr><td data-v="${esc(x.at)}">${esc(when(x.at))}</td><td>${esc(x.name)}</td><td>${esc(x.subject)}</td><td>${x.n}</td><td>${esc(x.byName)}</td><td><button type="button" class="btn ghost sm" data-old="${esc(x.id)}">👁 See</button>${x.mine ? `<button type="button" class="btn ghost sm" data-unsent="${esc(x.id)}">Not sent</button>` : ''}</td></tr>`).join('')}</tbody></table></div></details>` : ''}`;
 }
 
@@ -80,10 +82,11 @@ export async function renderChase(main, { crumbs }) {
   const here = location.hash;
   const at = () => location.hash === here && main.querySelector('.ch');
   const draw = () => {
-    const logOpen = main.querySelector('.ch-log')?.open;
+    const logOpen = main.querySelector('.ch-log:not(.ch-fields)')?.open;
+    fieldsOpen = main.querySelector('.ch-fields')?.open ?? d?.fields.some((x) => !x.ask && Date.now() - Date.parse(x.first) < 7 * 86_400_000) ?? false;
     main.innerHTML = `<div class="td ch">${html()}</div>`;
     main.tdHtml = '';
-    if (logOpen) main.querySelector('.ch-log')?.setAttribute('open', '');
+    if (logOpen) main.querySelector('.ch-log:not(.ch-fields)')?.setAttribute('open', '');
     if (open) show();
   };
   const show = async () => {
@@ -120,12 +123,16 @@ export async function renderChase(main, { crumbs }) {
     if (await attempt(() => api('/chase/address', { method: 'POST', body: { who: [f.dataset.mailfor], email: f.elements.email.value } }), 'Saved for every week')) await load();
   });
   main.addEventListener('click', async (e) => {
-    const b = e.target.closest('[data-see],[data-get],[data-sent],[data-all],[data-allsent],[data-old],[data-unsent]');
+    const b = e.target.closest('[data-see],[data-get],[data-sent],[data-all],[data-allsent],[data-old],[data-unsent],[data-field]');
     if (!b || !at()) return;
     const x = b.dataset;
     if ('see' in x) {
       open = open === x.see ? '' : x.see;
       return draw();
+    }
+    if ('field' in x) {
+      if (await attempt(() => api('/chase/field', { method: 'POST', body: { label: x.field, ask: x.ask } }), x.ask ? 'Asked for in the weekly emails' : 'Not asked for')) await load();
+      return;
     }
     if ('old' in x) {
       const m = await attempt(() => api(`/chase/sent/${encodeURIComponent(x.old)}`));

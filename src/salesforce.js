@@ -30,6 +30,8 @@ export const SF_FIELDS = {
   forecast: ['forecast category', 'forecast'],
   nextStep: ['next step', 'next steps'],
   owner: ['opportunity owner', 'opportunity owner: full name', 'owner', 'owner name', 'account executive'],
+  // The account manager's address: the weekly emails go to it.
+  ownerEmail: ['opportunity owner: email', 'opportunity owner email', 'owner email', 'owner: email', 'account executive email'],
   type: ['type', 'opportunity type'],
   lastActivity: ['last activity', 'last activity date'],
   // The POV report (one row per POV / POC task on the opportunity).
@@ -102,7 +104,7 @@ export function isTrialsReport(columns, name = '') {
   if (/meddic|pov report/i.test(name)) return false;
   return columns.includes('trialStatus') && !columns.some((k) => MEDDIC_KEYS.includes(k)) && !columns.some((k) => ['subject', 'taskId', 'taskStatus'].includes(k));
 }
-const TEXT_KEYS = ['trialStatus', 'ownerRole', 'leadSource', 'stage', 'forecast', 'nextStep', 'owner', 'type', 'subject', 'taskStatus', 'taskComments', 'se', 'techStatus', 'scm', 'ide', 'bugTracking', 'dashboard', 'build', 'languages', 'otherScm', 'otherIde', 'otherBugTracking', 'otherBuild', 'otherLanguages', 'successMet', 'primarySolution', 'secondarySolution', 'painPoints', 'compelling', 'painMetrics', 'priorities', 'champion', 'useCases', 'ciso', 'dtChampion', 'economicBuyer'];
+const TEXT_KEYS = ['ownerEmail', 'trialStatus', 'ownerRole', 'leadSource', 'stage', 'forecast', 'nextStep', 'owner', 'type', 'subject', 'taskStatus', 'taskComments', 'se', 'techStatus', 'scm', 'ide', 'bugTracking', 'dashboard', 'build', 'languages', 'otherScm', 'otherIde', 'otherBugTracking', 'otherBuild', 'otherLanguages', 'successMet', 'primarySolution', 'secondarySolution', 'painPoints', 'compelling', 'painMetrics', 'priorities', 'champion', 'useCases', 'ciso', 'dtChampion', 'economicBuyer'];
 
 // What each MEDDIC field must hold to count. People: a name (one or more words, letters, not "TBD"); the rest: real
 // detail, so a word or two, a placeholder or a copy of another field does not count.
@@ -364,7 +366,7 @@ export function taskTenantFlags(sf, tenant, { now = Date.now() } = {}) {
   return out;
 }
 const looseName = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[^a-z]/g, '');
-export const SF_LABELS = { stage: 'Stage', amount: 'Amount', closeDate: 'Close date', probability: 'Probability', forecast: 'Forecast', nextStep: 'Next step', owner: 'Owner', type: 'Type', lastActivity: 'Last activity', taskStatus: 'POV task status', taskComments: 'POV task comments', se: 'SE', closeQuarter: 'Closed quarter', startDate: 'POV start', endDate: 'POV end', primarySolution: 'Primary solution', secondarySolution: 'Secondary solution', acvNew: 'ACV new business', acvUpsell: 'ACV upsell', acvRenewal: 'ACV renewal', techStatus: 'Technical status', painPoints: 'Customer pain points', compelling: 'Compelling event', painMetrics: 'Pain metrics', priorities: 'Strategic priorities', champion: 'Potential champion', useCases: 'Technical use cases', demos: 'Solution demos', ciso: 'CISO', dtChampion: 'D&T champion', economicBuyer: 'Economic buyer', otherScm: 'Other source repository', otherIde: 'Other IDE', otherBugTracking: 'Other bug tracking', otherBuild: 'Other build management', otherLanguages: 'Other development languages' };
+export const SF_LABELS = { stage: 'Stage', amount: 'Amount', closeDate: 'Close date', probability: 'Probability', forecast: 'Forecast', nextStep: 'Next step', owner: 'Owner', ownerEmail: 'Owner’s email', type: 'Type', lastActivity: 'Last activity', taskStatus: 'POV task status', taskComments: 'POV task comments', se: 'SE', closeQuarter: 'Closed quarter', startDate: 'POV start', endDate: 'POV end', primarySolution: 'Primary solution', secondarySolution: 'Secondary solution', acvNew: 'ACV new business', acvUpsell: 'ACV upsell', acvRenewal: 'ACV renewal', techStatus: 'Technical status', painPoints: 'Customer pain points', compelling: 'Compelling event', painMetrics: 'Pain metrics', priorities: 'Strategic priorities', champion: 'Potential champion', useCases: 'Technical use cases', demos: 'Solution demos', ciso: 'CISO', dtChampion: 'D&T champion', economicBuyer: 'Economic buyer', otherScm: 'Other source repository', otherIde: 'Other IDE', otherBugTracking: 'Other bug tracking', otherBuild: 'Other build management', otherLanguages: 'Other development languages' };
 const LONG = new Set(['techStatus', 'taskComments', 'painPoints', 'priorities', 'painMetrics', 'useCases', 'nextStep']);
 
 const MAX_ROWS = 20_000;
@@ -532,6 +534,46 @@ export async function readXlsx(buf) {
 
 const norm = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9%()]+/g, ' ').trim();
 
+// ——— Columns nobody told Kendra about: a known field under another name, or a new field ———
+/** A name's words, whatever their order, plural or the object in front: "Bug Tracking (Other)" is "Other Bug Tracking". */
+const wordsOf = (h) => [...new Set(String(h ?? '').replace(/__c$/i, '').split(':').pop().toLowerCase().replace(/[^a-z0-9&]+/g, ' ').trim().split(' ').map((w) => (w.length > 3 ? w.replace(/ies$/, 'y').replace(/(?<!s)s$/, '') : w)).filter((w) => w && !['the', 'of', 'field', 'and'].includes(w)))].sort().join(' ');
+/** Never guessed: what a POV is matched by, and money (only what Salesforce converts to US dollars is taken). */
+const EXACT = new Set(['id', 'name', 'account', 'amount', 'acv', 'acvNew', 'acvUpsell', 'acvRenewal', 'closeDate', 'startDate', 'endDate', 'taskId']);
+/** Known fields whose column was renamed: the same words (two or more) in another order or form. */
+function sameWords(heads, cols) {
+  const taken = new Set(Object.values(cols));
+  for (const [key, list] of Object.entries(SF_FIELDS)) {
+    if (cols[key] !== undefined || EXACT.has(key)) continue;
+    const want = new Set(list.map(wordsOf).filter((w) => w.includes(' ')));
+    const at = heads.findIndex((h, i) => !taken.has(i) && want.has(wordsOf(h)));
+    if (at >= 0) {
+      cols[key] = at;
+      taken.add(at);
+    }
+  }
+}
+const KNOWN_NAMES = new Set(Object.values(SF_FIELDS).flat().map(norm));
+const CURRENCIES = new Set(Intl.supportedValuesOf('currency'));
+const notUsd = (v) => /^\s*[€£¥₹]\s*-?[\d.,]+\s*$|^\s*-?[\d.,]+\s*[€£¥₹]\s*$/.test(v) || (/^\s*([A-Z]{3})\s*-?[\d.,]+\s*$/.test(v) && !/^\s*USD/.test(v) && CURRENCIES.has(v.trim().slice(0, 3)));
+/** The columns that are new to Kendra: [{ i, label, date, dayFirst }]. Left out: IDs, a second column of a field it has, and
+ *  money in the deal's own currency (every amount in Kendra is in US dollars). */
+function newColumns(rows, header, cols) {
+  const taken = new Set(Object.values(cols));
+  const body = rows.slice(header + 1);
+  const seen = new Set();
+  return rows[header].flatMap((h, i) => {
+    const label = String(h ?? '').replace(/\s+/g, ' ').replace(/__c$/i, '').trim().slice(0, 80);
+    const k = norm(label);
+    if (!k || taken.has(i) || seen.has(k) || KNOWN_NAMES.has(k) || (/^(opportunity|account|activity|task|trial)\b.*:/i.test(label) && KNOWN_NAMES.has(norm(label.split(':').pop()))) || ['__proto__', 'constructor', 'prototype'].includes(label)) return [];
+    seen.add(k);
+    const vals = body.map((r) => String(r[i] ?? '').trim()).filter(Boolean);
+    if (vals.length && vals.every((v) => /^(?=.*\d)[A-Za-z0-9]{15}(?:[A-Za-z0-9]{3})?$/.test(v))) return [];
+    if (vals.some(notUsd) || (/currency$/i.test(label) && vals.every((v) => /^[A-Z]{3}$/.test(v)))) return [];
+    const date = vals.length > 0 && vals.every((v) => DMY.test(v) || /^\d{4}-\d{2}-\d{2}/.test(v));
+    return [{ i, label, date, dayFirst: date && dayFirstOf(vals) }];
+  }).slice(0, 40);
+}
+
 /** The header row (the first with an opportunity column in the first 15 rows) and which column holds what. */
 export function mapColumns(rows) {
   for (let i = 0; i < Math.min(rows.length, 15); i += 1) {
@@ -548,7 +590,10 @@ export function mapColumns(rows) {
       if (idx < 0) idx = tails.findIndex((h, j) => h && want.includes(h) && !Object.values(cols).includes(j));
       if (idx >= 0) cols[key] = idx;
     }
-    if (cols.id !== undefined || cols.name !== undefined) return { header: i, cols };
+    if (cols.id !== undefined || cols.name !== undefined) {
+      sameWords(rows[i], cols);
+      return { header: i, cols, extra: newColumns(rows, i, cols) };
+    }
   }
   return null;
 }
@@ -630,10 +675,15 @@ export function recordsOf(rows) {
     // Or out of its "Classic URL" (https://<org>.my.salesforce.com/00T…, sometimes wrapped in a link).
     const taskId = /(?:^|[^A-Za-z0-9])(00T[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?)(?![A-Za-z0-9])/.exec(get('taskId'))?.[1];
     if (taskId) rec.taskId = taskId;
+    // What the report has and Kendra has no field for: kept by its own name, as Salesforce says it.
+    rec.extra = Object.fromEntries(m.extra.map(({ i, label, date, dayFirst: d }) => {
+      const v = String(r[i] ?? '').replace(/_x000D_/g, '').replace(/\r/g, '').trim().slice(0, 2000);
+      return [label, { v: /^[-–—]$/.test(v) ? '' : date && v ? isoDate(v, d) : v }];
+    }));
     if (get('probability')) rec.probability = Number(get('probability').replace(/[^0-9.]/g, '')) || 0;
     out.push(rec);
   }
-  return { records: onePerOpportunity(out), columns: Object.keys(m.cols) };
+  return { records: onePerOpportunity(out), columns: Object.keys(m.cols), extra: m.extra.map((x) => x.label) };
 }
 
 /** "2026/Q4", "Q4-2026" or "2026-Q4" as "2026-Q4". */
@@ -679,6 +729,10 @@ function onePerOpportunity(records) {
   // Demo task is left as last known instead of read as missing.
   const anyDemo = records.some((r) => taskKindOf(r.subject) === 'demo');
   const anyRfp = records.some((r) => taskKindOf(r.subject) === 'rfp');
+  // A new column that differs between the tasks of one opportunity is the task's, not the opportunity's.
+  const ofTask = new Set();
+  for (const rows of groups.values()) for (const [l, x] of Object.entries(rows[0].extra ?? {})) if (rows.some((r) => r.extra?.[l]?.v !== x.v)) ofTask.add(l);
+  if (ofTask.size) for (const r of records) r.extra = Object.fromEntries(Object.entries(r.extra ?? {}).map(([l, x]) => [l, ofTask.has(l) ? { ...x, task: true } : x]));
   const latest = (rows) => rows.slice().sort((a, b) => String(b.startDate ?? '').localeCompare(String(a.startDate ?? '')))[0];
   const brief = (r) => (r ? { subject: r.subject ?? '', status: r.taskStatus ?? '', done: taskDone(r.taskStatus), id: r.taskId ?? '', start: r.startDate ?? '', end: r.endDate ?? '' } : null);
   return out.map((key) => {
@@ -690,7 +744,10 @@ function onePerOpportunity(records) {
     // A cancelled POC task never speaks for the POV while another one is not cancelled.
     const kept = poc.filter((r) => !/^\s*cancel/i.test(String(r.taskStatus ?? '')));
     const rec = { ...(poc.length ? latest(kept.length ? kept : poc) : rows[0]) };
-    if (!poc.length) for (const k of TASK_FIELDS) delete rec[k];
+    if (!poc.length) {
+      for (const k of TASK_FIELDS) delete rec[k];
+      if (rec.extra) rec.extra = Object.fromEntries(Object.entries(rec.extra).filter(([, x]) => !x.task));
+    }
     rec.povTasks = poc.length;
     if (anyDemo) rec.demoTask = brief(latest(of('demo')));
     if (anyRfp) rec.rfpTask = brief(latest(of('rfp')));
@@ -738,6 +795,19 @@ export function matchRecords(records, opps) {
   }
   return { matched, unmatched };
 }
+
+/**
+ * The new fields after a read: this report's own as it has them now (a column taken out of it goes), the other reports'
+ * as they were. The same column in two reports: an empty cell in one never wipes what the other brought in.
+ */
+export function mergeExtra(before, now, kind) {
+  if (!now) return before ?? {};
+  const out = Object.fromEntries(Object.entries(before ?? {}).filter(([, x]) => x.kind !== kind));
+  for (const [l, x] of Object.entries(now)) if (x.v || !out[l]?.v) out[l] = { ...x, kind };
+  return out;
+}
+/** What changed in the new fields, in the words of the history. A field seen for the first time is no change. */
+export const extraChanges = (before, after) => Object.entries(after ?? {}).filter(([l, x]) => before?.[l] && before[l].v !== x.v).map(([l, x]) => (Math.max(x.v.length, before[l].v.length) > 80 ? `${l} ${x.v ? (before[l].v ? 'updated' : 'filled in') : 'emptied'}` : `${l}: ${before[l].v || '—'} → ${x.v || '—'}`));
 
 /** What changed since the last import, for the history ("Stage: Proposal → Negotiation"). */
 export function changesOf(before, after) {

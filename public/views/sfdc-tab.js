@@ -175,6 +175,8 @@ export async function mountSfdc(box, oppId) {
       else if (key === 'dashboard') rows.push([label, { optional: true, why: 'Optional: not filled in Salesforce' }]);
       else rows.push([label, { why: key in s ? 'Empty in Salesforce: fill it, or its “Other” field' : povRead ? 'Not in the POV report: add the column to the report' : 'Not read: the POV report has had no row for this opportunity (see Get Salesforce data)' }]);
     }
+    // Whatever else the reports bring: by its own name, as Salesforce has it.
+    for (const [label, x] of Object.entries(s.extra ?? {}).sort(([a], [b]) => a.localeCompare(b))) rows.push([label, x.v || { optional: true, why: 'Empty in Salesforce' }]);
     box.innerHTML = `${d.contact?.ask ? contactPanel() : ''}${gatePanel()}${d.contact?.ask ? '' : contactPanel()}
       ${WHERE.map(([where, title, linkText, url]) => wherePanel(where, title, linkText, url, flags)).join('')}
       ${meddicPanel()}

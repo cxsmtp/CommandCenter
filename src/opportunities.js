@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { fail, text, dateOnly, httpUrl, email as cleanEmail, isoOrNull } from './db.js';
 import { deriveConnection } from './cxone/endpoints.js';
 import { cleanRates } from './value.js';
-import { changesOf, checkOpportunityUrl, checkTaskUrl, opportunityIdOf, taskUrlOf, MEDDIC_KEYS } from './salesforce.js';
+import { changesOf, extraChanges, mergeExtra, checkOpportunityUrl, checkTaskUrl, opportunityIdOf, taskUrlOf, MEDDIC_KEYS } from './salesforce.js';
 
 export const STAGES = {
   first_call: 'First call',
@@ -498,8 +498,12 @@ export class Opportunities {
           kept.push(k);
         }
       }
+      const given = rec.extra;
       rec = merged;
-      const changes = changesOf(before, rec);
+      const extra = mergeExtra(before?.extra, given, kind);
+      if (Object.keys(extra).length) rec.extra = extra;
+      else delete rec.extra;
+      const changes = [...changesOf(before, rec), ...extraChanges(before?.extra, rec.extra)];
       // When MEDDIC was last read: the MEDDIC gate acts only on a fresh read.
       const meddicAt = meta.columns?.some((k) => MEDDIC_KEYS.includes(k)) ? now : (before?.meddicAt ?? rec.meddicAt ?? null);
       // When the stage was last read: the MEDDIC gate holds a running POV whose opportunity is not far enough only on a fresh read.
