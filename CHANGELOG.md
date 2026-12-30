@@ -2,6 +2,10 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.260 · 2026-12-30
+
+- Buttons on a POV say what they do: "Add session", "Add stakeholder" and "Add other person" (were "Session", "Stakeholder" and "Other person").
+
 ## 1.0.259 · 2026-12-30
 
 - **GitLab Runners, GitLab CI/CD and GitLab Pipelines are one tool.** Kendra no longer asks to add one to Salesforce when another is there, and reads any of them from Build management as GitLab CI/CD. When none is there, it asks for "GitLab Runners", the name Salesforce uses.
