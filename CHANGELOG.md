@@ -2,6 +2,20 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.271 · 2026-12-30
+
+**Salesforce data arrives sooner**
+- Each file is brought into Kendra as soon as it is there, while the next ones are still on their way (any helper).
+- Helper 1.11.0 (optional; older ones keep working) fetches the first file alone, then up to four side by side. It never opens more than one Salesforce tab at a time, and never causes more than two verification codes in one read.
+- With helper 1.11.0, Kendra also reads by itself about once an hour while an Admin or a manager has it open. It never opens a sign-in or asks for a code: it stops, and Get Salesforce data says to press Read once.
+- After a read, Kendra says how many POVs changed, or that nothing changed because it already had the same.
+
+**Technical status: the whole field is read**
+- The reason for a ❌ now counts in any note under the status line, by its code or its name (DA or Developer Assist), or right beside the flag: "DA❌ (not in scope)". Before, only the first note was looked at.
+- When a reason is still missing, the message names only the flags without one, and shows what to write.
+- A completed POV is no longer asked for empty toolchain fields on its SFDC data tab, as already on the to-do list.
+- An amount whose currency is in a column of its own is kept only when that is USD.
+
 ## 1.0.270 · 2026-12-30
 
 - 🆕 **New fields in your Salesforce reports are picked up by themselves.** Add a column to a report and the next read keeps it: it shows on the POV's SFDC tab, its changes are in the history, and whoever brought the report in is told once.

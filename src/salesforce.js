@@ -251,9 +251,13 @@ export function techStatusFlags(sf, { stage = '', hasApma = false, now = Date.no
   if (retired.length) bad.push(`${retired.join(', ')} ${retired.length === 1 ? 'is' : 'are'} retired (take ${retired.length === 1 ? 'it' : 'them'} off the status line)`);
   const other = Object.keys(f).filter((k) => !TECH_MIN.includes(k) && !TECH_RETIRED.includes(k) && !['RFP', 'RFI', 'RFP/RFI', 'T&R', 'FUSION'].includes(k));
   if (other.length) bad.push(`not the process’s codes: ${other.join(', ')} (agree new ones with your manager)`);
-  const update = lines.find((l, i) => i > 0 && !techFlagsOf(l)) ?? '';
-  const noWhy = Object.entries(f).filter(([k, v]) => v === 'no' && !new RegExp(`\\b${k.replace(/[&/]/g, '.')}\\b`, 'i').test(update)).map(([k]) => TECH_NAMES[k] ?? k);
-  if (noWhy.length) bad.push(`❌ on ${noWhy.join(', ')} without the reason in the one-line update`);
+  // The reason may be in any note under the status line, not only the newest or the first; a code also by its name.
+  const notes = lines.filter((l) => !techFlagsOf(l)).join('\n');
+  // Or right behind its own flag: “DA❌ (not in scope)”.
+  const beside = (k) => new RegExp(`\\b${k.replace(/[&/]/g, '.')}\\s?(?:❌|✖|⛔|🚫|🔴)\\uFE0F?\\s*[(:–-]\\s*\\p{L}{2,}`, 'iu').test(txt);
+  const ALSO = { DA: '|dev(?:eloper)?\\s+assist', DEMO: '|demos|demonstrat\\w+', FTR: '|T&R|fusion' };
+  const noWhy = Object.entries(f).filter(([k, v]) => v === 'no' && !new RegExp(`\\b(?:${k.replace(/[&/]/g, '.')}${ALSO[k] ?? ''})\\b`, 'i').test(notes) && !beside(k)).map(([k]) => TECH_NAMES[k] ?? k);
+  if (noWhy.length) bad.push(`❌ on ${noWhy.join(', ')} without the reason: add it in a line under the status line (such as “${noWhy[0]}: not in scope for this customer”)`);
   const concern = Object.entries(f).filter(([, v]) => v === 'concern').map(([k]) => TECH_NAMES[k] ?? k);
   if (concern.length) out.push({ key: 'tech-concern', level: 'warn', manager: true, text: `🔶 on ${concern.join(', ')}: the SE wants to discuss it with their manager`, action: 'Talk it through with the SE; the one-line update in Technical status and next steps says what it is about', tab: 'sfdc' });
   if (sf.demoTask?.done && f.DEMO && f.DEMO !== 'done') bad.push('the Demo task is completed in Salesforce but Demo is not ✅');
@@ -568,6 +572,9 @@ function newColumns(rows, header, cols) {
     seen.add(k);
     const vals = body.map((r) => String(r[i] ?? '').trim()).filter(Boolean);
     if (vals.length && vals.every((v) => /^(?=.*\d)[A-Za-z0-9]{15}(?:[A-Za-z0-9]{3})?$/.test(v))) return [];
+    // Its currency in a column of its own (“Expected Revenue Currency”).
+    const cur = rows[header].findIndex((x) => norm(x) === `${k} currency`);
+    if (cur >= 0 && body.some((r) => /^[A-Z]{3}$/.test(String(r[cur] ?? '').trim()) && String(r[cur]).trim() !== 'USD')) return [];
     if (vals.some(notUsd) || (/currency$/i.test(label) && vals.every((v) => /^[A-Z]{3}$/.test(v)))) return [];
     const date = vals.length > 0 && vals.every((v) => DMY.test(v) || /^\d{4}-\d{2}-\d{2}/.test(v));
     return [{ i, label, date, dayFirst: date && dayFirstOf(vals) }];

@@ -68,3 +68,12 @@ test('the Why of a status line suggestion names each tag that changes and the fa
   assert.match(missing.why, /APMA 🕓: missing from the line, added as not started yet/);
   assert.doesNotMatch(missing.why, /the tag line should read/);
 });
+
+test('the reason for a ❌ counts in any note under the status line, by the code or its name', () => {
+  const sf = (t) => ({ techStatus: `Demo✅ POV✅ APMA✅ CONF✅ FTR❌ AI✅ DA❌\n${t}`, demoTask: { done: true } });
+  const flags = (t) => techStatusFlags(sf(t), { stage: 'completed', hasApma: true }).map((f) => f.text).join(' ');
+  assert.match(flags('29Dec26SE: Order received\n30Dec26SE: FTR is planned as an upsell'), /❌ on DA without the reason/);
+  assert.doesNotMatch(flags('29Dec26SE: Order received\n30Dec26SE: FTR is planned as an upsell\n30Dec26SE: Developer Assist not in scope'), /without the reason/);
+  const beside = { techStatus: 'Demo✅ POV✅ APMA✅ CONF✅ FTR❌ (upsell later) AI✅ DA❌: no budget\n29Dec26SE: Order received', demoTask: { done: true } };
+  assert.doesNotMatch(techStatusFlags(beside, { stage: 'completed', hasApma: true }).map((f) => f.text).join(' '), /without the reason/);
+});

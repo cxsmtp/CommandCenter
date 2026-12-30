@@ -11,7 +11,7 @@ export const older = (a, b) => {
   return false;
 };
 /** The files of these report addresses, in order: [{ ok, text, why, limit }]; `onMsg` hears each step. */
-export const viaHelper = (urls, rules, onMsg = () => {}) => new Promise((resolve) => {
+export const viaHelper = (urls, rules, onMsg = () => {}, { quiet = false } = {}) => new Promise((resolve) => {
   const id = Math.random().toString(36).slice(2);
   const on = (e) => {
     if (e.source !== window || e.data?.kendraSf !== 'reply' || e.data.id !== id) return;
@@ -22,5 +22,5 @@ export const viaHelper = (urls, rules, onMsg = () => {}) => new Promise((resolve
     }
   };
   window.addEventListener('message', on);
-  window.postMessage({ kendraSf: fromStore() ? 'fetch-store' : 'fetch', id, urls, rules: rules ?? null }, window.location.origin);
+  window.postMessage({ kendraSf: fromStore() ? 'fetch-store' : 'fetch', id, urls, rules: rules ?? null, quiet }, window.location.origin);
 });

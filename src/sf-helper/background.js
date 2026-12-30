@@ -36,6 +36,7 @@ const DEFAULT_RULES = {
   tabPollMs: 2000,
   quietPollSeconds: 10,
   peekDelayMs: 800,
+  lanes: 4,
 };
 const STATES = ['limit', 'denied', 'code', 'signin'];
 const pattern = (src, fallback) => {
@@ -61,6 +62,7 @@ function compileRules(raw) {
     tabPollMs: within(r.tabPollMs, 500, 10_000, D.tabPollMs),
     quietPollMs: within(r.quietPollSeconds, 5, 120, D.quietPollSeconds) * 1000,
     peekDelayMs: within(r.peekDelayMs, 0, 5000, D.peekDelayMs),
+    lanes: Math.trunc(within(r.lanes, 1, 6, D.lanes)),
   };
 }
 let RULES = compileRules(DEFAULT_RULES);
@@ -163,61 +165,97 @@ chrome.downloads?.onCreated.addListener((item) => {
 });
 
 let loginTab = null;
-async function run(urls, port) {
+/**
+ * The files of one read. The first alone (it tells whether Salesforce wants a sign-in or a code); then the others side by
+ * side, never following a redirect, so none of them can send a code; then, one at a time, whichever did not come.
+ * Each file is handed over as it comes. `quiet`: a read nobody pressed: it stops where a sign-in or a code is needed.
+ */
+async function run(urls, port, quiet = false) {
   const out = [];
   let codes = 0;
-  const stopRest = (from, why) => {
-    for (const rest of urls.slice(from)) out.push({ url: rest, ok: false, why });
+  let stopped = false;
+  const give = (i, r) => {
+    out[i] = { url: urls[i], ...r };
+    port.postMessage({ file: { i, ...out[i] } });
+    port.postMessage({ progress: { done: out.filter(Boolean).length, total: urls.length } });
   };
-  for (let i = 0; i < urls.length; i++) {
-    const url = urls[i];
-    if (!allowed(url)) {
-      out.push({ url, ok: false, why: 'Not a Salesforce report export' });
+  // Never following a redirect: a redirect is Salesforce sending to its sign-in or verification page, and loading
+  // that page is what sends a code; only the Salesforce tab ever loads it.
+  const get = (i) => fetchOne(urls[i], { follow: false }).catch((e) => ({ ok: false, why: `The helper could not reach Salesforce: ${String(e.message || e)}` }));
+  const ask = async (i) => {
+    say(port, `helper ${chrome.runtime.getManifest().version}: fetching ${i + 1}/${urls.length}`);
+    const r = await get(i);
+    say(port, line(i, r));
+    return r;
+  };
+  /** One file, with the Salesforce tab when a sign-in or a code is needed. */
+  const careful = async (i, r) => {
+    if (!r.login) return give(i, r);
+    if (quiet) {
+      say(port, 'a sign-in or code is needed: this read was not pressed by anyone, so it stopped');
+      stopped = true;
+      return give(i, { ...r, why: 'Salesforce wants a sign-in or its code: press Read' });
+    }
+    // Salesforce usually trusts the session for some minutes after one code, so this is rare after the first file. Each
+    // one opens the Salesforce tab (where the one code is sent); at most 2 per read.
+    if (codes >= RULES.maxCodes) {
+      say(port, `Salesforce asked for a sign-in or code again on file ${i + 1}, after ${codes} already: stopped, so that it sends no more codes`);
+      stopped = true;
+      return give(i, { ...r, why: 'Salesforce asked again for a sign-in or its code: stopped (see the Salesforce log)' });
+    }
+    codes++;
+    port.postMessage({ login: true, file: i + 1, again: codes > 1 });
+    say(port, `sign-in or verification code needed on file ${i + 1}${codes > 1 ? ' (again: Salesforce no longer trusted the session)' : ''}: opened it in a Salesforce tab (the one code is sent there); the other files wait`);
+    if (!loginTab) loginTab = await chrome.tabs.create({ url: urls[i] });
+    const waited = await waitForTab(loginTab.id, port, urls[i]);
+    const how = waited.how;
+    if (loginTab) {
+      chrome.tabs.remove(loginTab.id).catch(() => {});
+      loginTab = null;
+    }
+    port.postMessage({ login: false });
+    if (how !== 'through') {
+      const why = how === 'limit' ? "Salesforce's limit: it cannot send a verification code now (too many in the last hour)" : how === 'denied' ? 'Your Salesforce user cannot open this report: it has to be shared with you (a report folder you can view)' : `No sign-in or code within ${Math.round(RULES.waitMs / 60_000)} minutes`;
+      say(port, `${why}: the read stopped`);
+      stopped = true;
+      return give(i, { ...r, limit: how === 'limit', denied: how === 'denied', why });
+    }
+    const again = waited.r ?? (await get(i));
+    say(port, `after the sign-in: ${line(i, again)}`);
+    if (again.login) {
+      say(port, 'Salesforce still wants a sign-in or code after the tab: stopped, so that it sends no more codes');
+      stopped = true;
+    }
+    return give(i, again);
+  };
+  port.postMessage({ progress: { done: 0, total: urls.length } });
+  const todo = [];
+  urls.forEach((u, i) => (allowed(u) ? todo.push(i) : give(i, { ok: false, why: 'Not a Salesforce report export' })));
+  if (todo.length) {
+    const first = todo.shift();
+    await careful(first, await ask(first));
+  }
+  // Side by side. A sign-in wanted meanwhile, or a file that did not come, is left for the end.
+  const later = new Map();
+  const queue = stopped ? [] : todo.slice();
+  let signin = false;
+  await Promise.all(Array.from({ length: Math.min(RULES.lanes, queue.length) }, async () => {
+    while (queue.length && !signin) {
+      const i = queue.shift();
+      const r = await ask(i);
+      if (r.ok) give(i, r);
+      else later.set(i, r);
+      if (r.login) signin = true;
+    }
+  }));
+  for (const i of todo) {
+    if (out[i]) continue;
+    if (stopped) {
+      give(i, { ok: false, why: 'Not asked: the read stopped' });
       continue;
     }
-    port.postMessage({ progress: { done: i, total: urls.length } });
-    say(port, `helper ${chrome.runtime.getManifest().version}: fetching ${i + 1}/${urls.length}`);
-    // Never following a redirect: a redirect is Salesforce sending to its sign-in or verification page, and loading
-    // that page is what sends a code; only the Salesforce tab ever loads it.
-    let r = await fetchOne(url, { follow: false }).catch((e) => ({ ok: false, why: `The helper could not reach Salesforce: ${String(e.message || e)}` }));
-    say(port, line(i, r));
-    // A sign-in or code: Salesforce usually trusts the session for some minutes after one code, so this is rare after
-    // the first file. Each one opens the Salesforce tab (where the one code is sent); at most 2 per read.
-    if (r.login && codes >= RULES.maxCodes) {
-      say(port, `Salesforce asked for a sign-in or code again on file ${i + 1}, after ${codes} already: stopped, so that it sends no more codes`);
-      out.push({ url, ...r, why: 'Salesforce asked again for a sign-in or its code: stopped (see the Salesforce log)' });
-      stopRest(i + 1, 'Not asked: the read stopped');
-      break;
-    }
-    if (r.login) {
-      codes++;
-      port.postMessage({ login: true, file: i + 1, again: codes > 1 });
-      say(port, `sign-in or verification code needed on file ${i + 1}${codes > 1 ? ' (again: Salesforce no longer trusted the session)' : ''}: opened it in a Salesforce tab (the one code is sent there); the other files wait`);
-      if (!loginTab) loginTab = await chrome.tabs.create({ url });
-      const waited = await waitForTab(loginTab.id, port, url);
-      const how = waited.how;
-      if (loginTab) {
-        chrome.tabs.remove(loginTab.id).catch(() => {});
-        loginTab = null;
-      }
-      port.postMessage({ login: false });
-      if (how !== 'through') {
-        const why = how === 'limit' ? "Salesforce's limit: it cannot send a verification code now (too many in the last hour)" : how === 'denied' ? 'Your Salesforce user cannot open this report: it has to be shared with you (a report folder you can view)' : `No sign-in or code within ${Math.round(RULES.waitMs / 60_000)} minutes`;
-        say(port, `${why}: the read stopped`);
-        out.push({ url, ...r, limit: how === 'limit', denied: how === 'denied', why });
-        stopRest(i + 1, 'Not asked: the read stopped');
-        break;
-      }
-      r = waited.r ?? (await fetchOne(url, { follow: false }).catch((e) => ({ ok: false, why: `The helper could not reach Salesforce: ${String(e.message || e)}` })));
-      say(port, `after the sign-in: ${line(i, r)}`);
-      if (r.login) {
-        say(port, 'Salesforce still wants a sign-in or code after the tab: stopped, so that it sends no more codes');
-        out.push({ url, ...r });
-        stopRest(i + 1, 'Not asked: the read stopped');
-        break;
-      }
-    }
-    out.push({ url, ...r });
+    // A sign-in may have been given since for another file: asked once more before a tab is opened for it.
+    await careful(i, later.get(i)?.login && !codes ? later.get(i) : await ask(i));
   }
   port.postMessage({ done: out });
 }
@@ -255,7 +293,7 @@ chrome.runtime.onConnect.addListener((port) => {
     RULES = compileRules(m.rules ?? DEFAULT_RULES);
     say(port, `helper ${chrome.runtime.getManifest().version} · rules ${m.rules ? `v${RULES.version} from Kendra` : 'built in'}`);
     reading++;
-    run(m.urls.slice(0, 200), port).finally(() => {
+    run(m.urls.slice(0, 200), port, m.quiet === true).finally(() => {
       reading = Math.max(0, reading - 1);
       setTimeout(takeUpdate, 1000);
     });

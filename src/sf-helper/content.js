@@ -23,6 +23,6 @@
       return;
     }
     port.onMessage.addListener((x) => window.postMessage({ kendraSf: 'reply', id: e.data.id, ...x }, window.location.origin));
-    port.postMessage({ urls: e.data.urls, rules: e.data.rules ?? null });
+    port.postMessage({ urls: e.data.urls, rules: e.data.rules ?? null, quiet: e.data.quiet === true });
   });
 })();

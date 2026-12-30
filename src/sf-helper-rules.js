@@ -22,10 +22,12 @@ export const HELPER_RULES = {
   quietPollSeconds: 10,
   // After a page loads in the tab: how long before reading what it shows.
   peekDelayMs: 800,
+  // Files fetched side by side (1.11.0 and later).
+  lanes: 4,
 };
 
 /** The helper Kendra builds (the download): 1.9.0 and later take these rules. */
-export const HELPER_VERSION = '1.10.0';
+export const HELPER_VERSION = '1.11.0';
 /**
  * The oldest helper a read still runs with. An older helper that works is never stopped or nagged: it reads as it
  * always did, with its own built-in rules. Raised only when a change to the helper's own code is truly needed.

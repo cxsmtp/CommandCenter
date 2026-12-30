@@ -1,7 +1,8 @@
 // Get Salesforce data: bring the Salesforce reports in (the POV report and the MEDDIC report, one link per
 // POV, opened in your own signed-in browser), and the MEDDIC gate: on for every POV (Admins) or your team (managers),
 // with each POV's state. The SFDC data tab of each POV shows the detail and takes the SE's override.
-import { fromStore, helper, older, viaHelper as askHelper } from '../sf-helper-client.js';
+import { fromStore, helper, older } from '../sf-helper-client.js';
+import { importFile, isReading, readAll, QUIET_HELPER } from '../sf-read.js';
 import { oppTitle, esc, api, attempt, toast, when, ask, local } from '../core.js';
 
 const STATE = {
@@ -48,6 +49,7 @@ export async function meddicPage(body) {
         ${d.sfPausedUntil ? `<span class="small warn-t" id="sfPaused">Salesforce stopped sending verification codes (too many in an hour): reads are held until ${esc(new Date(d.sfPausedUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}, so no more codes are used up. <a href="#" data-unpause>Try anyway</a></span>` : ''}
         <span class="small muted" id="sfLast">${d.lastRead ? `Last read ${esc(new Date(d.lastRead).toLocaleString())}` : ''}</span>
       </div>
+      <p class="small muted" id="sfAuto" style="margin:0"></p>
       <div id="sfHelper"></div>
       ${d.helperStore ? `<p class="small muted" id="sfStoreHint" hidden style="margin:0">For automatic updates, <a href="${esc(d.helperStore)}" target="_blank" rel="noopener">add the helper from the Chrome Web Store</a> once, then remove the one loaded from a zip in <code>chrome://extensions</code>.</p>` : ''}
 ` : `<p class="small muted" style="margin:0">An Admin reads Salesforce for all POVs (Read everything from Salesforce). You can still bring in an exported report under Other ways.</p>`}
@@ -79,7 +81,7 @@ export async function meddicPage(body) {
           </ol>
           <details><summary class="small">Texts for the store listing</summary><pre class="small" style="white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;margin:6px 0 0">Single purpose: Lets the Kendra POV command center read Salesforce report exports with the user's own Salesforce sign-in, so POV data in Kendra matches Salesforce.
 
-Description: The Kendra Salesforce helper fetches Salesforce report exports (export=1 links on *.my.salesforce.com and *.lightning.force.com) when the user presses "Read everything from Salesforce" in Kendra, and hands the files to that Kendra page. It reads nothing else. Sign-ins and verification codes are entered only on Salesforce's own page; the helper never sees or stores them.
+Description: The Kendra Salesforce helper fetches Salesforce report exports (export=1 links on *.my.salesforce.com and *.lightning.force.com) when the user presses "Read everything from Salesforce" in Kendra, and once an hour while Kendra is open (never opening a sign-in then), and hands the files to that Kendra page. It reads nothing else. Sign-ins and verification codes are entered only on Salesforce's own page; the helper never sees or stores them.
 
 Permission "scripting": reads the title and text of the Salesforce tab the helper opened, to tell whether Salesforce is asking for a sign-in or a verification code; and puts the helper back into open Kendra tabs after an update.
 Permission "downloads": cancels the copy of the report Salesforce downloads in that tab, so no copy is left in the Downloads folder.
@@ -123,14 +125,15 @@ Remote code: none. Data: report files go only to the Kendra page that asked; not
   }));
   const input = body.querySelector('#sfFiles');
   const drop = body.querySelector('.sf-drop');
-  const send = async (files, { quiet = false } = {}) => {
+  // `had`: files a read already brought in, as they came; else each is brought in here.
+  const send = async (files, had = null) => {
     const out = [];
     const results = [];
     for (const f of files) {
       try {
-        const res = await fetch('/api/salesforce/import', { method: 'POST', headers: { 'X-Requested-With': 'Kendra', 'X-File-Name': encodeURIComponent(f.name), 'Content-Type': f.type || 'application/octet-stream' }, body: f });
-        const r = await res.json();
-        if (!res.ok) throw new Error(r.error || res.statusText);
+        const x = had?.find((y) => y.name === f.name);
+        if (x?.error) throw new Error(x.error);
+        const r = x?.r ?? (await importFile(f));
         results.push({ name: f.name, r });
         if (r.trials) {
           out.push(`<li><b>${esc(f.name)}</b>: ${r.trials.rows} opportunit${r.trials.rows === 1 ? 'y' : 'ies'} with a trial${r.trials.missing ? `, <span class="warn-t">${r.trials.missing} not in Kendra</span> (Portfolio → Trials not in Kendra)` : ', all in Kendra'}</li>`);
@@ -141,7 +144,6 @@ Remote code: none. Data: report files go only to the Kendra page that asked; not
         out.push(`<li class="bad-t"><b>${esc(f.name)}</b>: ${esc(e.message)}</li>`);
       }
     }
-    if (quiet) return results;
     toast('Salesforce brought in');
     // Kept (in this browser) until the next read, so the page's redraws never take it away.
     local.set(LAST_READ, { at: new Date().toISOString(), html: `<ul style="margin:0;padding-left:18px">${out.join('')}</ul>${missedHtml(results, files)}` });
@@ -157,11 +159,13 @@ Remote code: none. Data: report files go only to the Kendra page that asked; not
     if (!povFiles.length) return '';
     const found = new Set(povFiles.flatMap((x) => (x.r.detail?.matched ?? []).map((m) => m.id)));
     const asked = d.povs.filter((p) => p.sfId && !p.held);
+    const changedPovs = new Set(results.flatMap((x) => (x.r?.detail?.matched ?? []).filter((m) => m.changes?.length).map((m) => m.id))).size;
     const missed = asked.filter((p) => !found.has(p.id));
     const unlinked = d.batches?.unlinked ?? [];
     const li = (p) => `<li><a href="#/opp/${esc(p.id)}">${esc(oppTitle(p))}</a> <span class="muted">· ${esc(p.owner)}${p.stage ? ` · ${esc(p.stage)}` : ''}${p.sfId ? ` · ${esc(p.sfId)}` : ''}</span></li>`;
     return `<div class="panel" style="margin-top:10px;padding:12px;border:1px solid var(--line);border-radius:10px">
       <b>${found.size} of ${asked.length} POVs found in the POV report</b>
+      <p class="small" style="margin:4px 0 0">${changedPovs ? `<b>${changedPovs}</b> changed; the others are already the same in Kendra as in Salesforce.` : '✅ Nothing changed in Salesforce since the last read: Kendra already has the same.'}</p>
       ${missed.length ? `<p class="small" style="margin:6px 0 2px"><b class="warn-t">Not in the POV report (${missed.length})</b>: Kendra asked Salesforce for their opportunity, and the report had no row for it. Usually the report’s own filters leave it out (the POV task’s Subject is not POC, the task’s dates or status are outside the report’s filters, or the report shows only some people’s opportunities), or the opportunity link on the POV is for another opportunity. Open the POV report in Salesforce with that Opportunity ID to see.</p><ul class="small" style="margin:0;padding-left:18px">${missed.map(li).join('')}</ul>` : ''}
       ${unlinked.length ? `<p class="small" style="margin:6px 0 2px"><b class="bad-t">Not asked: no valid Salesforce opportunity link (${unlinked.length})</b>; their SEs have an urgent to-do to add it.</p><ul class="small" style="margin:0;padding-left:18px">${unlinked.map(li).join('')}</ul>` : ''}
     </div>`;
@@ -214,7 +218,16 @@ Remote code: none. Data: report files go only to the Kendra page that asked; not
         <li class="muted">A newer helper: download it again, unzip it over the old folder, and press the reload arrow on the helper in the extensions page.</li>
       </ol>
       <span class="small muted">If your company blocks extensions, ask IT to allow this one, or use the other ways below.</span></div>`;
-  const viaHelper = (urls, onMsg) => askHelper(urls, d.helperRules, onMsg);
+  // Whether Kendra reads by itself while it is open, and what the last quiet read said.
+  const autoLine = () => {
+    const p = body.querySelector('#sfAuto');
+    if (!p) return;
+    if (!helper()) return void (p.textContent = '');
+    if (older(helper(), QUIET_HELPER)) p.innerHTML = `⚡ Helper ${esc(QUIET_HELPER)} reads faster, and by itself every hour while Kendra is open. ${fromStore() ? 'Chrome updates it once it is published in the store.' : '<a href="/api/salesforce/helper.zip" download>Download it</a>, unzip it over the old folder, press ↻ on it in <code>chrome://extensions</code>.'}`;
+    else p.innerHTML = d.auto?.state === 'signin' ? '🔑 The hourly read waits for your Salesforce sign-in: press Read once.' : `🔄 Also reads by itself every hour while Kendra is open${d.auto?.at ? ` · last ${esc(when(d.auto.at))}` : ''}`;
+  };
+  autoLine();
+  setTimeout(autoLine, 500);
   body.querySelector('[data-unpause]')?.addEventListener('click', async (e) => {
     e.preventDefault();
     await api('/salesforce/log', { method: 'POST', body: { unpause: true, lines: [{ level: 'warn', text: 'tried anyway while Salesforce held its codes' }] } });
@@ -235,8 +248,11 @@ Remote code: none. Data: report files go only to the Kendra page that asked; not
     }
     const btn = ev.currentTarget;
     btn.disabled = true;
-    const planOf = () => ['pov', 'meddic'].flatMap((k) => (d.batches?.[k] ?? []).filter((b) => b.download).map((b, i, all) => ({ url: b.download, name: `${k === 'pov' ? 'POV' : 'MEDDIC'} report${all.length > 1 ? ` ${i + 1}` : ''}.csv` })));
-    let plan = planOf();
+    if (isReading()) {
+      box.innerHTML = '<span class="small muted">Kendra is reading Salesforce by itself right now: a few seconds, then press again.</span>';
+      btn.disabled = false;
+      return;
+    }
     box.innerHTML = '<span class="small muted">Reading Salesforce…</span>';
     // Each line goes to the Salesforce log as it happens (every 3 seconds at most), so a read that is stuck shows why.
     let pending = [];
@@ -253,29 +269,7 @@ Remote code: none. Data: report files go only to the Kendra page that asked; not
       timer ??= setTimeout(flush, 3000);
     };
     note(`read started · helper ${helper()} · ${navigator.userAgent.match(/(Edg|Chrome)\/[\d.]+/)?.[0] ?? 'browser'} · ${d.batches?.povs ?? 0} POVs with a link, ${d.batches?.missing ?? 0} without`);
-    // First the trials report (no filter: every trial in your reach), so the POV report is asked for the trials not in
-    // Kendra too (whether each has its POC task).
-    const trialsUrl = d.batches?.trials?.[0]?.download;
-    if (trialsUrl) {
-      note(`asking the trials report: ${trialsUrl}`);
-      const [t] = await viaHelper([trialsUrl], (m) => m.log && note(m.log, /no file|gave up|could not|needed|stopped|redirects/.test(m.log) ? 'warn' : 'info'));
-      if (t?.ok) {
-        const [res] = await send([new File([t.text], 'Trials report.csv', { type: 'text/csv' })], { quiet: true });
-        note(res?.r?.trials ? `trials report: ${res.r.trials.rows} opportunities with a trial, ${res.r.trials.missing} not in Kendra` : 'trials report: not brought in', res?.r?.trials ? 'info' : 'warn');
-        d = await api('/meddic-gate').catch(() => d);
-        plan = planOf();
-      } else note(`trials report not brought in: ${t?.why ?? 'no answer'}`, 'warn');
-      if (t?.limit) {
-        await api('/salesforce/log', { method: 'POST', body: { pause: true, lines: [] } }).catch(() => {});
-        box.innerHTML = '<span class="small bad-t"><b>Salesforce cannot send a verification code now</b>: reads are held for an hour.</span>';
-        clearTimeout(timer);
-        await flush();
-        return;
-      }
-    }
-    plan.forEach((p, i) => note(`asking ${i + 1}/${plan.length} ${p.name}: ${p.url}`));
-    const got = await viaHelper(plan.map((p) => p.url), (m) => {
-      if (m.log) note(m.log, /no file|gave up|could not|needed|stopped|redirects/.test(m.log) ? 'warn' : 'info');
+    const read = await readAll(d, { note, onMsg: (m) => {
       if (m.tabState === 'denied') box.innerHTML = '<span class="small bad-t"><b>Your Salesforce user cannot open this report</b>: share the report’s folder with the people who read it (a folder they can view).</span>';
       else if (m.tabState === 'limit') box.innerHTML = '<span class="small bad-t"><b>Salesforce cannot send a verification code now</b> (too many in the last hour): the read stops, and Kendra holds reads for an hour so no more are used up.</span>';
       else if (m.tabState === 'code') box.innerHTML = '<span class="small warn-t"><b>Salesforce has sent its verification code</b>: enter it in the Salesforce tab (never into Kendra). Kendra carries on by itself as soon as Salesforce lets you in.</span>';
@@ -285,10 +279,17 @@ Remote code: none. Data: report files go only to the Kendra page that asked; not
       } else if (m.login && m.again) box.innerHTML = `<span class="small warn-t"><b>Salesforce asked for a code again</b> (file ${m.file}): enter it in the Salesforce tab; this is the last one this read asks for.</span>`;
       else if (m.login) box.innerHTML = '<span class="small warn-t"><b>Salesforce wants you to sign in or to enter its verification code</b>: do it in the Salesforce tab that opened (never type the code into Kendra). Stay on this page: Kendra carries on by itself (no need to refresh or press Read again). Kendra carries on by itself as soon as Salesforce lets you in, and waits up to 10 minutes.</span>';
       else if (m.login === false || m.progress) box.innerHTML = `<span class="small muted">Reading Salesforce… ${m.progress ? `${m.progress.done} of ${m.progress.total}` : ''}</span>`;
-    });
-    const files = [];
-    const failed = [];
-    got.forEach((g, i) => (g.ok ? files.push(new File([g.text], plan[i].name, { type: 'text/csv' })) : failed.push(`${plan[i].name}: ${g.why}`)));
+    } });
+    d = read.d;
+    const { plan, got, files } = read;
+    if (read.limit && !got.length) {
+      await api('/salesforce/log', { method: 'POST', body: { pause: true, lines: [] } }).catch(() => {});
+      box.innerHTML = '<span class="small bad-t"><b>Salesforce cannot send a verification code now</b>: reads are held for an hour.</span>';
+      clearTimeout(timer);
+      await flush();
+      return;
+    }
+    const failed = got.flatMap((g, i) => (g.ok ? [] : [`${plan[i].name}: ${g.why}`]));
     for (const f of failed) note(`not brought in: ${f}`, 'error');
     if (got.some((g) => g.limit)) {
       await api('/salesforce/log', { method: 'POST', body: { pause: true, lines: [] } }).catch(() => {});
@@ -297,7 +298,7 @@ Remote code: none. Data: report files go only to the Kendra page that asked; not
     box.innerHTML = failed.length ? `<div class="small bad-t">${failed.map(esc).join('<br>')}</div><p class="small muted" style="margin:4px 0 0">The Salesforce log below has each step: copy it or download it to share.</p>` : '';
     btn.disabled = got.some((g) => g.limit);
     let results = [];
-    if (files.length) results = await send(files);
+    if (files.length) results = await send(files, read.results);
     const asked = d.povs.filter((p) => p.sfId && !p.held);
     const found = new Set(results.filter((x) => /^POV report/i.test(x.name)).flatMap((x) => (x.r.detail?.matched ?? []).map((m) => m.id)));
     if (results.some((x) => /^POV report/i.test(x.name))) {

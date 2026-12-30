@@ -594,7 +594,7 @@ test('the helper takes its rules from Kendra with every read: served with the re
   const bg = fs.readFileSync(new URL('../src/sf-helper/background.js', import.meta.url), 'utf8');
   for (const [, src] of HELPER_RULES.pages) assert.ok(bg.includes(`'${src}'`), `built-in copy has ${src}`);
   assert.ok(bg.includes(`verify: '${HELPER_RULES.verify}'`));
-  for (const k of ['maxCodes', 'waitMinutes', 'tabPollMs', 'quietPollSeconds', 'peekDelayMs']) assert.ok(bg.includes(`${k}: ${HELPER_RULES[k]},`), k);
+  for (const k of ['maxCodes', 'waitMinutes', 'tabPollMs', 'quietPollSeconds', 'peekDelayMs', 'lanes']) assert.ok(bg.includes(`${k}: ${HELPER_RULES[k]},`), k);
   // What it may fetch is never a rule: report exports on Salesforce hosts only.
   assert.match(bg, /x\.protocol === 'https:' && SF_HOST\.test\(x\.hostname\) && x\.searchParams\.get\('export'\) === '1'/);
   const cs = fs.readFileSync(new URL('../src/sf-helper/content.js', import.meta.url), 'utf8');
@@ -878,4 +878,25 @@ test('two reports with the same field do not flip it on every read: an empty Opp
   const md = await upload('MEDDIC report.csv', csv([MEDDIC_HEAD, meddicRow()]));
   assert.doesNotMatch(changesOfRead(md), /Type/, changesOfRead(md));
   assert.equal((await call(`/opportunities/${oppId}/sfdc`)).body.sf.type, 'New Business');
+});
+
+test('the read Kendra does by itself: one an hour for each person, held with the codes, quiet when nothing changed', async () => {
+  const wait = (ms) => app.db.write('sfauto', Object.fromEntries(Object.entries(app.db.read('sfauto', {})).map(([k, x]) => [k, { ...x, at: new Date(Date.now() - ms).toISOString() }])));
+  wait(61 * 60_000);
+  await call('/salesforce/log', 'POST', { pause: true, lines: [] });
+  assert.equal((await call('/salesforce/auto', 'POST', {})).body.go, false, 'no read while Salesforce holds its codes');
+  await call('/salesforce/log', 'POST', { unpause: true, lines: [] });
+  assert.equal((await call('/salesforce/auto', 'POST', {})).body.go, true);
+  assert.equal((await call('/salesforce/auto', 'POST', {})).body.go, false, 'another tab does not read too');
+  await call('/salesforce/auto', 'POST', { done: 'signin', lines: [] });
+  assert.equal((await call('/meddic-gate')).body.auto.state, 'signin');
+  await upload('POV report.csv', csv([POV_HEAD, povRow()]));
+  assert.equal((await call('/meddic-gate')).body.auto.state, 'ok', 'a read someone pressed counts');
+  const auto = async (row) => (await fetch(`${base}/salesforce/import`, { method: 'POST', headers: { ...H, Cookie: cookie, 'Content-Type': 'application/octet-stream', 'X-File-Name': 'POV%20report.csv', 'X-Auto-Read': '1' }, body: csv([POV_HEAD, row]) })).json();
+  const audits = () => app.db.read('sfimports', []).length;
+  const before = [audits(), app.db.read('povlog', {})[oppId].length];
+  assert.equal((await auto(povRow())).matched, 1);
+  assert.deepEqual([audits(), app.db.read('povlog', {})[oppId].length], before, 'the same again: nothing written down');
+  await auto(povRow({ Status: 'Completed' }));
+  assert.equal(app.db.read('povlog', {})[oppId].length, before[1] + 1);
 });

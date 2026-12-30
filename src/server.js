@@ -816,7 +816,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const r = saveTrials(records, actor);
       db.write('sftrials', { ...sfTrials(), diag });
       if (!withId) sfTrail([{ level: 'warn', text: `server: ${diag.name}: ${dataRows} rows, none with an Opportunity ID${diag.idColumn ? '' : ' (no Opportunity ID column)'}` }]);
-      audit.record(actor, 'salesforce', `Brought in the trials report: ${r.rows} opportunities with a trial, ${r.missing} not in Kendra`);
+      if (!meta?.auto || r.missing !== before.rows.filter((x) => !povOfSfId(x.id)).length) audit.record(actor, 'salesforce', `Brought in the trials report: ${r.rows} opportunities with a trial, ${r.missing} not in Kendra`);
       notify({ id: null });
       return { rows: r.rows, matched: r.rows - r.missing, unmatched: r.missing, trials: r, detail: { matched: [], unmatched: [] } };
     }
@@ -862,12 +862,13 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     };
     // Said in each POV's own log: the row found (or its POC task missing), and what it changed.
     const isPov = columns.includes('subject');
-    povLog.add(matched.map((x) => {
+    const quiet = meta.auto && !matched.some((x) => changed.get(x.opp.id)?.length);
+    povLog.add(matched.filter((x) => !meta.auto || changed.get(x.opp.id)?.length).map((x) => {
       const ch = changed.get(x.opp.id) ?? [];
       const task = isPov ? `; POC task: ${x.rec.subject ? `${x.rec.subject} · ${x.rec.taskStatus || 'no status'}${x.rec.taskId ? '' : ' · no task ID, so no link'}` : 'none in the report'}${'demoTask' in x.rec ? `; Demo task: ${x.rec.demoTask ? `${x.rec.demoTask.subject} · ${x.rec.demoTask.status || 'no status'}` : 'none in the report'}` : ''}` : '';
       return { id: x.opp.id, level: isPov && !x.rec.subject ? 'warn' : 'info', text: `${summary.file || summary.source} (${summary.by}): row found by ${x.how === 'id' ? `ID ${x.rec.id}` : 'name'}${task}; ${over.has(x.opp.id) ? 'the POV is over, so only its name is kept up to date' : ch.length ? `changed: ${ch.join(' · ')}` : 'nothing changed'}` };
     }), new Set(opps.raw().map((o) => o.id)));
-    db.write('sfimports', [summary, ...db.read('sfimports', [])].slice(0, 30));
+    if (!quiet) db.write('sfimports', [summary, ...db.read('sfimports', [])].slice(0, 30));
     rowCache.clear();
     // A fresh MEDDIC read may open or close tenants at once.
     setImmediate(() => gateTick()?.catch?.(() => {}));
@@ -1721,10 +1722,31 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       // Brought in by an Admin or a manager only: what comes from Salesforce is trusted (the MEDDIC gate reads it).
       if (!readsSalesforce(user)) throw fail(403, 'Salesforce data is brought in by an Admin or a manager (Get Salesforce data).');
       const buf = await readRaw(req, 15 * 1048576);
-      const r = await importReport(buf, { source: 'file', name: text(decodeURIComponent(req.headers['x-file-name'] ?? 'report'), 200), type: String(req.headers['content-type'] ?? '') }, user);
-      audit.record(user, 'salesforce', `Brought in a Salesforce report: ${r.rows} rows, ${r.matched} matched`);
+      const r = await importReport(buf, { source: 'file', name: text(decodeURIComponent(req.headers['x-file-name'] ?? 'report'), 200), type: String(req.headers['content-type'] ?? ''), auto: req.headers['x-auto-read'] === '1' }, user);
+      // A quiet read an hour: recorded when it changed something.
+      const auto = req.headers['x-auto-read'] === '1';
+      if (!auto) db.write('sfauto', { ...db.read('sfauto', {}), [user.id]: { at: new Date().toISOString(), state: 'ok' } });
+      if (auto && !(r.detail?.matched ?? []).some((x) => x.changes?.length)) return send(res, 200, r);
+      audit.record(user, 'salesforce', `${auto ? 'By itself: b' : 'B'}rought in a Salesforce report: ${r.rows} rows, ${r.matched} matched`);
       sfTrail(readLog(decodeURIComponent(req.headers['x-file-name'] ?? 'report'), buf.length, r));
       return send(res, 200, r);
+    }
+    // The read Kendra does by itself in the browser of an Admin or a manager who has it open: one an hour for each, in one
+    // tab. `done`: how it went, for the page and the Salesforce log.
+    if (route === 'POST /salesforce/auto') {
+      if (!readsSalesforce(user)) throw fail(403, 'Salesforce data is brought in by an Admin or a manager.');
+      const b = await readBody(req);
+      const all = db.read('sfauto', {});
+      const at = new Date().toISOString();
+      if (b.done) {
+        db.write('sfauto', { ...all, [user.id]: { at, state: ['ok', 'signin'].includes(b.done) ? b.done : 'failed' } });
+        sfTrail((Array.isArray(b.lines) ? b.lines : []).slice(0, 60).map((l) => ({ level: ['info', 'warn', 'error'].includes(l?.level) ? l.level : 'info', text: `${user.name}: ${text(l?.text, 2000)}` })));
+        return send(res, 200, { ok: true });
+      }
+      const last = all[user.id]?.at;
+      const go = !(db.read('sfpause', null) > at) && !(last && Date.now() - Date.parse(last) < 60 * 60_000);
+      if (go) db.write('sfauto', { ...all, [user.id]: { ...all[user.id], at } });
+      return send(res, 200, { go });
     }
     // ——— The MEDDIC gate's scope and the Salesforce report links (Admins for all; a manager for their team) ———
     if (route === 'GET /meddic-gate' || route === 'PUT /meddic-gate') {
@@ -1782,7 +1804,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const backlogIds = readsSalesforce(user) ? trialsFor(user).filter((r) => !povOfSfId(r.id)).map((r) => r.id) : [];
       const trialsRep = sfReports().trials;
       const trialsLink = trialsRep?.url ? [{ count: 0, url: (() => { const u = new URL(trialsRep.url); u.searchParams.set('queryScope', 'userFolders'); return u.toString(); })(), download: exportLink(trialsRep, '') }] : [];
-      return send(res, 200, { all: g.all, stage: g.stage, team: Boolean(g.managers[user.id]), isAdmin, hasTeam, reads: readsSalesforce(user), helperRules: HELPER_RULES, helperNeed: HELPER_MIN, helperLatest: HELPER_VERSION, helperStore: db.read('sfhelperstore', ''), reports: sfReports(), povs, sfPausedUntil: db.read('sfpause', null) > new Date().toISOString() ? db.read('sfpause', null) : null, lastRead: db.read('sfimports', []).map((x) => x.at).filter(Boolean).sort().pop() ?? null, batches: { trials: trialsLink, pov: batchLinks(sfReports().pov, [...ids, ...backlogIds]), meddic: batchLinks(sfReports().meddic, ids), povs: ids.filter(Boolean).length, missing: povs.filter((p) => !p.sfId).length, unlinked: povs.filter((p) => !p.sfId).map((p) => ({ id: p.id, customer: p.customer, owner: p.owner })) } });
+      return send(res, 200, { all: g.all, stage: g.stage, team: Boolean(g.managers[user.id]), isAdmin, hasTeam, reads: readsSalesforce(user), helperRules: HELPER_RULES, helperNeed: HELPER_MIN, helperLatest: HELPER_VERSION, helperStore: db.read('sfhelperstore', ''), reports: sfReports(), povs, sfPausedUntil: db.read('sfpause', null) > new Date().toISOString() ? db.read('sfpause', null) : null, auto: db.read('sfauto', {})[user.id] ?? null, lastRead: [...db.read('sfimports', []).map((x) => x.at), ...opps.raw().map((o) => o.salesforce?.importedAt)].filter(Boolean).sort().pop() ?? null, batches: { trials: trialsLink, pov: batchLinks(sfReports().pov, [...ids, ...backlogIds]), meddic: batchLinks(sfReports().meddic, ids), povs: ids.filter(Boolean).length, missing: povs.filter((p) => !p.sfId).length, unlinked: povs.filter((p) => !p.sfId).map((p) => ({ id: p.id, customer: p.customer, owner: p.owner })) } });
     }
     // ——— The Kendra Salesforce helper (a browser extension): Kendra reads the Salesforce exports with the person's own
     // signed-in Salesforce, with no file to drop. Built for this server's address, so it runs on this Kendra only. ———
@@ -4166,7 +4188,9 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
             labels: SF_LABELS,
             meddic: meddicOf(sf),
             meddicTips: meddicSuggestions(raw),
-            flags: sfFlagsOf(sf, { running, ownerName: owner?.name ?? '', tenant: raw.tenant ? monitor.tenantLife(raw.id) : null, stage: raw.stage, hasApma: hasApmaOf(raw) }),
+            flags: sfFlagsOf(sf, { running, ownerName: owner?.name ?? '', tenant: raw.tenant ? monitor.tenantLife(raw.id) : null, stage: raw.stage, hasApma: hasApmaOf(raw) })
+              // As on the to-do list: a POV that is completed is not asked for its toolchain any more.
+              .filter((f) => raw.stage !== 'completed' || f.key !== 'tools'),
             updates: sfUpdatesOf(raw, { ownerName: owner?.name ?? '' }),
             taskUrl: taskUrlOf(raw.salesforceUrl, raw.salesforce?.taskId),
             oppUrl: raw.salesforceUrl || (sfId ? oppLinkOf(sfId) : ''),

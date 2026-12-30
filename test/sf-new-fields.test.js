@@ -22,6 +22,11 @@ test('a new column is kept by its name, dates as dates; IDs, doubles and money n
   assert.deepEqual(r.extra, { 'Number of Developers': { v: '250' }, 'Renewal Review Date': { v: '2027-03-25' }, Certificate: { v: 'SOC 2' }, Competitor: { v: '' } });
 });
 
+test('an amount whose currency is in a column of its own: kept in US dollars only, the currency column never', () => {
+  assert.deepEqual(one(['Expected Revenue Currency', 'Expected Revenue'], ['USD', '1200']).extra, ['Expected Revenue']);
+  assert.deepEqual(one(['Expected Revenue Currency', 'Expected Revenue'], ['EUR', '1200']).extra, []);
+});
+
 test('a new column of the task is never taken from a Demo task when there is no POC task', () => {
   const rows = [['Opportunity ID', 'Subject', 'Task Region', 'Segment'], [ID, 'POC', 'EMEA', 'Large'], [ID, 'Demo', 'APAC', 'Large'], ['006AB000002TSKBYA4', 'Demo', 'APAC', 'Small']];
   const [a, b] = recordsOf(rows).records;
