@@ -2,6 +2,15 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.265 · 2026-12-30
+
+- **Trials not in Kendra can be excluded too, with a reason** (🚫 in Trials not in Kendra, and on Team to do when the SE
+  was asked to have the tenant disabled). It leaves the list and the SE's to-dos until a manager puts it back, also after
+  the next Salesforce read. What was "Set aside" before is listed under Excluded.
+- **Troubleshoot this POV's data** says plainly when the Demo task is in Salesforce but was not in the last read, no
+  longer counts a field one report leaves empty and the other fills (Type) as a difference, and the POV's log notes the
+  Demo task each read found.
+
 ## 1.0.264 · 2026-12-30
 
 - **A manager can exclude a to-do, with a reason** (🚫 on Team to do and in a POV's To do). It leaves the SE's list, the

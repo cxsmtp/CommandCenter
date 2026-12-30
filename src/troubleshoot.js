@@ -84,6 +84,8 @@ export function diagnose(opp, reports, { held = false, when = (t) => t } = {}) {
       else if (!r.rec.subject) say('bad', `POV report: there is a row, but no POC task on it. Tasks in the report: ${list || 'none'}.`);
       else if (!r.rec.taskId) say('bad', r.cols.includes('taskId') ? `POV report: the POC task is there (${show(r.rec.subject)}), but its Classic URL / Activity ID cell holds no task ID, so there is no link.` : `POV report: the POC task is there (${show(r.rec.subject)}), but the report has no Classic URL or Activity ID column, so there is no link.`);
       else if (!sameId(r.rec.taskId, sf?.taskId)) say('bad', `The POC task is in Salesforce (${show(r.rec.subject)}, ${show(r.rec.taskStatus)}), but Kendra ${sf?.taskId ? 'has another one' : 'does not have it'}.`);
+      const demo = r.rec.demoTask;
+      if (demo && !sf?.demoTask && !held) say('warn', `The Demo task is in Salesforce now (${show(demo)}), but it was not in the last read${sf?.from?.subject?.at ? ` (${when(sf.from.subject.at)})` : ''}. Get Salesforce data brings it in.`);
       const link = taskUrlOf(opp.salesforceUrl, r.rec.taskId);
       if (link) compare.push({ report: r.label, field: 'SFDC task link on the POV', salesforce: link, kendra: show(opp.sfTaskUrl), same: String(opp.sfTaskUrl ?? '').includes(String(r.rec.taskId).slice(0, 15)), why: opp.sfTaskUrl ? 'Another task’s link is on the POV.' : 'Filled in when a read brings the POC task.' });
       for (const k of ['startDate', 'endDate']) if (r.rec[k]) compare.push({ report: r.label, field: `${labelOf(k)} on the POV`, salesforce: r.rec[k], kendra: show(opp[k]), same: opp[k] === r.rec[k], why: opp[k] === r.rec[k] ? '' : 'Filled in from the POC task by a read.' });
@@ -92,12 +94,15 @@ export function diagnose(opp, reports, { held = false, when = (t) => t } = {}) {
       if (['id', 'povTasks'].includes(k)) continue;
       const mine = sf?.[k];
       const src = sf?.from?.[k];
-      const ok = same(v, mine) || (k === 'taskId' && sameId(v, mine));
+      // Empty in this report, filled by the other one (Type): kept on purpose, so not a difference a read would settle.
+      const keeps = Boolean(sf) && empty(v) && src?.kind && src.kind !== r.kind;
+      const ok = same(v, mine) || (k === 'taskId' && sameId(v, mine)) || keeps;
       let why = '';
+      if (keeps) why = `Empty in this report; Kendra keeps what ${src.file || `the ${src.kind} report`} had.`;
       if (!ok) {
         if (held) why = 'The POV is over: Kendra read it once after it closed and leaves it as it is.';
         else if (!sf) why = 'No report row was ever put on this POV.';
-        else if (empty(v)) why = src?.kind && src.kind !== r.kind ? `Empty in this report; Kendra keeps what ${src.file || `the ${src.kind} report`} had.` : 'Emptied in Salesforce since the last read.';
+        else if (empty(v)) why = 'Emptied in Salesforce since the last read.';
         else if (!src) why = 'Never read for this POV.';
         else why = `Kendra read it ${when(src.at)} from ${src.file || 'a report'}; Salesforce says something else now.`;
       }
@@ -137,7 +142,7 @@ export function troubleFiles({ opp, version, by, at, reports, texts, diag, held,
     ]),
     '',
     'FIELD BY FIELD (≠ first)',
-    ...(diag.compare.length ? [...diag.compare].sort((a, b) => a.same - b.same).flatMap((c) => [`${c.same ? '=' : '≠'} ${c.report} · ${c.field}`, `    Salesforce: ${c.salesforce}`, `    Kendra:     ${c.kendra}`, ...(c.why && !c.same ? [`    Why:        ${c.why}`] : [])]) : ['Nothing to compare: no report row.']),
+    ...(diag.compare.length ? [...diag.compare].sort((a, b) => a.same - b.same).flatMap((c) => [`${c.same ? '=' : '≠'} ${c.report} · ${c.field}`, `    Salesforce: ${c.salesforce}`, `    Kendra:     ${c.kendra}`, ...(c.why ? [`    Why:        ${c.why}`] : [])]) : ['Nothing to compare: no report row.']),
     '',
   ].join('\n');
   const files = { '1 Summary.txt': summary, '2 On the screen.txt': screen || 'Not sent.', '3 What Kendra holds.json': JSON.stringify(facts, null, 2), '4 Kendra log.txt': log.length ? [...log].sort((a, b) => (a.at < b.at ? -1 : 1)).map(line).join('\n') : 'No lines for this POV yet.' };

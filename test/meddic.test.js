@@ -707,6 +707,26 @@ test('Trials not in Kendra: a won or lost deal is not added; its manager asks th
   assert.ok(!(await todo()).some((p) => p.customer === 'Northwind Trialwon'), 'gone once the trial stopped');
 });
 
+test('a trial not in Kendra excluded with a reason leaves the SE’s to-dos too, and comes back with them', async () => {
+  const me = (await call('/session')).body.user;
+  const se = (await call('/users', 'POST', { email: 'tri.al@northwind.example', name: 'Tri Al', role: 'associate', managerId: me.id, password: 'a-long-password-123' })).body.user;
+  const id = '006AB00000EXCLYA4';
+  const head = ['Owner Role', 'Opportunity Owner', 'Sales Engineer', 'Account Name', 'Opportunity Name', 'Stage', 'Trial Status', 'ACV (converted)', 'Opportunity ID'];
+  const read = () => upload('Trials report.csv', csv([head, ['AMA Rep', 'Ann Owner', se.name, 'Northwind Excl', 'Northwind Excl - CxOne', 'Closed Lost', 'In Process', '1000', id]]));
+  await read();
+  await call('/salesforce/trials', 'POST', { id, act: 'disable', seId: se.id });
+  const team = async () => (await call('/todo')).body.team.find((x) => x.id === se.id);
+  let t = await team();
+  assert.deepEqual([t.items, t.povs[0].canExclude, t.povs[0].id], [1, true, `trial-${id}`]);
+  assert.equal((await call('/salesforce/trials', 'POST', { id, act: 'dismiss', why: ' ' })).status, 400, 'a reason is needed');
+  assert.equal((await call('/salesforce/trials', 'POST', { id, act: 'dismiss', why: 'NFR licence' })).status, 200);
+  await read();
+  t = await team();
+  assert.deepEqual([t.items, t.povs[0].items.length, t.povs[0].excluded[0].reason], [0, 0, 'NFR licence'], 'off the to-dos, also after the next read');
+  assert.equal((await call('/salesforce/trials', 'POST', { id, act: 'restore' })).status, 200);
+  assert.equal((await team()).items, 1);
+});
+
 test('a running POV against the opportunity stage: before Technical Validation holds the tenant; past it is a flag; lost or cancelled is to be closed', () => {
   const now = Date.parse('2027-01-10T10:00:00Z');
   const at = '2027-01-10T08:00:00Z';

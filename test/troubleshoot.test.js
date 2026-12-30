@@ -83,6 +83,28 @@ test('after the import: all the same, and the POV’s own log says what each rea
   assert.match(text, new RegExp(`asked for ${id}, no row came back`));
 });
 
+test('a Demo task made after the last read is said plainly; what the other report fills is no difference', async () => {
+  const head = `${HEAD},Opportunity Type`;
+  const file = (...rows) => [head, ...rows.map((r) => `${r},`)].join('\n');
+  const demo = row({ subject: 'Demo', status: 'Completed', task: 'https://northwind.my.salesforce.com/00TAB000004DemO' });
+  // Read in a batch where only another opportunity has a Demo task: none on this one.
+  await upload('POV report.csv', file(row(), row({ id: id18('006AB000009OthR'), subject: 'Demo' })));
+  await upload('MEDDIC report.csv', 'Opportunity ID,Account Name,Opportunity Name,Type,Next Step,Customer Pain Points\n' + `${id},Northwind Trouble,Northwind Trouble,New Business,Go on,Slow scans`);
+  let r = await run({ pov: { ok: true, text: file(row(), demo) } });
+  assert.match(say(r), /The Demo task is in Salesforce now \(Demo · Completed\), but it was not in the last read .*Get Salesforce data brings it in/);
+  const type = r.body.compare.find((c) => c.field === 'Type' && c.report === 'POV report');
+  assert.equal(type.kendra, 'New Business');
+  assert.equal(type.same, true);
+  assert.match(type.why, /Kendra keeps what MEDDIC report\.csv had/);
+  await upload('POV report.csv', file(row(), demo));
+  r = await run({ pov: { ok: true, text: file(row(), demo) } });
+  assert.match(say(r), /everything Kendra reads from it is the same/);
+  const zip = await JSZip.loadAsync(Buffer.from(r.body.zip, 'base64'));
+  const log = await zip.file('4 Kendra log.txt').async('string');
+  assert.match(log, /Demo task: none in the report/);
+  assert.match(log, /Demo task: Demo · Completed/);
+});
+
 test('a POV that is over says it is no longer updated', async () => {
   const opp = { id: 'x', salesforceUrl: `https://northwind.lightning.force.com/lightning/r/Opportunity/${id15}/view`, stage: 'completed' };
   const d = diagnose(opp, [await readOne('pov', { ok: true, text: csv(row()) }, opp)], { held: true });

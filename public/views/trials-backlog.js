@@ -2,7 +2,7 @@
 // every Salesforce read) has with a trial, that no POV in Kendra holds. Each is added in one click, for its SE, with
 // everything Salesforce gave filled in; a running trial with no POC task in Salesforce is shown red.
 import { esc, api, attempt, ask, table, state, peopleOptions, toast, acvText, local, day } from '../core.js';
-import { ideas } from '../suggest.js';
+import { ideas, forTrial } from '../suggest.js';
 
 let cache = null;
 let cacheAt = 0;
@@ -129,25 +129,25 @@ export async function trialsBacklog(box, { always = false } = {}) {
       label: '',
       html: (r) =>
         r.dismissed
-          ? `<span class="small muted">Set aside by ${esc(r.dismissed.by)}${r.dismissed.why ? `: ${esc(r.dismissed.why)}` : ''}</span> <button class="btn sm" data-trial="restore" data-id="${esc(r.id)}">Put back</button>`
-          : `<div class="row" style="gap:6px;flex-wrap:nowrap">${r.seUser?.mine ? '' : `<select data-trial-se="${esc(r.id)}" aria-label="SE of the POV"><option value="">Choose the SE…</option>${peopleOptions('')}</select>`}${/closed\s*(won|lost)/i.test(r.stage ?? '') ? (r.disableAsk ? `<span class="small muted">${esc(r.disableAsk.by)} asked ${esc(r.disableAsk.seName)} to disable the tenant</span>` : `<button class="btn sm primary" data-trial="disable" data-id="${esc(r.id)}" title="The deal is ${/won/i.test(r.stage) ? 'won' : 'lost'}: no POV; its SE has the trial tenant disabled">Ask the SE to disable the tenant</button>`) : `${r.parked ? `<span class="small muted" title="Moved back from Kendra by ${esc(r.parked.by)} on ${esc(day(r.parked.at))}. Add to Kendra brings it back as it was, with what was written on it.">Was in Kendra${r.parked.kept ? `: ${esc(r.parked.kept)} kept` : ''}</span>` : ''}<button class="btn sm primary" data-trial="add" data-id="${esc(r.id)}"${r.parked ? ' title="Brings the POV back as it was"' : ''}>${r.parked ? 'Bring back to Kendra' : 'Add to Kendra'}</button>`}<button class="btn sm ghost" data-trial="dismiss" data-id="${esc(r.id)}" title="Not a POV (an NFR licence, a duplicate…)">Set aside</button>${r.link ? `<a class="btn sm ghost" href="${esc(r.link)}" target="_blank" rel="noopener">Salesforce</a>` : ''}</div>`,
+          ? `<span class="small muted">🚫 ${esc(r.dismissed.by)}${r.dismissed.why ? `: ${esc(r.dismissed.why)}` : ''}</span> <button class="btn sm" data-trial="restore" data-id="${esc(r.id)}">↩️ Put back</button>`
+          : `<div class="row" style="gap:6px;flex-wrap:nowrap">${r.seUser?.mine ? '' : `<select data-trial-se="${esc(r.id)}" aria-label="SE of the POV"><option value="">Choose the SE…</option>${peopleOptions('')}</select>`}${/closed\s*(won|lost)/i.test(r.stage ?? '') ? (r.disableAsk ? `<span class="small muted">${esc(r.disableAsk.by)} asked ${esc(r.disableAsk.seName)} to disable the tenant</span>` : `<button class="btn sm primary" data-trial="disable" data-id="${esc(r.id)}" title="The deal is ${/won/i.test(r.stage) ? 'won' : 'lost'}: no POV; its SE has the trial tenant disabled">Ask the SE to disable the tenant</button>`) : `${r.parked ? `<span class="small muted" title="Moved back from Kendra by ${esc(r.parked.by)} on ${esc(day(r.parked.at))}. Add to Kendra brings it back as it was, with what was written on it.">Was in Kendra${r.parked.kept ? `: ${esc(r.parked.kept)} kept` : ''}</span>` : ''}<button class="btn sm primary" data-trial="add" data-id="${esc(r.id)}"${r.parked ? ' title="Brings the POV back as it was"' : ''}>${r.parked ? 'Bring back to Kendra' : 'Add to Kendra'}</button>`}<button class="btn sm ghost" data-trial="dismiss" data-id="${esc(r.id)}" title="It needs no POV: say why">🚫 Exclude</button>${r.link ? `<a class="btn sm ghost" href="${esc(r.link)}" target="_blank" rel="noopener">Salesforce</a>` : ''}</div>`,
     },
   ];
   box.innerHTML = `<section class="panel trials-backlog ${noTask ? 'bad-edge' : ''}" style="margin:0 0 12px"><div class="head"><h3>Trials not in Kendra <span class="muted">(${open.length})</span></h3>
       ${noTask ? `<span class="small bad-t"><b>${noTask} running without a POC task in Salesforce</b></span>` : ''}
       <span class="small muted" style="margin-left:auto">From the trials report${d.at ? `, read ${esc(new Date(d.at).toLocaleString())}` : ''}</span></div>${d.diag?.kept ? `<div class="small warn-t" style="margin:4px 0">The last read (${esc(new Date(d.diag.at).toLocaleString())}) came back with no opportunities; these are from the last good read. ${diagHtml(d)}</div>` : ''}
     <div class="body stack" style="gap:8px">
-      <p class="small muted" style="margin:0">Opportunities with a trial in Salesforce that no POV in Kendra holds. A deal already won or lost has no POV to add: <b>Ask the SE to disable the tenant</b> puts it on their to-do list. <b>Add to Kendra</b> makes the POV for its SE with what Salesforce has (customer, opportunity, account manager, closing quarter, ACV, the POC task if there is one); the next Salesforce read brings the rest (POV and MEDDIC reports). A running trial with no POC task goes on its SE’s to-do list as urgent.</p>
+      <p class="small muted" style="margin:0">➕ <b>Add to Kendra</b> makes the POV for its SE · 🛑 deal won or lost: ask the SE to disable the tenant · 🚫 <b>Exclude</b> what needs no POV</p>
       ${barHtml(base)}
       ${shown.length < base.length ? `<p class="small muted" style="margin:0">${shown.length} of ${base.length} shown</p>` : ''}
       ${(() => {
-        const opts = { rowAttrs: (r) => (r.running && r.taskState === 'no' && !r.dismissed ? 'class="row-bad"' : ''), empty: base.length ? 'No trial matches the find and filters.' : showSet ? 'Nothing set aside.' : 'Every trial is in Kendra.' };
+        const opts = { rowAttrs: (r) => (r.running && r.taskState === 'no' && !r.dismissed ? 'class="row-bad"' : ''), empty: base.length ? 'No trial matches the find and filters.' : showSet ? 'Nothing excluded.' : 'Every trial is in Kendra.' };
         if (!tv.group || !FIELDS[tv.group] || !shown.length) return table('trials-backlog', cols, shown, opts);
         const get = FIELDS[tv.group][1];
         const groups = [...new Set(shown.map(get))].sort((a, b) => a.localeCompare(b));
         return groups.map((g) => { const rs = shown.filter((r) => get(r) === g); const acv = rs.reduce((t, r) => t + (Number.isFinite(r.acv) && !/renewal/i.test(r.type ?? '') ? r.acv : 0), 0); return `<h4 style="margin:10px 0 4px">${esc(g)} <span class="muted small">${rs.length} · ${money(acv)}</span></h4>${table('trials-backlog', cols, rs, opts)}`; }).join('');
       })()}
-      ${setAside.length || showSet ? `<div><button class="btn sm ghost" data-trial="toggle">${showSet ? `Back to the trials not in Kendra (${open.length})` : `Set aside (${setAside.length})`}</button></div>` : ''}
+      ${setAside.length || showSet ? `<div><button class="btn sm ghost" data-trial="toggle">${showSet ? `Back to the trials not in Kendra (${open.length})` : `🚫 Excluded (${setAside.length})`}</button></div>` : ''}
     </div></section>`;
   lastHtml = box.innerHTML;
   if (Math.abs(scrollY - y) > 1) scrollTo(0, y);
@@ -202,15 +202,16 @@ export async function trialsBacklog(box, { always = false } = {}) {
       }
       const row = d.rows.find((r) => r.id === b.dataset.id);
       if (act === 'dismiss') {
-        const why = await ask(`Set aside the trial of ${row.account}? It stays out of this list until you put it back.`, { title: 'Not a POV', ok: 'Set aside', input: '', placeholder: 'Why', suggest: ideas([{ i: '🧪', t: 'NFR licence' }, { i: '👯', t: 'Duplicate' }, { i: '🏠', t: 'Internal test' }, { i: '🤝', t: 'Partner trial' }], 'answer') });
+        const why = await ask(row.account, { title: '🚫 Exclude this trial', detail: 'It leaves this list and the to-dos until you put it back.', ok: 'Exclude', input: '', placeholder: '💬 Why?', suggest: ideas(forTrial(), 'answer') });
         if (why === null) return;
+        if (!why.trim()) return toast('Give a reason, or tap one', { bad: true });
         return attempt(async () => {
           await api('/salesforce/trials', { method: 'POST', body: { id: row.id, act, why } });
           await stay(async () => {
             await load(true);
             await trialsBacklog(box);
           });
-        }, 'Set aside');
+        }, 'Excluded');
       }
       if (act === 'restore')
         return attempt(async () => {

@@ -3,7 +3,7 @@
 // what is done here is gone from the list (and from the email) as soon as it is saved.
 import { reviewsHtml } from './updates.js';
 import { oppTitle, esc, api, state, stageBadge, download, toast, attempt, ask, local, excludeTodo, excludedHtml } from '../core.js';
-import { ideas, forExcluded } from '../suggest.js';
+import { ideas, forExcluded, forTrial } from '../suggest.js';
 
 let step = '';
 
@@ -80,7 +80,7 @@ const toDo = (p) => p.items.filter((i) => i.level !== 'info').length;
 function povCard(p, items, where) {
   const bad = p.items.filter((i) => i.level === 'bad').length;
   return `<details class="panel td-pov" ${fold(`${where}:${p.id ?? p.external}`)}>
-        <summary>${p.external ? `<a href="${esc(p.external)}" target="_blank" rel="noopener noreferrer" class="td-name">${esc(oppTitle(p))} ↗</a><span class="badge">Not in Kendra</span>` : `<a href="#/opp/${encodeURIComponent(p.id)}" class="td-name">${esc(oppTitle(p))}</a>`}${stageBadge(p.stage)}${p.via ? `<span class="badge" title="The main technical contact is the partner">Via ${esc(p.via.replace(/^the partner$/, 'a partner'))}</span>` : ''}${p.late ? '<span class="badge bad">Past its end date</span>' : ''}<span class="spacer"></span>${bad ? `<span class="badge bad">${bad} urgent</span>` : ''}${toDo(p) ? `<span class="td-n">${toDo(p)}</span>` : p.items.length ? '<span class="small muted">a question</span>' : '<span class="small ok-t">✓</span>'}</summary>
+        <summary>${p.external ? `<a href="${esc(p.external)}" target="_blank" rel="noopener noreferrer" class="td-name">${esc(oppTitle(p))} ↗</a><span class="badge">Not in Kendra</span>` : p.id.startsWith('trial-') ? `<span class="td-name">${esc(oppTitle(p))}</span><span class="badge">Not in Kendra</span>` : `<a href="#/opp/${encodeURIComponent(p.id)}" class="td-name">${esc(oppTitle(p))}</a>`}${stageBadge(p.stage)}${p.via ? `<span class="badge" title="The main technical contact is the partner">Via ${esc(p.via.replace(/^the partner$/, 'a partner'))}</span>` : ''}${p.late ? '<span class="badge bad">Past its end date</span>' : ''}<span class="spacer"></span>${bad ? `<span class="badge bad">${bad} urgent</span>` : ''}${toDo(p) ? `<span class="td-n">${toDo(p)}</span>` : p.items.length ? '<span class="small muted">a question</span>' : '<span class="small ok-t">✓</span>'}</summary>
         ${items.length ? `<ul class="td-list">${items.join('')}</ul>` : ''}${excludedHtml(p.excluded, p.id, p.canExclude)}
       </details>`;
 }
@@ -183,7 +183,7 @@ export async function renderTodo(main, { crumbs, team = false }) {
     const x = e.target.closest('[data-exclude],[data-unexclude]');
     if (x && main.querySelector('.td')) {
       const back = 'unexclude' in x.dataset;
-      if (await excludeTodo(x.dataset.opp, back ? x.dataset.unexclude : x.dataset.exclude, x.dataset.text, { back, suggest: ideas(forExcluded(), 'answer') })) {
+      if (await excludeTodo(x.dataset.opp, back ? x.dataset.unexclude : x.dataset.exclude, x.dataset.text, { back, suggest: ideas(x.dataset.opp.startsWith('trial-') ? forTrial() : forExcluded(), 'answer') })) {
         last = await api('/todo');
         main.tdDraw();
         document.dispatchEvent(new CustomEvent('cc:rerender'));

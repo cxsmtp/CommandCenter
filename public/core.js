@@ -653,7 +653,7 @@ export function typeahead(input, items, { onPick, min = 2, max = 8 } = {}) {
   return { refresh: find };
 }
 
-/** A manager takes a to-do off a POV (the reason is asked for) or puts it back. True once it is saved. */
+/** A manager takes a to-do off a POV, or a trial not in Kendra (“trial-<Salesforce id>”) off the lists (the reason is asked for) or puts it back. True once it is saved. */
 export async function excludeTodo(oppId, key, text, { back = false, suggest = '' } = {}) {
   let reason = '';
   if (!back) {
@@ -661,7 +661,7 @@ export async function excludeTodo(oppId, key, text, { back = false, suggest = ''
     if (reason === null) return false;
     if (!reason.trim()) return toast('Give a reason, or tap one', { bad: true }), false;
   }
-  return Boolean(await attempt(async () => (await api(`/opportunities/${encodeURIComponent(oppId)}/todo-exclude`, { method: 'POST', body: { key, text, reason: reason.trim(), back } }), true), back ? 'Back on the list' : 'Excluded: the SE is told why'));
+  return Boolean(await attempt(async () => (await (String(oppId).startsWith('trial-') ? api('/salesforce/trials', { method: 'POST', body: { id: oppId.slice(6), act: back ? 'restore' : 'dismiss', why: reason.trim() } }) : api(`/opportunities/${encodeURIComponent(oppId)}/todo-exclude`, { method: 'POST', body: { key, text, reason: reason.trim(), back } })), true), back ? 'Back on the list' : 'Excluded: the SE is told why'));
 }
 /** The to-dos taken off a POV, folded: what, why and by whom, with the way back for a manager. */
 export const excludedHtml = (list, oppId, canPutBack) =>

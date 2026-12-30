@@ -189,6 +189,9 @@ export const forFirstCall = {
 /** Why a manager takes a to-do off. */
 export const forExcluded = () => [{ i: '🙅', t: 'Not needed for this POV' }, { i: '🤝', t: 'Agreed with the customer' }, { i: '✅', t: 'Already done outside Kendra' }, { i: '⏸️', t: 'The POV is waiting' }];
 
+/** Why a trial needs no POV here. */
+export const forTrial = () => [{ i: '🧪', t: 'NFR licence' }, { i: '👯', t: 'Duplicate' }, { i: '🏠', t: 'Internal test' }, { i: '🤝', t: 'Partner trial' }, { i: '🏁', t: 'The trial is over' }];
+
 /** The row of ideas under a box: `into` is the name of the field they go in. */
 export function ideas(list, into) {
   if (!list?.length) return '';

@@ -846,7 +846,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     const isPov = columns.includes('subject');
     povLog.add(matched.map((x) => {
       const ch = changed.get(x.opp.id) ?? [];
-      const task = isPov ? `; POC task: ${x.rec.subject ? `${x.rec.subject} · ${x.rec.taskStatus || 'no status'}${x.rec.taskId ? '' : ' · no task ID, so no link'}` : 'none in the report'}` : '';
+      const task = isPov ? `; POC task: ${x.rec.subject ? `${x.rec.subject} · ${x.rec.taskStatus || 'no status'}${x.rec.taskId ? '' : ' · no task ID, so no link'}` : 'none in the report'}${'demoTask' in x.rec ? `; Demo task: ${x.rec.demoTask ? `${x.rec.demoTask.subject} · ${x.rec.demoTask.status || 'no status'}` : 'none in the report'}` : ''}` : '';
       return { id: x.opp.id, level: isPov && !x.rec.subject ? 'warn' : 'info', text: `${summary.file || summary.source} (${summary.by}): row found by ${x.how === 'id' ? `ID ${x.rec.id}` : 'name'}${task}; ${over.has(x.opp.id) ? 'the POV is over, so only its name is kept up to date' : ch.length ? `changed: ${ch.join(' · ')}` : 'nothing changed'}` };
     }), new Set(opps.raw().map((o) => o.id)));
     db.write('sfimports', [summary, ...db.read('sfimports', [])].slice(0, 30));
@@ -1811,10 +1811,15 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const key = row.id.slice(0, 15);
       if (b.act === 'dismiss' || b.act === 'restore') {
         t.dismissed ??= {};
-        if (b.act === 'dismiss') t.dismissed[key] = { by: user.name, at: new Date().toISOString(), why: text(b.why ?? '', 300) };
+        const why = text(b.why ?? '', 300);
+        if (b.act === 'dismiss' && !why) throw fail(400, 'Give a reason: your team sees it.');
+        if (b.act === 'dismiss') t.dismissed[key] = { by: user.name, at: new Date().toISOString(), why };
         else delete t.dismissed[key];
         db.write('sftrials', t);
-        audit.record(user, 'salesforce', `${b.act === 'dismiss' ? 'Set aside' : 'Put back'} the trial of ${row.account} (${row.id})${b.why ? `: ${text(b.why, 300)}` : ''}`);
+        audit.record(user, 'salesforce', `${b.act === 'dismiss' ? 'Excluded' : 'Put back'} the trial of ${row.account} (${row.id})${why ? `: ${why}` : ''}`);
+        // The SE who was asked to have its tenant disabled: it leaves (or is back on) their to-do list.
+        if (row.disableAsk?.seId && row.disableAsk.seId !== user.id) notices.add(row.disableAsk.seId, { oppId: null, kind: 'todo', text: b.act === 'dismiss' ? `${user.name} took the trial of ${row.account} off your to-dos (${why.slice(0, 120)})` : `${user.name} put the trial of ${row.account} back on your to-dos`, key: `trialoff|${key}|${Date.now()}` });
+        notify({ id: null });
         return send(res, 200, { ok: true });
       }
       // Won or lost in Salesforce and not in Kendra: no POV to add; its SE is asked to have the trial tenant disabled.
@@ -3203,21 +3208,22 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     if (route === 'GET /todo') {
       const t = seToday(user);
       const title = Object.fromEntries(GUIDE.map((g) => [g.key, g.title]));
+      const canExcludeTrial = new Set(readsSalesforce(user) ? trialsFor(user).map((r) => `trial-${r.id}`) : []);
       const shape = (list, forManager = false) =>
         list
           .map((p) => (p.questions?.length ? { ...p, items: [...p.items, ...p.questions] } : p))
           .filter((p) => p.items.length || (forManager && p.excluded?.length))
-          .map((p) => ({ ...(forManager && !p.external ? { canExclude: opps.canDirect(user, opps.get(p.id)), excluded: p.excluded ?? [] } : {}), id: p.id, customer: p.customer, name: p.name ?? '', stage: p.stage, late: p.late, external: p.external ?? '', via: p.via ?? '', items: p.items.map(({ level, key, text, action, tab, how, done, production, href: out }) => ({ level, key, text, action, how: how ?? '', done: done ?? '', production: Boolean(production), step: title[guideStepOf(key)] ?? 'Other', stepKey: guideStepOf(key), href: out || `#/opp/${encodeURIComponent(p.id)}/${tab}${/\(Edit details\)\s*$/.test(action) ? '?edit=1' : ''}` })) }))
+          .map((p) => ({ ...(forManager ? { canExclude: String(p.id).startsWith('trial-') ? canExcludeTrial.has(p.id) : opps.canDirect(user, opps.get(p.id)), excluded: p.excluded ?? [] } : {}), id: p.id, customer: p.customer, name: p.name ?? '', stage: p.stage, late: p.late, external: p.external ?? '', via: p.via ?? '', items: p.items.map(({ level, key, text, action, tab, how, done, production, href: out }) => ({ level, key, text, action, how: how ?? '', done: done ?? '', production: Boolean(production), step: title[guideStepOf(key)] ?? 'Other', stepKey: guideStepOf(key), href: out || (String(p.id).startsWith('trial-') ? '#/dashboard' : '') || `#/opp/${encodeURIComponent(p.id)}/${tab}${/\(Edit details\)\s*$/.test(action) ? '?edit=1' : ''}` })) }))
           .sort((a, b) => b.items.filter((i) => i.level === 'bad').length - a.items.filter((i) => i.level === 'bad').length || b.items.length - a.items.length || String(a.customer).localeCompare(String(b.customer)));
       const povs = shape(t.povs);
       // A manager also sees what each SE under them has to put right: one bucket per SE, most to do first.
       const team = teamBelow(user)
         .map((u) => {
           const st = seToday(u);
-          const list = shape(st.povs, true);
+          const list = shape([...st.povs, ...st.trialsOff], true);
           return { id: u.id, name: u.name, team: teamOf(u.id), open: st.povs.length, items: st.items, bad: list.reduce((n, p) => n + p.items.filter((i) => i.level === 'bad').length, 0), povs: list };
         })
-        .filter((x) => x.open)
+        .filter((x) => x.open || x.povs.length)
         .sort((a, b) => b.bad - a.bad || b.items - a.items || a.name.localeCompare(b.name));
       return send(res, 200, { reviews: reviewsFor(user), povs, open: t.povs.length, upToDate: t.povs.filter((p) => !p.items.length).length, items: t.items, name: user.name, team, guide: GUIDE.map(({ key, title: tt, how }) => ({ key, title: tt, how })) });
     }
@@ -4774,12 +4780,21 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     }));
     // Trials not in Kendra, won or lost in Salesforce, whose manager asked this SE to have the trial tenant disabled
     // (Trials not in Kendra tab): a card of its own, opening the opportunity in Salesforce, until the trial stops.
-    for (const t of sfTrials().rows.filter((x) => x.disableAsk?.seId === se.id && trialRunning(x.trialStatus) && !povOfSfId(x.id))) {
+    // One a manager excluded is not asked for: only their Team to do shows it, with the way back.
+    const trialsOff = [];
+    const { rows: trialRows, dismissed: trialsDismissed } = sfTrials();
+    for (const t of trialRows.filter((x) => x.disableAsk?.seId === se.id && trialRunning(x.trialStatus) && !povOfSfId(x.id))) {
+      const off = trialsDismissed?.[t.id.slice(0, 15)];
       const res = /won/i.test(t.stage) ? 'won' : 'lost';
-      povs.push({ id: `trial-${t.id}`, customer: t.account, name: t.name, stage: res, external: oppLinkOf(t.id), link: oppLinkOf(t.id), late: false, items: [{ level: 'bad', key: 'trial-closed', text: `Closed ${res} in Salesforce, but the trial is still ${t.trialStatus}: ${t.disableAsk.by} asked you to have the tenant disabled`, action: 'Raise a support case to disable the trial tenant, then set the Trial Status in Salesforce', how: res === 'won' ? 'The customer moves to their production tenant; the trial does not go on.' : 'The deal is lost: the trial tenant is disabled.', tab: '', href: oppLinkOf(t.id) }] });
+      const card = { id: `trial-${t.id}`, customer: t.account, name: t.name, stage: res, external: oppLinkOf(t.id), link: oppLinkOf(t.id), late: false };
+      if (off) {
+        trialsOff.push({ ...card, items: [], excluded: [{ key: 'trial-closed', text: 'Have the trial tenant disabled', reason: off.why, by: off.by, at: off.at }] });
+        continue;
+      }
+      povs.push({ ...card, items: [{ level: 'bad', key: 'trial-closed', text: `Closed ${res} in Salesforce, but the trial is still ${t.trialStatus}: ${t.disableAsk.by} asked you to have the tenant disabled`, action: 'Raise a support case to disable the trial tenant, then set the Trial Status in Salesforce', how: res === 'won' ? 'The customer moves to their production tenant; the trial does not go on.' : 'The deal is lost: the trial tenant is disabled.', tab: '', href: oppLinkOf(t.id) }] });
     }
     const eff = effectivenessOf(list, { now });
-    return { se, povs, items: povs.reduce((t, p) => t + p.items.length, 0), ok: povs.every((p) => !p.items.length), eff, running: open.filter(({ opp }) => opp.stage === 'pov').length, late: povs.filter((p) => p.late).length };
+    return { se, povs, trialsOff, items: povs.reduce((t, p) => t + p.items.length, 0), ok: povs.every((p) => !p.items.length), eff, running: open.filter(({ opp }) => opp.stage === 'pov').length, late: povs.filter((p) => p.late).length };
   };
   const seStore = () => ({ days: {}, streaks: {}, last: '', lastWeek: '', ...db.read('seDaily', {}) });
   /** The SEs: everyone active who owns a POV that is not closed. */

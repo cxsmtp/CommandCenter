@@ -72,7 +72,7 @@ export const HELP = {
   'Technical success': 'Whether the must-have criteria are met, whatever the deal does.',
   'The facts': 'The recorded numbers behind the status.',
   'To update today': 'What this SE still has to put right today.',
-  'Trials not in Kendra': 'Trials running in Salesforce that have no POV here yet. Add them, or ask the SE to close them.',
+  'Trials not in Kendra': 'Trials in Salesforce that have no POV here. Add them to Kendra, ask the SE to have the tenant disabled once the deal is closed, or exclude them with a reason.',
   '1 · Bring Salesforce in': 'Reads the POV and MEDDIC reports from Salesforce, with your own sign-in.',
   '2 · The MEDDIC gate': 'When on, a tenant stays closed until the deal is properly qualified in Salesforce.',
   // Settings: yours
