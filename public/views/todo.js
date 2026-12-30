@@ -117,7 +117,7 @@ function teamPageHtml(d) {
   const head = `<div class="td-head">
     <div><h1>Team to do</h1>
     <p class="muted">${d.team?.length ? (n ? '📌 What your SEs still have to do, urgent first' : '🎉 Everyone on your team is up to date') : 'Nobody under you carries an open POV.'}</p></div>
-    <div class="td-links"><a class="btn" href="#/todo">My to do</a><a class="btn ghost" href="#/dashboard">Go to the Portfolio</a></div>
+    <div class="td-links"><a class="btn primary" href="#/todo/emails" title="What each SE and account manager is to complete, drafted for you to send">📧 Weekly emails</a><a class="btn" href="#/todo">My to do</a><a class="btn ghost" href="#/dashboard">Go to the Portfolio</a></div>
   </div>`;
   return `${head}${teamHtml(d.team)}`;
 }

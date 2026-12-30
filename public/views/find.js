@@ -35,6 +35,7 @@ function items() {
   for (const r of rows ?? []) if (r.accountManager?.name) person(r.accountManager.name, ['Account manager', r.accountManager.email].filter(Boolean).join(' · '));
   out.push({ kind: 'Page', label: 'Portfolio', sub: 'Every POV', go: '#/dashboard' }, { kind: 'Page', label: 'Insights', sub: 'Trends and the team', go: '#/insights' });
   if (can('audit.view')) out.push({ kind: 'Page', label: 'Audit', sub: 'Who did what, when', go: '#/audit' });
+  if (can('opps.edit.team')) out.push({ kind: 'Page', label: 'Weekly emails', sub: 'To the SEs and the account managers', keys: 'salesforce reminder urgent eml account manager chase', go: '#/todo/emails' });
   for (const [k, l, g] of settingsPages()) out.push({ kind: 'Page', label: l, sub: `Settings · ${g}`, keys: g, go: `#/settings/${k}` });
   if (can('opps.create')) out.push({ kind: 'Action', label: 'New opportunity', sub: 'Start a POV', action: 'new-opp' });
   return out;

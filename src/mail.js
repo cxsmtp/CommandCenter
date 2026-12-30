@@ -164,7 +164,7 @@ export function cleanMessage(m) {
 /** The message as a .eml file, to open in the SE's own mail client. */
 export function toEml(msg, from, attachments = []) {
   return new Promise((resolve, reject) => {
-    new MailComposer({ from: from || undefined, to: msg.to, cc: msg.cc, subject: msg.subject, text: msg.body, attachments, headers: { 'X-Unsent': '1' } }).compile().build((err, raw) => (err ? reject(err) : resolve(raw)));
+    new MailComposer({ from: from || undefined, to: msg.to, cc: msg.cc, subject: msg.subject, text: msg.body, ...(msg.html ? { html: msg.html } : {}), attachments, headers: { 'X-Unsent': '1', ...(msg.urgent ? { Importance: 'high', 'X-Priority': '1 (Highest)', 'X-MSMail-Priority': 'High' } : {}) } }).compile().build((err, raw) => (err ? reject(err) : resolve(raw)));
   });
 }
 

@@ -765,3 +765,21 @@ a.btn.disabled { pointer-events: none; opacity: .5; }
 .more > summary { cursor: pointer; font-size: 13px; color: var(--muted); }
 .more[open] > summary { margin-bottom: 10px; }
 .td-pov .todo-later { padding: 8px 14px; }
+
+/* Weekly emails (views/chase.js) */
+.ch-top { display: grid; gap: 8px; }
+.ch-top input[type=date] { max-width: 180px; }
+.ch-go { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.ch-list { list-style: none; margin: 0; padding: 0; }
+.ch-row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--line); }
+.ch-row:first-child { border-top: 0; }
+.ch-who { flex: 1 1 320px; min-width: 0; }
+.ch-who > .small { display: block; margin-top: 2px; }
+.ch-acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.ch-mail { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
+.ch-mail input { max-width: 260px; }
+.ch-view { flex: 1 0 100%; min-width: 0; }
+.ch-frame { width: 100%; height: 60vh; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.ch-dialog { width: min(920px, 94vw); }
+.ch-log > summary { display: flex; gap: 8px; align-items: center; padding: 12px 14px; cursor: pointer; }
+.ch-log h3 { margin: 0; }

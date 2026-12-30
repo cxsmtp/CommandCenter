@@ -13,7 +13,7 @@ import { startMode, tlsOptions, certificateInfo, saveUploaded, removeUploaded } 
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Db, fail, text, email as cleanEmail } from './db.js';
+import { Db, fail, text, dateOnly, email as cleanEmail } from './db.js';
 import { Backups } from './backups.js';
 import { Trail } from './trail.js';
 import { TrailCheck } from './trail-check.js';
@@ -41,6 +41,7 @@ import { isVia, viaName, partnerPeople, contactSigns, contactQuestion, setContac
 import { Opportunities, SF_CLOSED, sfHeld, sfStageClosed, STAGES, CRITERION_STATUS, SESSION_TYPES, followupSplit, hasDetails, ftrOf, sfOppIdOf, sfLockedKeys, publicOpp, keepProof, track, criterionTimeline, progressOf, wordsOf, isMuted, povTeam, nextStepsOf } from './opportunities.js';
 import { Monitor } from './monitor.js';
 import { Mailer, TEMPLATES, draft, cleanMessage, toEml } from './mail.js';
+import { askedOf, chaseMail, dueFrom, groupOf, itemId, progressSince } from './chase.js';
 import { notesPdf, notesPdfName, notesMail } from './notes-pdf.js';
 import { SfApi, instanceOf as sfInstanceOf } from './sf-api.js';
 import { successReport } from './report.js';
@@ -3227,6 +3228,96 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         .sort((a, b) => b.bad - a.bad || b.items - a.items || a.name.localeCompare(b.name));
       return send(res, 200, { reviews: reviewsFor(user), povs, open: t.povs.length, upToDate: t.povs.filter((p) => !p.items.length).length, items: t.items, name: user.name, team, guide: GUIDE.map(({ key, title: tt, how }) => ({ key, title: tt, how })) });
     }
+    // ——— Weekly emails: what each SE and each account manager is asked to complete, drafted for the manager to send ———
+    if (parts[0] === 'chase') {
+      if (!readsSalesforce(user)) throw fail(403, 'The weekly emails are for managers and Admins.');
+      const today = clockIn(tzOf(user)).day;
+      if (route === 'GET /chase') {
+        const people = chasePeople(user, today);
+        const log = chaseStore().log.filter((x) => chaseMine(user, x));
+        const brief = (i) => ({ id: i.id, field: i.field, where: i.where, part: i.part, level: i.level });
+        const reads = people.flatMap((p) => p.povs.map((x) => x.readAt)).filter(Boolean).sort();
+        return send(res, 200, {
+          today, due: dueFrom(today), readAt: reads.at(-1) ?? '',
+          people: people.map(({ povs, progress, ...p }) => ({ ...p, povs: povs.map((x) => ({ id: x.id, customer: x.customer, name: x.name, group: groupOf(x.stage), items: x.items.map(brief) })), still: progress.still, fresh: progress.fresh, done: progress.done.length, unread: progress.unread, reminder: progress.reminder, last: progress.last ? { at: progress.last.at, due: progress.last.due, by: progress.last.byName, n: progress.last.items.length } : null })),
+          log: log.slice(0, 200).map(({ id, at, byName, by, kind, name, to, subject, items, due }) => ({ id, at, byName, mine: by === user.id, kind, name, to, subject, n: items.length, due })),
+        });
+      }
+      if (m === 'GET' && parts[1] === 'sent' && parts[2]) {
+        const x = chaseStore().log.find((l) => l.id === parts[2] && chaseMine(user, l));
+        if (!x) throw fail(404, 'No such email.');
+        return send(res, 200, { subject: x.subject, to: x.to, cc: x.cc, at: x.at, html: x.html || '<p>The text of older emails is not kept.</p>' });
+      }
+      if (m === 'DELETE' && parts[1] === 'sent' && parts[2]) {
+        const st = chaseStore();
+        const x = st.log.find((l) => l.id === parts[2] && l.by === user.id);
+        if (!x) throw fail(404, 'Only who marked an email as sent takes it back.');
+        st.log = st.log.filter((l) => l !== x);
+        db.write('chase', st);
+        audit.record(user, 'email', `Marked as not sent: the weekly email to ${x.name} of ${x.at.slice(0, 10)}`);
+        return send(res, 200, { ok: true });
+      }
+      if (m === 'POST') {
+        const b = await readBody(req);
+        const due = dateOnly(b.due) || dueFrom(today);
+        const note = text(b.note, 2000);
+        const want = (Array.isArray(b.who) ? b.who : []).map(String).slice(0, 300);
+        const picked = chasePeople(user, today).filter((p) => want.includes(p.key));
+        if (route === 'POST /chase/address') {
+          const p = picked[0];
+          const to = cleanEmail(b.email);
+          if (!p || p.kind !== 'am') throw fail(404, 'No such account manager.');
+          if (!to) throw fail(400, 'That is not an email address.');
+          const st = chaseStore();
+          st.emails[looseNm(p.name)] = to;
+          db.write('chase', st);
+          audit.record(user, 'email', `Set the email address of the account manager ${p.name}`);
+          return send(res, 200, { ok: true });
+        }
+        const build = (p) => ({ ...chaseMail({ kind: p.kind, name: p.name, from: user.name, povs: p.povs, progress: p.progress, due, note }), to: p.email ? [p.email] : [], cc: p.cc });
+        if (route === 'POST /chase/preview') {
+          if (!picked[0]?.povs.length) throw fail(404, 'Nothing to ask them now.');
+          const x = build(picked[0]);
+          return send(res, 200, { subject: x.subject, to: x.to, cc: x.cc, html: x.html });
+        }
+        if (route === 'POST /chase/eml') {
+          const ready = picked.filter((p) => p.povs.length && p.email);
+          if (!ready.length) throw fail(400, picked.some((p) => p.povs.length) ? 'Add their email address first.' : 'Nothing to ask them now.');
+          const st = chaseStore();
+          const files = [];
+          for (const p of ready) {
+            const x = build(p);
+            files.push({ name: `${p.kind === 'se' ? 'SE' : 'AM'} - ${p.name}.eml`.replace(/[^\w.\- ]+/g, '_'), data: await toEml({ to: x.to, cc: x.cc, subject: x.subject, body: x.text, html: x.html, urgent: true }, user.email) });
+            // Kept as downloaded: what is marked as sent is what was in the file, whatever changed since.
+            st.drafts[`${user.id}|${p.key}`] = { at: new Date().toISOString(), due, to: x.to, cc: x.cc, subject: x.subject, html: x.html, items: chaseItems(p) };
+          }
+          db.write('chase', st);
+          audit.record(user, 'email', `Downloaded the weekly email for ${ready.map((p) => p.name).join(', ').slice(0, 400)}`);
+          if (files.length === 1) return file(res, files[0].name, 'message/rfc822', files[0].data);
+          const z = new (await import('jszip')).default();
+          files.forEach((f, i) => z.file(files.findIndex((y) => y.name === f.name) === i ? f.name : f.name.replace(/\.eml$/, ` ${i + 1}.eml`), f.data));
+          return file(res, `Weekly emails ${today}.zip`, 'application/zip', await z.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
+        }
+        if (route === 'POST /chase/sent') {
+          const st = chaseStore();
+          const done = [];
+          for (const p of picked) {
+            const d = st.drafts[`${user.id}|${p.key}`];
+            if (!d) continue;
+            st.log.unshift({ id: randomUUID(), at: new Date().toISOString(), by: user.id, byName: user.name, kind: p.kind, key: p.key, name: p.name, ...d, at: new Date().toISOString() });
+            delete st.drafts[`${user.id}|${p.key}`];
+            done.push(p.name);
+          }
+          if (!done.length) throw fail(400, 'Download the email first.');
+          // The last 2,000 are kept; the text of the last 300.
+          st.log = st.log.slice(0, 2000).map((x, i) => (i < 300 || !x.html ? x : { ...x, html: '' }));
+          db.write('chase', st);
+          audit.record(user, 'email', `Marked as sent: the weekly email to ${done.join(', ').slice(0, 400)}`);
+          return send(res, 200, { sent: done.length });
+        }
+      }
+      throw fail(404, 'Not found.');
+    }
     if (route === 'GET /daily-mail') {
       const cfg = dailyCfg();
       const mine = users.list().filter((u) => u.managerId === user.id && u.active !== false);
@@ -4605,6 +4696,85 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     return lines.join('\n');
   }
 
+  // ——— Weekly emails to the SEs and the account managers (src/chase.js) ———
+  const chaseStore = () => ({ log: [], drafts: {}, emails: {}, ...structuredClone(db.read('chase', {})) });
+  /** The emails to people whose POVs this manager sees: their own, and those sent within their team. */
+  const chaseMine = (user, x) => user.role === 'admin' || x.by === user.id || users.isBelow(user, x.by);
+  const chaseItems = (p) => p.povs.flatMap((x) => x.items.map((i) => ({ id: i.id, opp: x.id, customer: x.customer, field: i.field })));
+  /** Everyone to write to: the SEs under this manager and the account managers of the POVs, each with what is open. */
+  const chasePeople = (user, today, now = Date.now()) => {
+    const st = chaseStore();
+    const by = new Map();
+    const at = (kind, key, name, more) => {
+      if (!by.has(key)) by.set(key, { kind, key, name, cc: [], povs: [], ...more });
+      return by.get(key);
+    };
+    const raw = opps.raw();
+    // An account manager's address: the one a manager gave, a person in Kendra by that name, or as on any POV.
+    const amMail = (name) => {
+      const k = looseNm(name);
+      const onPov = raw.flatMap((o) => o.stakeholders ?? []).find((p) => p.side === 'internal' && p.email && looseNm(p.name) === k)?.email;
+      return st.emails[k] || personNamed(name)?.email || onPov || '';
+    };
+    const guess = (name) => {
+      const d = String(user.email ?? '').split('@')[1];
+      const w = String(name).toLowerCase().normalize('NFKD').replace(/[^a-z\s-]/g, '').trim().split(/\s+/).filter(Boolean);
+      return d && d !== 'meridian.local' && w.length > 1 ? `${w[0]}.${w.at(-1)}@${d}` : '';
+    };
+    const readAt = new Map();
+    for (const opp of raw) {
+      if (!groupOf(opp.stage) || opp.insightsOff || cancelOpen(opp)) continue;
+      if (user.role !== 'admin' && opp.ownerId !== user.id && !users.isBelow(user, opp.ownerId)) continue;
+      const owner = users.get(opp.ownerId);
+      if (!owner) continue;
+      const sf = opp.salesforce;
+      const read = String(sf?.importedAt ?? '');
+      readAt.set(opp.id, read);
+      // Taken off by its manager, or marked done in Salesforce and not read since.
+      const skip = (k) => isExcluded(opp, k) || Boolean(opp.todoDone?.[k] && !(read > opp.todoDone[k].at));
+      const { se, am } = askedOf(opp, { seName: owner.name, today, now, tenant: opp.tenant ? monitor.tenantLife(opp.id) : null, hasApma: hasApmaOf(opp), late: lateOpen(opp) || lateDone(opp), updates: sf ? sfUpdatesOf(opp, { ownerName: owner.name, now }) : [], tips: sf ? meddicSuggestions(opp) : {}, skip });
+      const sfId = opportunityIdOf(opp.salesforceUrl) || sf?.id || '';
+      const pov = { id: opp.id, customer: opp.customer, name: opp.name ?? '', stage: opp.stage, se: owner.name, readAt: read, links: { opp: opp.salesforceUrl || (sfId ? oppLinkOf(sfId) : ''), task: taskUrlOf(opp.salesforceUrl, sf?.taskId) || opp.sfTaskUrl || '', kendra: linkTo(`opp/${opp.id}`) } };
+      const put = (p, items) => items.length && p.povs.push({ ...pov, items: items.map((i) => ({ ...i, opp: opp.id, id: itemId(opp.id, i) })) });
+      if (owner.id !== user.id && owner.active !== false) put(at('se', `se:${owner.id}`, owner.name, { email: canMail(owner) ? owner.email : '' }), se);
+      const amName = String(sf?.owner ?? '').trim() || (opp.stakeholders ?? []).find((p) => p.side === 'internal' && AM_ROLES.includes(p.povRole) && p.name)?.name || '';
+      if (amName) {
+        const email = amMail(amName);
+        const p = at('am', `am:${looseNm(amName)}`, amName, { email, guess: email ? '' : guess(amName) });
+        put(p, am);
+        // The SE is copied: they help with the technical answers.
+        if (am.length && owner.id !== user.id && canMail(owner) && !p.cc.includes(owner.email) && owner.email !== email) p.cc.push(owner.email);
+      }
+    }
+    const order = { pov: 0, completed: 1, planned: 2 };
+    return [...by.values()].map((p) => {
+      p.povs.sort((a, b) => order[groupOf(a.stage)] - order[groupOf(b.stage)] || a.customer.localeCompare(b.customer));
+      const open = p.povs.flatMap((x) => x.items);
+      const progress = progressSince(st.log.filter((x) => x.key === p.key && chaseMine(user, x)), open, (id) => readAt.get(id) ?? '');
+      const { last } = progress;
+      // To send: never written to, a week since the last one, or its date passed with something still open.
+      const state = !open.length ? 'clear' : !last ? 'new' : (progress.still && last.due < today) || now - Date.parse(last.at) >= 6.5 * 86_400_000 ? (progress.still ? 'remind' : 'new') : 'sent';
+      return { ...p, n: open.length, urgent: open.filter((i) => i.level === 'bad').length, state, progress, drafted: Boolean(st.drafts[`${user.id}|${p.key}`]) };
+    }).filter((p) => p.n || p.progress.last).sort((a, b) => b.urgent - a.urgent || b.n - a.n || a.name.localeCompare(b.name));
+  };
+  /** Told in Kendra, only who uses these emails: Monday morning, the week's are ready; after a date passed, the reminders. */
+  const chaseNotices = (now = Date.now()) => {
+    for (const id of new Set(chaseStore().log.map((x) => x.by))) {
+      const u = users.get(id);
+      if (!u || u.active === false || !readsSalesforce(u)) continue;
+      const c = clockIn(tzOf(u), now);
+      if (c.hour < hourOf(u) || c.weekday === 0 || c.weekday === 6) continue;
+      const people = chasePeople(u, c.day, now);
+      const say = (list) => [[list.filter((p) => p.kind === 'se').length, 'SE'], [list.filter((p) => p.kind === 'am').length, 'account manager']].filter(([n]) => n).map(([n, w]) => `${n} ${w}${n === 1 ? '' : 's'}`).join(' and ');
+      const ready = people.filter((p) => ['new', 'remind'].includes(p.state));
+      if (c.weekday === 1 && ready.length) notices.add(u.id, { kind: 'chase', text: `This week’s emails are drafted: ${say(ready)}`, key: `chase|${c.day}` });
+      else {
+        const late = people.filter((p) => p.state === 'remind' && p.progress.last.by === u.id);
+        const due = late.map((p) => p.progress.last.due).sort().at(-1);
+        if (late.length) notices.add(u.id, { kind: 'chase', text: `Still open after the date you gave: ${say(late)}. The reminders are drafted`, key: `chase-late|${due}` });
+      }
+    }
+  };
   // ——— Weekly status drafts: each Monday, one per running POV, waiting in its Email tab ———
   function weeklyDrafts(now = new Date()) {
     if (!settings().weeklyDrafts || now.getUTCDay() !== 1) return;
@@ -4927,6 +5097,11 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     try {
       weeklyDrafts();
     } catch {}
+    try {
+      chaseNotices();
+    } catch (e) {
+      errorLog.write('weekly-emails', String(e.message).slice(0, 200));
+    }
     try {
       noticeSweep();
     } catch (e) {
@@ -5496,7 +5671,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     monitor.stop();
     clearInterval(hourly);
   });
-  return { server, errorLog, runDrill, dailyMails, db, users, opps, catalog, monitor, mailer, firstAdmin, weeklyDrafts, noticeSweep, notices, updater, audit, trail, backups: backupStore, watchdog };
+  return { server, errorLog, runDrill, dailyMails, db, users, opps, catalog, monitor, mailer, firstAdmin, weeklyDrafts, noticeSweep, chaseNotices, notices, updater, audit, trail, backups: backupStore, watchdog };
 }
 
 /**

@@ -2,6 +2,14 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.269 · 2026-12-30
+
+- 📧 **Weekly emails** (Team to do → 📧 Weekly emails): an urgent email drafted for every SE and every account manager, with each field to complete on their running, planned and completed POVs: what is there now, what to put, and links to the opportunity and the POC task.
+- **SEs** are asked for the Salesforce tasks and details, clearly defined success criteria, and the manager's notes not answered yet. **Account managers** are asked for MEDDIC and the opportunity's own details, with the SE in copy.
+- Download one email or all of them, send from Outlook, and press “✅ I sent it”. The next email is a **reminder** with only what is still open, how often it was asked, and a thank you for what is done. Kendra never sends these itself.
+- Set the due date and add your own words on top. An account manager's email address is typed once and remembered.
+- Whoever uses these emails is told on Monday morning that the week's are ready, and when a date passed with something still open.
+
 ## 1.0.268 · 2026-12-30
 
 - **"N/A" in a toolchain field** (the main one or its "Other …" field) means the customer did not share it during
