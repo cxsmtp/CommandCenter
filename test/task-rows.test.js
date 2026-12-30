@@ -126,8 +126,13 @@ test('the "Other …" toolchain fields stand in for an empty main field; "N/A" i
   assert.deepEqual(toolchainFromSalesforce({ build: 'Other', otherBuild: 'teamcity, Harness' }).cicd.tools, ['TeamCity', 'Harness']);
   assert.equal(toolchainFromSalesforce({ languages: '', otherLanguages: 'COBOL; RPG' }).languages, 'COBOL, RPG');
   assert.equal(toolchainFromSalesforce({ languages: '', otherLanguages: 'N/A' }), null);
+  // N/A in the main field is the same answer: no tool, no language, nothing missing.
+  assert.equal(toolchainFromSalesforce({ languages: 'N/A', ide: 'NA' }), null);
+  assert.equal(sfFlagsOf({ scm: 'N/A', ide: 'GitHub' }).find((f) => f.key === 'tools'), undefined);
+  assert.deepEqual(sfToolOf({ build: 'N/A', otherBuild: 'Harness' }, 'build').text, 'Harness');
   // What Kendra has and the other field already names is not asked for.
   const ask = (o) => sfUpdatesOf({ stage: 'pov', sessions: [], toolchain: { cicd: { tools: ['Harness', 'Jenkins'] } }, salesforce: o }).find((u) => u.field === 'Build management')?.kendra;
   assert.equal(ask({ build: 'Jenkins', otherBuild: 'Harness' }), undefined);
   assert.equal(ask({ build: '', otherBuild: 'Harness' }), 'Jenkins', 'only the main field’s own value');
+  assert.equal(ask({ build: 'N/A' }), 'Harness; Jenkins', 'known in Kendra after all: put in place of N/A');
 });

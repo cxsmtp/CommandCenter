@@ -6,7 +6,7 @@
  *   - Technical status and next steps, drafted from the latest meeting notes and open tasks, in the team's own form
  *     ("8Dec26HG: …"), when Salesforce's is empty or older than Kendra's latest notes
  */
-import { TOOLCHAIN, toolchainFromSalesforce, sfToolOf, isGitlabCi } from './toolchain.js';
+import { TOOLCHAIN, toolchainFromSalesforce, sfToolOf, isNoTool, isGitlabCi } from './toolchain.js';
 import { techNoteDate, techFlagsOf, techTagsLost, TECH_RETIRED, sfWhereOfField } from './salesforce.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -166,13 +166,13 @@ export function sfUpdatesOf(opp, { ownerName = '', now = Date.now() } = {}) {
     const ciThere = String(now).split(/;\s*/).some(ci);
     const missing = [...new Set(ours.filter((t) => !theirs.includes(t) && !(azureThere && AZURE_DEVOPS.test(t)) && !(ciThere && ci(t))).map((t) => (ci(t) ? 'GitLab Runners' : t)))];
     if (missing.length) {
-      out.push({ key: `tool-${c.key}`, field: SF_FIELD[c.key], salesforce: now, kendra: [...new Set([...String(main).split(/;\s*/).filter(Boolean), ...missing])].join('; '), why: `Kendra’s toolchain has ${missing.join(', ')}` });
+      out.push({ key: `tool-${c.key}`, field: SF_FIELD[c.key], salesforce: now, kendra: [...new Set([...String(main).split(/;\s*/).filter((x) => x && !isNoTool(x)), ...missing])].join('; '), why: `Kendra’s toolchain has ${missing.join(', ')}` });
     }
   }
   if ('languages' in sf && opp.toolchain?.languages) {
     const norm = (s) => String(s ?? '').toLowerCase().split(/[;,]\s*/).map((x) => x.trim()).filter(Boolean);
     const missing = norm(opp.toolchain.languages).filter((l) => !norm(sfToolOf(sf, 'languages').text).includes(l));
-    if (missing.length) out.push({ key: 'tool-languages', field: 'Development languages', salesforce: sfToolOf(sf, 'languages').text, kendra: [...new Set([...String(sf.languages ?? '').split(/;\s*/).filter(Boolean), ...opp.toolchain.languages.split(/,\s*/).filter(Boolean)])].join('; '), why: `Kendra has ${missing.join(', ')}` });
+    if (missing.length) out.push({ key: 'tool-languages', field: 'Development languages', salesforce: sfToolOf(sf, 'languages').text, kendra: [...new Set([...String(sf.languages ?? '').split(/;\s*/).filter((x) => x && !isNoTool(x)), ...opp.toolchain.languages.split(/,\s*/).filter(Boolean)])].join('; '), why: `Kendra has ${missing.join(', ')}` });
   }
   // Success Criteria Met, from the criteria: Yes when every must-have is met; No once the POV is over with one not met.
   const must = (opp.criteria ?? []).filter((c) => c.priority !== 'nice' && c.status !== 'na');

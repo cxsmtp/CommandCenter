@@ -2,6 +2,11 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.268 · 2026-12-30
+
+- **"N/A" in a toolchain field** (the main one or its "Other …" field) means the customer did not share it during
+  discovery or the POV, or uses none: the SFDC data tab says so, it is never reported as empty and never taken as a tool.
+
 ## 1.0.267 · 2026-12-30
 
 - **The "Other …" toolchain fields are read** (Other Source Repository, Other IDE, Other Build management, Other

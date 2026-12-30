@@ -89,19 +89,21 @@ export function catalogIdsOf(toolchain) {
 
 /** Salesforce's toolchain fields, each with its "Other …" field: free text, for what the main field's list lacks. */
 export const SF_OTHER = { scm: 'otherScm', ide: 'otherIde', bugTracking: 'otherBugTracking', build: 'otherBuild', languages: 'otherLanguages' };
+/** "N/A" in a toolchain field: the customer did not share it during discovery or the POV, or uses none. An answer. */
+export const isNoTool = (v) => /^(n\s*\/?\s*a|none|nil|not applicable)\.?$/i.test(String(v ?? '').trim());
 /**
  * One toolchain field as Salesforce has it, its "Other …" field included: `text` to show, `names` the tools in the
- * other field. "-" is empty; "N/A" is an answer (there is none), so the field is not missing, but no tool either.
+ * other field. "-" is empty; "N/A" (`none`) is an answer, so the field is not missing, but no tool either.
  */
 export function sfToolOf(sf, key) {
   const main = String(sf?.[key] ?? '').trim();
   const raw = String(sf?.[SF_OTHER[key]] ?? '').trim();
   const other = /^[-–—.\s]*$/.test(raw) ? '' : raw;
-  const none = /^(n\s*\/?\s*a|none|nil|not applicable)\.?$/i.test(other);
-  const names = none ? [] : other.split(/[;,\n]/).map((x) => x.trim()).filter(Boolean);
+  const names = isNoTool(other) ? [] : other.split(/[;,\n]/).map((x) => x.trim()).filter(Boolean);
   // "Other" picked in the list only says that the other field is filled.
-  const picked = main.split(/;\s*/).filter((x) => x && !(names.length && /^other$/i.test(x)));
-  return { text: [...picked, ...names.filter((n) => !picked.some((p) => p.toLowerCase() === n.toLowerCase()))].join('; ') || (none ? other : ''), names };
+  const picked = main.split(/;\s*/).filter((x) => x && !isNoTool(x) && !(names.length && /^other$/i.test(x)));
+  const none = !picked.length && !names.length && (isNoTool(main) || isNoTool(other));
+  return { none, text: [...picked, ...names.filter((n) => !picked.some((p) => p.toLowerCase() === n.toLowerCase()))].join('; ') || (none ? 'N/A' : ''), names };
 }
 
 /**
@@ -128,6 +130,6 @@ export function toolchainFromSalesforce(rec) {
     if (tools.length) any = true;
   }
   const langs = sfToolOf(rec, 'languages');
-  out.languages = (rec.languages || langs.names.length ? langs.text : '').replace(/;\s*/g, ', ').slice(0, 300);
+  out.languages = (langs.none ? '' : langs.text).replace(/;\s*/g, ', ').slice(0, 300);
   return any || out.languages ? out : null;
 }

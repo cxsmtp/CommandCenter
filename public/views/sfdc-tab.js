@@ -170,7 +170,8 @@ export async function mountSfdc(box, oppId) {
     const povRead = s.subject !== undefined || s.taskStatus !== undefined || s.startDate !== undefined;
     for (const [key, label] of TOOLS) {
       const v = d.tools?.[key] ?? s[key];
-      if (v) rows.push([label, v]);
+      if (v === 'N/A') rows.push([label, { optional: true, why: 'N/A · not shared by the customer, or none used' }]);
+      else if (v) rows.push([label, v]);
       else if (key === 'dashboard') rows.push([label, { optional: true, why: 'Optional: not filled in Salesforce' }]);
       else rows.push([label, { why: key in s ? 'Empty in Salesforce: fill it, or its “Other” field' : povRead ? 'Not in the POV report: add the column to the report' : 'Not read: the POV report has had no row for this opportunity (see Get Salesforce data)' }]);
     }
