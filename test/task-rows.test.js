@@ -94,3 +94,15 @@ test('"Azure DevOps (on-prem)" in Salesforce stands for every Azure DevOps tool:
   assert.ok(!ups.some((u) => u.field === 'Build management'), JSON.stringify(ups));
   assert.equal(ups.find((u) => u.field === 'Source Repository')?.kendra, 'Azure DevOps (on-prem); GitHub', 'another tool is still asked for');
 });
+
+test('GitLab Runners, GitLab CI/CD and GitLab Pipelines are one tool', async () => {
+  const { toolchainFromSalesforce, cleanToolchain, catalogIdsOf } = await import('../src/toolchain.js');
+  const asked = (tools, build) => sfUpdatesOf({ stage: 'pov', sessions: [], toolchain: { cicd: { tools } }, salesforce: { build } }).find((u) => u.field === 'Build management')?.kendra;
+  for (const sf of ['GitLab Runners', 'GitLab CI/CD', 'GitLab Pipelines', 'Gitlab CI', 'Jenkins; GitLab Runners']) for (const k of ['GitLab CI/CD', 'GitLab Pipelines', 'GitLab Runners']) assert.equal(asked([k], sf), undefined, `${k} against ${sf}`);
+  assert.equal(asked(['GitLab CI/CD', 'GitLab Pipelines'], ''), 'GitLab Runners', 'asked once, by the name Salesforce has');
+  assert.equal(asked(['GitLab CI/CD', 'Jenkins'], 'GitLab Runners'), 'GitLab Runners; Jenkins', 'another tool is still asked for');
+  assert.deepEqual(toolchainFromSalesforce({ build: 'GitLab Runners; GitLab CI/CD', scm: 'GitLab' }).cicd.tools, ['GitLab CI/CD']);
+  const t = cleanToolchain({ cicd: { tools: ['GitLab Pipelines', 'GitLab CI/CD', 'Jenkins'] }, scm: { tools: ['GitLab'] } });
+  assert.deepEqual([t.cicd.tools, t.scm.tools], [['GitLab CI/CD', 'Jenkins'], ['GitLab']], 'the repository stays GitLab');
+  assert.ok(catalogIdsOf({ cicd: { tools: ['GitLab Runners'] } }).includes('gitlab-ci'));
+});

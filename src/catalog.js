@@ -94,7 +94,7 @@ export const DEFAULT_CATALOG = [
   ...[
     ['jenkins', 'Jenkins', 'Checkmarx One Jenkins plugin', ['jenkins'], ['jenkins']],
     ['github-actions', 'GitHub Actions', 'Checkmarx One GitHub Action', ['github action', 'github-action', 'gh-action', 'githubactions'], ['github actions', 'github action']],
-    ['gitlab-ci', 'GitLab CI', 'Checkmarx One GitLab CI template', ['gitlab-ci', 'gitlab ci'], ['gitlab ci', 'gitlab pipeline']],
+    ['gitlab-ci', 'GitLab CI', 'Checkmarx One GitLab CI template', ['gitlab-ci', 'gitlab ci'], ['gitlab ci', 'gitlab pipeline', 'gitlab runner']],
     ['azure-pipelines', 'Azure DevOps Pipelines', 'Checkmarx One Azure DevOps extension', ['azure', 'ado', 'vsts', 'tfs'], ['azure devops', 'azure pipeline']],
     ['bitbucket-pipelines', 'Bitbucket Pipelines', 'Checkmarx One Bitbucket pipe', ['bitbucket'], ['bitbucket pipeline']],
     ['teamcity', 'TeamCity', 'Checkmarx One TeamCity plugin', ['teamcity'], ['teamcity']],

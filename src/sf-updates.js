@@ -6,7 +6,7 @@
  *   - Technical status and next steps, drafted from the latest meeting notes and open tasks, in the team's own form
  *     ("8Dec26HG: …"), when Salesforce's is empty or older than Kendra's latest notes
  */
-import { TOOLCHAIN, toolchainFromSalesforce } from './toolchain.js';
+import { TOOLCHAIN, toolchainFromSalesforce, isGitlabCi } from './toolchain.js';
 import { techNoteDate, techFlagsOf, techTagsLost, TECH_RETIRED, sfWhereOfField } from './salesforce.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -159,7 +159,10 @@ export function sfUpdatesOf(opp, { ownerName = '', now = Date.now() } = {}) {
     // Salesforce's picklists have one Azure option, "Azure DevOps (on-prem)": it stands for every Azure DevOps tool
     // (Pipelines, Repos, Boards, Artifacts, Azure DevOps itself), so none of them is asked for on top of it.
     const azureThere = /azure\s*devops/i.test(String(now));
-    const missing = ours.filter((t) => !theirs.includes(t) && !(azureThere && AZURE_DEVOPS.test(t)));
+    // GitLab Runners, GitLab CI/CD and GitLab Pipelines are one tool; Salesforce's option for it is "GitLab Runners".
+    const ci = (t) => c.key === 'cicd' && isGitlabCi(t);
+    const ciThere = String(now).split(/;\s*/).some(ci);
+    const missing = [...new Set(ours.filter((t) => !theirs.includes(t) && !(azureThere && AZURE_DEVOPS.test(t)) && !(ciThere && ci(t))).map((t) => (ci(t) ? 'GitLab Runners' : t)))];
     if (missing.length) {
       out.push({ key: `tool-${c.key}`, field: SF_FIELD[c.key], salesforce: now, kendra: [...new Set([...String(now).split(/;\s*/).filter(Boolean), ...missing])].join('; '), why: `Kendra’s toolchain has ${missing.join(', ')}` });
     }

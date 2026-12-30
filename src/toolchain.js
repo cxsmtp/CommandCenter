@@ -45,6 +45,11 @@ export const PLAN_DEFAULTS = {
 const text = (v, n) => String(v ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n);
 const list = (v, n = 12, len = 200) => (Array.isArray(v) ? v : String(v ?? '').split(/\n|;/)).map((x) => text(x, len)).filter(Boolean).slice(0, n);
 
+/** GitLab's own CI, whatever it is called (GitLab CI/CD, CI, Pipelines, Runners): one tool in the build row. */
+const GITLAB_CI = 'GitLab CI/CD';
+export const isGitlabCi = (name) => /^\s*git\s?lab(?![a-z])/i.test(String(name ?? ''));
+const canonTool = (key, name) => (key === 'cicd' && isGitlabCi(name) ? GITLAB_CI : name);
+
 /** The toolchain as stored: names per touch point (known or the customer's own), with the access needed. */
 export function cleanToolchain(t) {
   if (!t || typeof t !== 'object') return null;
@@ -52,7 +57,7 @@ export function cleanToolchain(t) {
   for (const c of TOOLCHAIN) {
     const v = t[c.key];
     const names = Array.isArray(v) ? v : Array.isArray(v?.tools) ? v.tools : [];
-    out[c.key] = { tools: [...new Set(names.map((x) => text(x, 60)).filter(Boolean))].slice(0, 20), access: text(v?.access, 80) };
+    out[c.key] = { tools: [...new Set(names.map((x) => canonTool(c.key, text(x, 60))).filter(Boolean))].slice(0, 20), access: text(v?.access, 80) };
   }
   out.languages = text(t.languages, 300);
   return out;
@@ -78,7 +83,7 @@ export function cleanPlan(p) {
 /** Catalogue ids for the tools picked, so integration criteria can follow the toolchain. */
 export function catalogIdsOf(toolchain) {
   const ids = new Set();
-  for (const c of TOOLCHAIN) for (const [name, id] of c.tools) if (id && toolchain?.[c.key]?.tools?.includes(name)) ids.add(id);
+  for (const c of TOOLCHAIN) for (const [name, id] of c.tools) if (id && toolchain?.[c.key]?.tools?.some((t) => canonTool(c.key, t) === name)) ids.add(id);
   return [...ids];
 }
 
@@ -87,7 +92,7 @@ export function catalogIdsOf(toolchain) {
  * languages): each named tool matched to the toolchain's own names ("Visual Studio Code" → VS Code); null if none.
  */
 export function toolchainFromSalesforce(rec) {
-  const ALIAS = { 'visual studio code': 'VS Code', vscode: 'VS Code', intellij: 'JetBrains', pycharm: 'JetBrains', 'azure repos': 'Azure DevOps', 'github actions': 'GitHub Actions', 'gitlab ci': 'GitLab CI/CD', 'azure pipelines': 'Azure Pipelines' };
+  const ALIAS = { 'visual studio code': 'VS Code', vscode: 'VS Code', intellij: 'JetBrains', pycharm: 'JetBrains', 'azure repos': 'Azure DevOps', 'github actions': 'GitHub Actions', 'azure pipelines': 'Azure Pipelines' };
   const from = { scm: rec.scm, ide: rec.ide, feedback: rec.bugTracking, cicd: rec.build };
   const out = {};
   let any = false;
@@ -95,7 +100,7 @@ export function toolchainFromSalesforce(rec) {
     const names = String(from[c.key] ?? '').split(/[;,/]/).map((x) => x.trim()).filter(Boolean);
     const tools = [];
     for (const n of names) {
-      const want = (ALIAS[n.toLowerCase()] ?? n).toLowerCase();
+      const want = canonTool(c.key, ALIAS[n.toLowerCase()] ?? n).toLowerCase();
       const hit = c.tools.find(([label]) => label.toLowerCase() === want);
       if (hit && !tools.includes(hit[0])) tools.push(hit[0]);
     }
