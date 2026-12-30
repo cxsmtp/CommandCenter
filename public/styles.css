@@ -721,3 +721,10 @@ a.btn.disabled { pointer-events: none; opacity: .5; }
 .tr-box { margin-top: 10px; }
 .tr-out { padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
 .tr-out td { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* The days someone's emails come on. */
+.md-pick { display: grid; gap: 8px; justify-items: start; }
+.md-pick .status-pick button { min-height: 34px; }
+.md-pre { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.md-pick .status-pick button:disabled { cursor: default; opacity: .75; }
+@media (max-width: 760px) { .md-pick .status-pick button { flex: 1 1 0; min-height: 44px; padding: 0 10px; } }

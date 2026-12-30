@@ -1,5 +1,6 @@
 // Settings: your profile and look; and (by permission) the organisation, connections, the server's security, health,
 // backups, updates and recovery; and About.
+import { daysText, minOptions, mountMailDays } from './mail-days.js';
 import { $, $$, esc, api, state, can, attempt, toast, pngFromSvg, formData, when, ago, ask, day } from '../core.js';
 import { guidePage } from './quick-guide.js';
 import { renderPeople, renderTeams } from './people.js';
@@ -46,7 +47,7 @@ const META = {
   teams: ['The team structure: each leader and everyone below them. A leader sees their team’s POVs, and every team below it.'],
   roles: ['What each role may do. Admins may do everything; what people see always follows the reporting tree.'],
   signin: [ADMINS, true],
-  dailymail: ['Each working day, at each person’s own time (the morning by default), each SE gets what to update on their POVs (or a thank-you), and their supervisor a summary of the team; each week too.'],
+  dailymail: ['On each person’s days (every working day until they pick), at each person’s own time (the morning by default), each SE gets what to update on their POVs (or a thank-you), and their supervisor a summary of the team; each week too.'],
   presentations: ['The decks shared with customers: each template’s slides as they will look, their order, the design of each slide and its words. A new PowerPoint is read by itself.'],
   capabilities: ['What a POV can prove (and how Kendra reads it from Checkmarx One), the business goals, the success criteria templates and the customer presentations.'],
   salesforce: [ADMINS, true],
@@ -348,6 +349,7 @@ function profile(body, data, applyLook) {
         <span class="small muted">Portfolio opens as</span><div class="seg">${[['', 'By role'], ['cards', 'Cards'], ['table', 'Line items']].map(([v, l]) => `<button data-pview="${v}" aria-pressed="${(p.view ?? '') === v}">${l}</button>`).join('')}</div>
         <span class="small muted">Notifications</span><div class="seg">${[[false, 'In Kendra'], [true, 'In Kendra and by email']].map(([v, l]) => `<button data-pnotify="${v}" aria-pressed="${Boolean(p.notifyEmail) === v}" title="${v ? 'Each notification by email too, to ' + esc(u.email) : 'The bell at the top lists them'}">${l}</button>`).join('')}</div></div>
     </div></section>
+    <section class="panel"><div class="head"><h3>Your Kendra emails</h3><a class="small" href="#/settings/dailymail">Time and preview</a></div><div class="body" id="myMailDays"></div></section>
     <section class="panel" id="sfMe"></section></div>
     <section class="panel"><div class="head"><h3>Profile</h3></div><form id="profForm" class="body stack" style="gap:10px">
       <label class="field">Name<input name="name" value="${esc(u.name)}"></label>
@@ -362,6 +364,7 @@ function profile(body, data, applyLook) {
       <div><button class="btn">Change password</button></div>
     </form></section></div>`;
   sfMe($('#sfMe', body));
+  mountMailDays($('#myMailDays', body));
   const savePrefs = async (prefs) => {
     const r = await attempt(() => api('/me', { method: 'PATCH', body: { prefs } }));
     if (r) {
@@ -1120,18 +1123,18 @@ async function dailyMailPage(body) {
   const DAYS = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
   const team = d.supervisor
     ? `<section class="panel st-panel"><div class="st-ph"><h2>Your team</h2><span class="st-aside"><span class="status ${d.teamMail && d.enabled ? 'on' : 'off'}"><i></i>${d.teamMail && d.enabled ? 'On' : 'Off'}</span></span></div>
-      <p class="st-note">${d.team.length} ${d.team.length === 1 ? 'person reports' : 'people report'} to you. Each gets, each working day at their own time (below), what to update on their POVs with a direct link and the action needed, or a thank-you when everything is up to date (with their streak and badges). The email carries your name, and replies come to you. You get the summary of their day, and of their week on ${DAYS[d.weeklyOn]}.</p>
+      <p class="st-note">${d.team.length} ${d.team.length === 1 ? 'person reports' : 'people report'} to you. Each gets, on their days and at their own time (below), what to update on their POVs with a direct link and the action needed, or a thank-you when everything is up to date (with their streak and badges). The email carries your name, and replies come to you. You get the summary of their day, and of their week on ${DAYS[d.weeklyOn]}.</p>
       <form id="dmTeam" class="st-form"><label class="opt"><input type="checkbox" name="on" ${d.teamMail ? 'checked' : ''}><span><b>Send the daily emails to my team, and the summary to me</b><small>Off: nobody in your team gets them, and you get no summary.</small></span></label></form>
       <div class="st-form dm-acts"><button type="button" class="btn" data-prev="kind=summary">Preview my daily summary</button><button type="button" class="btn" data-prev="kind=weekly">Preview my weekly summary</button>${d.team.length ? `<select id="dmSe" aria-label="Preview the email of">${d.team.map((u) => `<option value="${esc(u.id)}">${esc(u.name)}</option>`).join('')}</select><button type="button" class="btn" id="dmSePrev">Preview their email</button>` : ''}</div>
       <div class="st-foot" id="dmTeamSaved">Saved as you change it.</div></section>`
-    : `<section class="panel st-panel"><div class="st-ph"><h2>Your daily email</h2></div><p class="st-note">Each working day, at your time (below), you get what to update on your POVs, each with a direct link and the action needed, or a thank-you when everything is up to date. Two weeks in a row up to date earns your first badge. Your supervisor turns these on or off for the team.</p>
+    : `<section class="panel st-panel"><div class="st-ph"><h2>Your daily email</h2></div><p class="st-note">On your days, at your time (above), you get what to update on your POVs, each with a direct link and the action needed, or a thank-you when everything is up to date. Two weeks in a row up to date earns your first badge. Your supervisor turns these on or off for the team.</p>
       <div class="st-form dm-acts"><button type="button" class="btn" data-prev="kind=se">Preview my email today</button></div></section>`;
   const admin = d.admin
     ? `<section class="panel st-panel" style="margin-top:16px"><div class="st-ph"><h2>For everyone</h2><span class="st-aside">Admins only</span></div>
       ${d.mailReady ? '' : '<p class="st-note warn-t">No email server is set up yet (System → Email): nothing is sent until one is. The daily check, the streaks and the badges run anyway.</p>'}
       ${d.linksTo ? `<p class="st-note">Links in the emails open ${esc(d.linksTo)}.</p>` : '<p class="st-note warn-t">Set CC_PUBLIC_URL to the address people use, so the links in the emails open Kendra.</p>'}
       <form id="dmAll" class="st-form">
-        <label class="opt"><input type="checkbox" name="enabled" ${d.enabled ? 'checked' : ''}><span><b>Send the daily emails</b><small>Off: no SE or supervisor gets them, whatever their own setting.</small></span></label>
+        <label class="opt"><input type="checkbox" name="enabled" ${d.enabled ? 'checked' : ''}><span><b>Send the daily emails</b><small>Off: no SE or supervisor gets them, whatever their own setting. How often each person gets them: under How often, above.</small></span></label>
         <div class="row" style="gap:12px;flex-wrap:wrap">
           <label class="field" title="In each person’s own time zone, unless they chose their own hour">Sent at, where each person is<select name="hour">${HOURS.map((h) => `<option value="${h}" ${h === d.hour ? 'selected' : ''}>${hourLabel(h)}</option>`).join('')}</select></label>
           <label class="field" title="For anyone who has not given theirs">Default time zone<select name="tz">${zoneOptions(d.tz)}</select></label>
@@ -1141,13 +1144,14 @@ async function dailyMailPage(body) {
           <table class="itable dm-table"><thead><tr><th>Name</th><th>Email</th><th>For the team of</th><th></th></tr></thead><tbody id="dmExtra">${d.alsoTo.map((x, i) => extraRow(x, i, d.managers)).join('')}</tbody></table>
           </div><div class="dm-acts" style="padding:0"><button type="button" class="btn sm" id="dmAdd">Add someone</button></div>
       </form>
-      <div class="st-form dm-acts"><button type="button" class="btn" id="dmRun">Send today’s emails now</button><span class="small muted">${d.last ? `Last sent for ${esc(d.last)}` : 'Not sent yet'}</span></div>
+      <div class="st-form dm-acts"><button type="button" class="btn" id="dmRun" title="To everyone, whatever their days">Send today’s emails now</button><span class="small muted">${d.last ? `Last sent for ${esc(d.last)}` : 'Not sent yet'}</span></div>
       <div class="st-foot" id="dmAllSaved">Saved as you change it.</div>
-      ${d.managers.length ? `<div class="st-form"><b>Each supervisor’s team</b><table class="itable dm-table"><thead><tr><th>Supervisor</th><th>Their team’s emails</th></tr></thead><tbody>${d.managers.map((m) => `<tr><td>${esc(m.name)}</td><td><label><input type="checkbox" data-mgr="${esc(m.id)}" ${m.teamMail ? 'checked' : ''}> On</label></td></tr>`).join('')}</tbody></table></div>` : ''}
+      ${d.managers.length ? `<div class="st-form"><b>Each supervisor’s team</b><table class="itable dm-table"><thead><tr><th>Supervisor</th><th>Their team’s emails</th><th>Fewest a week</th></tr></thead><tbody>${d.managers.map((m) => `<tr><td>${esc(m.name)}</td><td><label><input type="checkbox" data-mgr="${esc(m.id)}" ${m.teamMail ? 'checked' : ''}> On</label></td><td><select data-mgrmin="${esc(m.id)}" aria-label="Fewest emails a week for ${esc(m.name)}’s team">${minOptions(m.teamMin)}</select></td></tr>`).join('')}</tbody></table></div>` : ''}
     </section>`
     : '';
-  const mine = `<section class="panel st-panel" style="margin-bottom:16px"><div class="st-ph"><h2>Your time</h2></div>
-      <p class="st-note">Your daily email comes at this hour where you are. In the morning it lists what to do today; in the evening what to put right before you finish.</p>
+  const mine = `<section class="panel st-panel" style="margin-bottom:16px"><div class="st-ph"><h2>Your days and time</h2></div>
+      <p class="st-note">Your emails come on these days, at this hour where you are. In the morning it lists what to do today; in the evening what to put right before you finish.</p>
+      <div class="st-form" id="dmDays"></div>
       <form id="dmMe" class="st-form"><div class="row" style="gap:12px;flex-wrap:wrap">${placeFields(d.me, d.hour)}</div></form>
       <div class="st-foot" id="dmMeSaved">Saved as you change it.</div></section>`;
   const places = d.supervisor && d.team.length
@@ -1155,7 +1159,39 @@ async function dailyMailPage(body) {
       <p class="st-note">Each person’s time zone, location and the hour of their email. They are asked at their next sign-in too; what you set here is kept.</p>
       <div class="table-wrap"><table class="itable dm-table"><thead><tr><th>Person</th><th>Time zone</th><th>Location</th><th>Email at</th><th></th></tr></thead><tbody>${d.team.map((u) => `<tr data-place="${esc(u.id)}"><td><b>${esc(u.name)}</b></td><td><select name="tz">${zoneOptions(u.tz, true)}</select></td><td><input name="location" value="${esc(u.location)}" placeholder="City, country"></td><td><select name="mailHour">${hourOptions(u.mailHour, d.hour)}</select></td><td class="small muted" data-st></td></tr>`).join('')}</tbody></table></div></section>`
     : '';
-  body.innerHTML = `${SAVES}${mine}${team}${places}${admin}`;
+  // The fewest emails a week: the supervisor's for the team, and for one person when it differs.
+  const least = d.people.length
+    ? `<section class="panel st-panel" style="margin-top:16px"><div class="st-ph"><h2>How often</h2></div>
+      <p class="st-note">You set the fewest emails a week; within that, each person picks their own days in their profile. Until they pick, the emails come every working day.</p>
+      ${d.supervisor ? `<div class="st-form"><label class="field" style="max-width:320px">My team gets them<select id="dmMin">${minOptions(d.teamMin)}</select></label></div>` : ''}
+      <div class="table-wrap"><table class="itable dm-table" id="dmPeople"><thead><tr><th>Person</th><th>Supervisor</th><th>Fewest a week</th><th>Their days</th></tr></thead><tbody></tbody></table></div>
+      <div class="st-foot" id="dmMinSaved">Saved as you change it.</div></section>`
+    : '';
+  body.innerHTML = `${SAVES}${mine}${team}${least}${places}${admin}`;
+  mountMailDays($('#dmDays'));
+  const setMin = async (what) => {
+    const st = $('#dmMinSaved');
+    const r = await attempt(() => api('/daily-mail/minimum', { method: 'PUT', body: what }));
+    if (r) {
+      d.people = r.people;
+      if (st) st.textContent = 'All changes are saved ✓';
+    }
+    paintPeople();
+    return r;
+  };
+  const paintPeople = () => {
+    const tb = $('#dmPeople tbody');
+    if (!tb) return;
+    const at = document.activeElement?.dataset?.min;
+    tb.innerHTML = d.people.map((p) => `<tr><td data-label="Person"><b>${esc(p.name)}</b></td><td data-label="Supervisor">${esc(p.boss)}</td><td data-label="Fewest a week" data-v="${p.min}" data-sort="${p.min}"><select data-min="${esc(p.id)}" aria-label="Fewest emails a week for ${esc(p.name)}">${minOptions(p.own, `As the team (${p.teamMin === 5 ? 'every working day' : `at least ${p.teamMin}`})`)}</select></td><td data-label="Their days">${esc(daysText(p.days))}${p.picked ? '' : ' <span class="small muted">not picked yet</span>'}</td></tr>`).join('');
+    for (const s of tb.querySelectorAll('[data-min]')) s.addEventListener('change', () => setMin({ id: s.dataset.min, min: s.value === '' ? null : Number(s.value) }));
+    if (at) tb.querySelector(`[data-min="${CSS.escape(at)}"]`)?.focus();
+  };
+  paintPeople();
+  $('#dmMin')?.addEventListener('change', async (e) => {
+    if (await setMin({ min: Number(e.target.value) })) d.teamMin = Number(e.target.value);
+    else e.target.value = d.teamMin;
+  });
   autosave($('#dmMe'), async (f) => {
     const r = await api('/me', { method: 'PATCH', body: { prefs: { tz: f.tz.value || null, location: f.location.value, mailHour: f.mailHour.value === '' ? null : Number(f.mailHour.value) } } });
     if (r?.user) state.session.user = r.user;
@@ -1188,6 +1224,14 @@ async function dailyMailPage(body) {
   $('#dmRun').addEventListener('click', async () => {
     const r = await attempt(() => api('/daily-mail/run', { method: 'POST', body: {} }));
     if (r) toast(r.skipped ? `Not sent: ${r.skipped}` : `${r.sent} email${r.sent === 1 ? '' : 's'} sent${r.failed?.length ? `, ${r.failed.length} not sent (see Health, slow spots & backups)` : ''}`);
+  });
+  for (const s of body.querySelectorAll('[data-mgrmin]')) s.addEventListener('change', async () => {
+    const m = d.managers.find((x) => x.id === s.dataset.mgrmin);
+    if (await setMin({ managerId: m.id, min: Number(s.value) })) {
+      m.teamMin = Number(s.value);
+      if (m.id === state.session.user.id && $('#dmMin')) $('#dmMin').value = s.value;
+      toast('Saved');
+    } else s.value = m.teamMin;
   });
   for (const c of body.querySelectorAll('[data-mgr]')) c.addEventListener('change', async () => {
     const r = await attempt(() => api('/daily-mail/team', { method: 'PUT', body: { managerId: c.dataset.mgr, on: c.checked } }));

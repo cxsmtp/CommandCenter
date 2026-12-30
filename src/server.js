@@ -67,6 +67,7 @@ import { readable as auditReadable, merged as auditMerged } from './audit-view.j
 import { reportCard, targetOf, cleanTarget, quarterSpan } from './report-card.js';
 import { compliance as complianceOf, tenantCloseItem, GUIDE, guideStepOf, effectiveness as effectivenessOf, streak as streakStep, streakDays, badgesHeld, BADGES, EFFECTIVENESS_PARTS } from './effectiveness.js';
 import { seMail, summaryMail } from './daily-mail.js';
+import { cleanDays, cleanMin, daysWords, mailPlan } from './mail-days.js';
 import { flowView } from './flow.js';
 import { Updater, RESTART_CODE } from './updates.js';
 import { Audit } from './audit.js';
@@ -3203,7 +3204,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const cfg = dailyCfg();
       const mine = users.list().filter((u) => u.managerId === user.id && u.active !== false);
       const st = seStore();
-      return send(res, 200, { enabled: cfg.enabled !== false, hour: cfg.hour, tz: cfg.tz, weeklyOn: cfg.weeklyOn, alsoTo: can(user, 'settings.manage') ? cfg.alsoTo : [], admin: can(user, 'settings.manage'), supervisor: mine.length > 0, teamMail: user.prefs?.teamMail !== false, team: mine.map((u) => ({ id: u.id, name: u.name, tz: u.prefs?.tz ?? '', location: u.prefs?.location ?? '', mailHour: Number.isInteger(u.prefs?.mailHour) ? u.prefs.mailHour : null })), managers: can(user, 'settings.manage') ? users.list().filter((u) => users.list().some((x) => x.managerId === u.id)).map((u) => ({ id: u.id, name: u.name, teamMail: u.prefs?.teamMail !== false })) : [], last: st.last, lastWeek: st.lastWeek, me: { tz: user.prefs?.tz ?? '', location: user.prefs?.location ?? '', mailHour: Number.isInteger(user.prefs?.mailHour) ? user.prefs.mailHour : null }, mailReady: Boolean(mailer.configured || mailOwn().enabled), linksTo: publicUrl() || seenOrigin || '' });
+      return send(res, 200, { enabled: cfg.enabled !== false, hour: cfg.hour, tz: cfg.tz, weeklyOn: cfg.weeklyOn, alsoTo: can(user, 'settings.manage') ? cfg.alsoTo : [], admin: can(user, 'settings.manage'), supervisor: mine.length > 0, teamMail: user.prefs?.teamMail !== false, teamMin: cleanMin(user.prefs?.teamMailMin ?? null) ?? 5, people: mailPeople(user), team: mine.map((u) => ({ id: u.id, name: u.name, tz: u.prefs?.tz ?? '', location: u.prefs?.location ?? '', mailHour: Number.isInteger(u.prefs?.mailHour) ? u.prefs.mailHour : null })), managers: can(user, 'settings.manage') ? users.list().filter((u) => users.list().some((x) => x.managerId === u.id)).map((u) => ({ id: u.id, name: u.name, teamMail: u.prefs?.teamMail !== false, teamMin: cleanMin(u.prefs?.teamMailMin ?? null) ?? 5 })) : [], last: st.last, lastWeek: st.lastWeek, me: { tz: user.prefs?.tz ?? '', location: user.prefs?.location ?? '', mailHour: Number.isInteger(user.prefs?.mailHour) ? user.prefs.mailHour : null }, mailReady: Boolean(mailer.configured || mailOwn().enabled), linksTo: publicUrl() || seenOrigin || '' });
     }
     if (route === 'PUT /daily-mail') {
       need(user, 'settings.manage');
@@ -3221,6 +3222,43 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       db.write('settings', all);
       audit.record(user, 'settings', `Daily emails: ${all.dailyMail.enabled ? `on at ${all.dailyMail.hour}:00 in each person’s time zone (else ${tz})` : 'off'}; ${alsoTo.length} other recipient${alsoTo.length === 1 ? '' : 's'} of the summaries`);
       return send(res, 200, { ok: true });
+    }
+    // Each person's own days, at least as many as their supervisor asks for.
+    if (route === 'GET /me/mail-days') return send(res, 200, { ...planOf(users.get(user.id)), boss: users.get(user.managerId)?.name ?? '' });
+    if (route === 'PUT /me/mail-days') {
+      const days = cleanDays((await readBody(req)).days);
+      const { min } = planOf(users.get(user.id));
+      if (!days || days.length < min) throw fail(400, min >= 5 ? 'Your supervisor asks for these emails every working day.' : `Pick at least ${min} day${min === 1 ? '' : 's'} a week.`);
+      users.setMail(user.id, { mailDays: days });
+      audit.record(user, 'settings', `Their emails come ${daysWords(days)}`);
+      return send(res, 200, { ...planOf(users.get(user.id)), boss: users.get(user.managerId)?.name ?? '' });
+    }
+    // The fewest a week: a supervisor's for their team, or for one person below them (an Admin's for anyone).
+    if (route === 'PUT /daily-mail/minimum') {
+      const b = await readBody(req);
+      const min = cleanMin(b.min);
+      if (b.min !== null && b.min !== '' && min === null) throw fail(400, 'Choose from 1 to 5 a week.');
+      const said = (n) => (n === 5 ? 'every working day' : `at least ${n} a week`);
+      const before = new Map(users.list().map((u) => [u.id, planOf(u).min]));
+      if (b.id) {
+        const who = users.get(b.id);
+        if (!who || who.id === user.id || !users.isBelow(user, who.id)) throw fail(403, 'Only their supervisor or an Admin sets this.');
+        users.setMail(who.id, { mailMin: min });
+        audit.record(user, 'settings', `Emails to ${who.name}: ${min ? said(min) : 'the fewest a week as the team'}`);
+      } else {
+        const lead = b.managerId && b.managerId !== user.id ? (need(user, 'settings.manage'), users.get(b.managerId)) : user;
+        if (!lead) throw fail(404, 'No such person.');
+        if (!min) throw fail(400, 'Choose from 1 to 5 a week.');
+        if (!users.list().some((u) => u.managerId === lead.id)) throw fail(400, 'Only a supervisor (someone people report to) sets this for their team.');
+        users.setMail(lead.id, { teamMailMin: min });
+        audit.record(user, 'settings', `Emails to ${lead.id === user.id ? 'their' : `${lead.name}’s`} team: ${said(min)}`);
+      }
+      // Told to those it changes something for: what is asked, and that the days are theirs to pick.
+      for (const u of users.list()) {
+        const p = planOf(u);
+        if (u.active !== false && u.id !== user.id && p.min !== before.get(u.id)) notices.add(u.id, { kind: 'mail', text: p.min === 5 ? `${user.name} asks for your Kendra emails every working day` : `${user.name} asks for your Kendra emails ${said(p.min)}: pick your days in Settings → Your profile & look` });
+      }
+      return send(res, 200, { ok: true, people: mailPeople(user) });
     }
     if (route === 'PUT /daily-mail/team') {
       const b = await readBody(req);
@@ -3241,14 +3279,14 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         if (!se || !users.visibleIds(user).has(se.id)) throw fail(404, 'No such person.');
         const t = seToday(se);
         const boss = users.get(se.managerId);
-        return send(res, 200, seMail({ se, from: boss?.name ?? '', org, povs: t.povs, streak: { days: streakDays(st.streaks[se.id], day), best: st.streaks[se.id]?.best ?? 0 }, earned: [], portfolioLink: linkTo('dashboard'), when: whenOf(hourOf(se)) }));
+        return send(res, 200, seMail({ se, from: boss?.name ?? '', org, povs: t.povs, streak: { days: streakDays(st.streaks[se.id], day), best: st.streaks[se.id]?.best ?? 0 }, earned: [], portfolioLink: linkTo('dashboard'), when: whenOf(hourOf(se)), days: planOf(se).days }));
       }
       const bossId = url.searchParams.get('id') || user.id;
       if (bossId !== user.id && !can(user, 'settings.manage')) throw fail(403, 'Only your own team.');
       const ses = sesNow().filter((u) => u.managerId === bossId).map((u) => seToday(u));
       if (!ses.length) throw fail(400, 'Nobody who reports to you carries a POV yet.');
       const weekFrom = Object.keys(st.days).filter((d) => d <= day).sort().slice(-5)[0] ?? day;
-      return send(res, 200, summaryMail({ to: users.get(bossId), org, ses: summaryFor(st, ses, { weekly: kind === 'weekly', day }), weekly: kind === 'weekly', day, weekFrom, insightsLink: linkTo('insights'), when: whenOf(hourOf(users.get(bossId))) }));
+      return send(res, 200, summaryMail({ to: users.get(bossId), org, ses: summaryFor(st, ses, { weekly: kind === 'weekly', day }), weekly: kind === 'weekly', day, weekFrom, insightsLink: linkTo('insights'), when: whenOf(hourOf(users.get(bossId))), days: planOf(users.get(bossId)).days }));
     }
     if (route === 'POST /daily-mail/run') {
       need(user, 'settings.manage');
@@ -4557,6 +4595,16 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   const dailyCfg = () => ({ enabled: true, hour: 8, tz: process.env.TZ || 'UTC', weeklyOn: 5, alsoTo: [], ...(settings().dailyMail ?? {}) });
   const tzOf = (u) => (u?.prefs?.tz && validZone(u.prefs.tz) ? u.prefs.tz : dailyCfg().tz);
   const hourOf = (u) => (Number.isInteger(u?.prefs?.mailHour) ? u.prefs.mailHour : dailyCfg().hour);
+  /** The days a person's emails come on, and the fewest a week their supervisor asks for. */
+  const planOf = (u) => mailPlan(u, u?.managerId ? users.get(u.managerId) : null);
+  /** Everyone below a person (for an Admin, everyone with a supervisor), with their days and the fewest asked of them. */
+  const mailPeople = (who) => users.list()
+    .filter((u) => u.active !== false && u.id !== who.id && u.managerId && users.isBelow(who, u.id))
+    .map((u) => {
+      const p = planOf(u);
+      return { id: u.id, name: u.name, boss: users.get(u.managerId)?.name ?? '', days: p.days, picked: Boolean(p.own), min: p.min, own: p.minFrom === 'person' ? p.min : null, teamMin: cleanMin(users.get(u.managerId)?.prefs?.teamMailMin ?? null) ?? 5 };
+    })
+    .sort((a, b) => a.boss.localeCompare(b.boss) || a.name.localeCompare(b.name));
   const whenOf = (hour) => (hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : 'evening');
   const clockIn = (tz, t = Date.now()) => {
     const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23', weekday: 'short' }).formatToParts(new Date(t)).map((x) => [x.type, x.value]));
@@ -4729,6 +4777,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     // Before 1.0.154 one email went to everyone at once: the day it went counts as sent for all, so nobody gets two.
     const legacy = kept.sent ? null : kept.last;
     const st = { ...kept, sent: kept.sent ?? {} };
+    // A person's emails come on their days; a supervisor's weekly summary on its own day, whatever theirs are.
+    const onDay = (who, c) => Boolean(force) || !who || planOf(who).days.includes(c.weekday);
     const due = (key, who) => {
       const c = clockIn(tzOf(who), now);
       const ok = force || ((st.sent[key] ?? legacy) !== c.day && c.hour >= hourOf(who) && c.weekday !== 0 && c.weekday !== 6);
@@ -4759,8 +4809,17 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       st.last = c.day > (st.last ?? '') ? c.day : st.last;
       changed = true;
       if (!cfg.enabled || !ready || !teamMailOn(se) || !canMail(se)) continue;
+      // Not one of their days: the check and the streak are kept; a badge earned today is told in the next email.
+      if (!onDay(se, c)) {
+        if (earned.length) (st.untold ??= {})[se.id] = [...(st.untold?.[se.id] ?? []), ...earned.map((bd) => bd.key)];
+        continue;
+      }
+      if (st.untold?.[se.id]) {
+        earned = [...BADGES.filter((bd) => st.untold[se.id].includes(bd.key)), ...earned];
+        delete st.untold[se.id];
+      }
       const boss = users.get(se.managerId);
-      const msg = seMail({ se, from: boss?.name ?? '', org, povs: t.povs, streak: { days: streakDays(st.streaks[se.id], c.day), best: st.streaks[se.id]?.best ?? 0 }, earned, portfolioLink: linkTo('dashboard'), when: whenOf(hourOf(se)) });
+      const msg = seMail({ se, from: boss?.name ?? '', org, povs: t.povs, streak: { days: streakDays(st.streaks[se.id], c.day), best: st.streaks[se.id]?.best ?? 0 }, earned, portfolioLink: linkTo('dashboard'), when: whenOf(hourOf(se)), days: planOf(se).days });
       try {
         await deliver({ to: se.email, from: boss && canMail(boss) ? boss : null, msg });
         sent += 1;
@@ -4790,12 +4849,14 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       changed = true;
       if (!cfg.enabled || !ready || !canMail(x.to)) continue;
       const weekly = c.weekday === cfg.weeklyOn || force === 'weekly';
+      const daily = onDay(x.who, c);
+      if (!daily && !weekly) continue;
       if (weekly) st.lastWeek = c.day;
       const ses = x.list.map(todayOf);
       const weekFrom = Object.keys(st.days).filter((d) => d <= c.day).sort().slice(-5)[0] ?? c.day;
       const when = whenOf(hourOf(x.who));
-      for (const isWeekly of weekly ? [false, true] : [false]) {
-        const msg = summaryMail({ to: x.to, org, ses: summaryFor(st, ses, { weekly: isWeekly, day: c.day, now }), weekly: isWeekly, day: c.day, weekFrom, insightsLink: linkTo('insights'), when });
+      for (const isWeekly of [...(daily ? [false] : []), ...(weekly ? [true] : [])]) {
+        const msg = summaryMail({ to: x.to, org, ses: summaryFor(st, ses, { weekly: isWeekly, day: c.day, now }), weekly: isWeekly, day: c.day, weekFrom, insightsLink: linkTo('insights'), when, days: x.who ? planOf(x.who).days : null });
         try {
           await deliver({ to: x.to.email, from: null, msg });
           sent += 1;
@@ -5385,7 +5446,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     monitor.stop();
     clearInterval(hourly);
   });
-  return { server, errorLog, runDrill, db, users, opps, catalog, monitor, mailer, firstAdmin, weeklyDrafts, noticeSweep, notices, updater, audit, trail, backups: backupStore, watchdog };
+  return { server, errorLog, runDrill, dailyMails, db, users, opps, catalog, monitor, mailer, firstAdmin, weeklyDrafts, noticeSweep, notices, updater, audit, trail, backups: backupStore, watchdog };
 }
 
 /**

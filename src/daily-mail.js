@@ -4,6 +4,7 @@
  * summary of their SEs' day (and, on the last working day of the week, of their week). Text and HTML, both short.
  */
 import { BADGES } from './effectiveness.js';
+import { daysWords } from './mail-days.js';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const first = (name) => String(name ?? '').trim().split(/\s+/)[0] || 'there';
@@ -34,12 +35,12 @@ export function nextBadge(days) {
  * The SE's email. `povs` is [{ id, customer, link, items: [{ text, action, link }] }] (only those with something to
  * do when any has); `streak` { days, best }; `earned` the badges reached today; `from` the supervisor's name.
  */
-export function seMail({ se, from, org, povs, streak = { days: 0, best: 0 }, earned = [], score = null, portfolioLink = '', when = 'evening' }) {
+export function seMail({ se, from, org, povs, streak = { days: 0, best: 0 }, earned = [], score = null, portfolioLink = '', when = 'evening', days = null }) {
   const am = when === 'morning';
   const todo = povs.filter((p) => p.items.length);
   const n = todo.reduce((t, p) => t + p.items.length, 0);
   const sign = from ? `${from}` : org;
-  const foot = `Sent ${am ? 'at the start' : when === 'afternoon' ? 'in the afternoon' : 'at the end'} of each working day by ${esc(org)}${from ? ` for ${esc(from)}` : ''}. Your supervisor can turn these emails off for their team.`;
+  const foot = `Sent ${am ? 'at the start' : when === 'afternoon' ? 'in the afternoon' : 'at the end'} of ${daysWords(days).replace(/^each (?!working)/, '')} by ${esc(org)}${from ? ` for ${esc(from)}` : ''}. Pick your days in Settings → Your profile & look. Your supervisor can turn these emails off for their team.`;
   if (n) {
     const subject = `${am ? 'Today: ' : ''}${plural(n, 'thing')} to update on ${todo.length === 1 ? todo[0].customer : `${todo.length} POVs`}${am ? '' : ' today'}`;
     const text = [
@@ -108,7 +109,7 @@ ${portfolioLink ? `<p style="margin:0 0 12px">${button(portfolioLink, 'Open your
  * The supervisor's summary. `ses` is [{ name, ok, items, schedule: { ok, n }, streak, badges, running, late, povs:
  * [{ customer, link, items }] }]; `weekly` adds { days, okDays } for each SE and says the week.
  */
-export function summaryMail({ to, org, ses, weekly = false, day, insightsLink = '', weekFrom = '', when = 'evening' }) {
+export function summaryMail({ to, org, ses, weekly = false, day, insightsLink = '', weekFrom = '', when = 'evening', days = null }) {
   const am = when === 'morning';
   const okCount = ses.filter((s) => (weekly ? s.okDays === s.days && s.days : s.ok)).length;
   const subject = weekly ? `Your team’s week: ${okCount} of ${ses.length} SEs kept every POV up to date` : `Your team ${am ? 'this morning' : 'today'}: ${okCount} of ${ses.length} SEs up to date`;
@@ -158,7 +159,7 @@ ${
         .join('')
 }
 ${insightsLink ? `<p style="margin:18px 0 0">${button(insightsLink, 'Open Insights')}</p>` : ''}`,
-    `Sent by ${esc(org)} ${am ? 'at the start' : when === 'afternoon' ? 'in the afternoon' : 'at the end'} of each working day${weekly ? ', and each week' : ''} to the SEs’ supervisor. You can turn these emails off for your team in Settings → Daily emails.`,
+    `Sent by ${esc(org)} ${am ? 'at the start' : when === 'afternoon' ? 'in the afternoon' : 'at the end'} of ${daysWords(days).replace(/^each (?!working)/, '')}${weekly ? ', and each week' : ''} to the SEs’ supervisor. You can turn these emails off for your team in Settings → Daily emails.`,
   );
   return { subject, text, html };
 }

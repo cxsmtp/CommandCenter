@@ -2,6 +2,11 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.258 · 2026-12-30
+
+- **Each person picks the days their Kendra emails come**, on Your profile & look (or Daily emails): every working day, every other day, or any days that suit them. A supervisor sets the fewest a week for the team, and for one person when it should differ (Settings → Daily emails → How often); nobody can go below it. Until a supervisor lowers it, everyone keeps getting them every working day, as before.
+- The daily check, the streaks and the badges still count every working day; a badge earned on a day without an email is in the next one. A supervisor's weekly summary always comes on its day.
+
 ## 1.0.257 · 2026-12-29
 
 - **Troubleshoot one POV's Salesforce data.** On a POV's SFDC data tab, "Troubleshoot this POV's data" reads the POV and MEDDIC reports for that opportunity in one go, says what is missing and why (no row, no POC task, no task ID, an old read, a POV that is over), and downloads it all as one file: a summary with each field in Salesforce and in Kendra, what is on the screen, what Kendra holds, Kendra's log for the POV, and both reports as they came. Nothing on the POV is changed.

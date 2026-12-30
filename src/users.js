@@ -229,6 +229,20 @@ export class Users {
     if (manager && role !== 'admin' && ROLES[manager.role].level >= ROLES[role].level && manager.role !== 'admin') throw fail(400, `A ${ROLES[role].label} cannot report to a ${ROLES[manager.role].label}.`);
   }
 
+  /** Their email days (their own pick) or the fewest a week a supervisor asks for: the server checks who may. */
+  setMail(id, patch) {
+    const all = this.#all();
+    const user = all.find((u) => u.id === id);
+    if (!user) throw fail(404, 'No such person.');
+    user.prefs = { ...user.prefs };
+    for (const k of ['mailDays', 'mailMin', 'teamMailMin']) if (k in patch) {
+      if (patch[k] === null) delete user.prefs[k];
+      else user.prefs[k] = patch[k];
+    }
+    this.#save(all);
+    return publicUser(user);
+  }
+
   update(actor, id, changes) {
     const all = this.#all();
     const user = all.find((u) => u.id === id);
