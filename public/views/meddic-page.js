@@ -81,7 +81,7 @@ export async function meddicPage(body) {
           </ol>
           <details><summary class="small">Texts for the store listing</summary><pre class="small" style="white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;margin:6px 0 0">Single purpose: Lets the Kendra POV command center read Salesforce report exports with the user's own Salesforce sign-in, so POV data in Kendra matches Salesforce.
 
-Description: The Kendra Salesforce helper fetches Salesforce report exports (export=1 links on *.my.salesforce.com and *.lightning.force.com) when the user presses "Read everything from Salesforce" in Kendra, and once an hour while Kendra is open (never opening a sign-in then), and hands the files to that Kendra page. It reads nothing else. Sign-ins and verification codes are entered only on Salesforce's own page; the helper never sees or stores them.
+Description: The Kendra Salesforce helper fetches Salesforce report exports (export=1 links on *.my.salesforce.com and *.lightning.force.com) when the user presses "Read everything from Salesforce" in Kendra, and once an hour while an Admin has Kendra open (never opening a sign-in then), and hands the files to that Kendra page. It reads nothing else. Sign-ins and verification codes are entered only on Salesforce's own page; the helper never sees or stores them.
 
 Permission "scripting": reads the title and text of the Salesforce tab the helper opened, to tell whether Salesforce is asking for a sign-in or a verification code; and puts the helper back into open Kendra tabs after an update.
 Permission "downloads": cancels the copy of the report Salesforce downloads in that tab, so no copy is left in the Downloads folder.
@@ -223,7 +223,8 @@ Remote code: none. Data: report files go only to the Kendra page that asked; not
     const p = body.querySelector('#sfAuto');
     if (!p) return;
     if (!helper()) return void (p.textContent = '');
-    if (older(helper(), QUIET_HELPER)) p.innerHTML = `⚡ Helper ${esc(QUIET_HELPER)} reads faster, and by itself every hour while Kendra is open. ${fromStore() ? 'Chrome updates it once it is published in the store.' : '<a href="/api/salesforce/helper.zip" download>Download it</a>, unzip it over the old folder, press ↻ on it in <code>chrome://extensions</code>.'}`;
+    if (older(helper(), QUIET_HELPER)) p.innerHTML = `⚡ Helper ${esc(QUIET_HELPER)} reads faster${d.isAdmin ? ', and by itself every hour while you have Kendra open' : ''}. ${fromStore() ? 'Chrome updates it once it is published in the store.' : '<a href="/api/salesforce/helper.zip" download>Download it</a>, unzip it over the old folder, press ↻ on it in <code>chrome://extensions</code>.'}`;
+    else if (!d.isAdmin) p.textContent = '';
     else p.innerHTML = d.auto?.state === 'signin' ? '🔑 The hourly read waits for your Salesforce sign-in: press Read once.' : `🔄 Also reads by itself every hour while Kendra is open${d.auto?.at ? ` · last ${esc(when(d.auto.at))}` : ''}`;
   };
   autoLine();

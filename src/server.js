@@ -1722,6 +1722,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       // Brought in by an Admin or a manager only: what comes from Salesforce is trusted (the MEDDIC gate reads it).
       if (!readsSalesforce(user)) throw fail(403, 'Salesforce data is brought in by an Admin or a manager (Get Salesforce data).');
       const buf = await readRaw(req, 15 * 1048576);
+      if (req.headers['x-auto-read'] === '1' && user.role !== 'admin') throw fail(403, 'Only an Admin’s Kendra reads Salesforce by itself.');
       const r = await importReport(buf, { source: 'file', name: text(decodeURIComponent(req.headers['x-file-name'] ?? 'report'), 200), type: String(req.headers['content-type'] ?? ''), auto: req.headers['x-auto-read'] === '1' }, user);
       // A quiet read an hour: recorded when it changed something.
       const auto = req.headers['x-auto-read'] === '1';
@@ -1731,10 +1732,11 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       sfTrail(readLog(decodeURIComponent(req.headers['x-file-name'] ?? 'report'), buf.length, r));
       return send(res, 200, r);
     }
-    // The read Kendra does by itself in the browser of an Admin or a manager who has it open: one an hour for each, in one
+    // The read Kendra does by itself in the browser of an Admin who has it open: one an hour for each, in one
     // tab. `done`: how it went, for the page and the Salesforce log.
     if (route === 'POST /salesforce/auto') {
-      if (!readsSalesforce(user)) throw fail(403, 'Salesforce data is brought in by an Admin or a manager.');
+      // Admins only: a manager's Kendra reads when they press Read, never by itself.
+      if (user.role !== 'admin') return send(res, 200, { go: false });
       const b = await readBody(req);
       const all = db.read('sfauto', {});
       const at = new Date().toISOString();

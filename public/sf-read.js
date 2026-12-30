@@ -2,7 +2,7 @@
 // Kendra too), then the POV and MEDDIC reports side by side, each file brought into Kendra as soon as it is there.
 // Used by Get Salesforce data and by the quiet read Kendra does by itself while it is open (never asks for a sign-in
 // or a verification code: it stops, and the next press does).
-import { api, can, state } from './core.js';
+import { api, state } from './core.js';
 import { helper, older, viaHelper } from './sf-helper-client.js';
 
 /** The helper that fetches files side by side and can read quietly. */
@@ -87,11 +87,11 @@ export async function readAll(d, { quiet = false, note = () => {}, onMsg = () =>
   }
 }
 
-/** Every few minutes Kendra asks its server whether a read is due (one an hour for each person), and does it quietly. */
+/** Every few minutes Kendra asks its server whether a read is due (Admins only, one an hour for each), and does it quietly. */
 export function startAutoRead() {
   const look = async () => {
     const s = state.session;
-    if (!s?.user || s.viewing || !can('opps.edit.team') || running || !helper() || older(helper(), QUIET_HELPER)) return;
+    if (!s?.user || s.viewing || s.user.role !== 'admin' || running || !helper() || older(helper(), QUIET_HELPER)) return;
     const say = (body) => api('/salesforce/auto', { method: 'POST', body });
     try {
       if (!(await say({})).go) return;

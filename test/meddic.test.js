@@ -900,3 +900,16 @@ test('the read Kendra does by itself: one an hour for each person, held with the
   await auto(povRow({ Status: 'Completed' }));
   assert.equal(app.db.read('povlog', {})[oppId].length, before[1] + 1);
 });
+
+test('only an Admin’s Kendra reads by itself: a manager’s never does, and still reads when they press', async () => {
+  const lead = (await call('/users', 'POST', { email: 'lee.lead@northwind.example', name: 'Lee Lead', role: 'team_lead', password: 'a-long-password-123' })).body.user;
+  await call('/users', 'POST', { email: 'noa.se@northwind.example', name: 'Noa Se', role: 'associate', managerId: lead.id, password: 'a-long-password-123' });
+  const login = await fetch(`${base}/login`, { method: 'POST', headers: H, body: JSON.stringify({ email: 'lee.lead@northwind.example', password: 'a-long-password-123' }) });
+  const h = { ...H, Cookie: login.headers.get('set-cookie')?.split(';')[0] };
+  const auto = await fetch(`${base}/salesforce/auto`, { method: 'POST', headers: h, body: '{}' });
+  assert.equal((await auto.json()).go, false);
+  const bring = (x) => fetch(`${base}/salesforce/import`, { method: 'POST', headers: { ...h, 'Content-Type': 'application/octet-stream', 'X-File-Name': 'POV%20report.csv', ...x }, body: csv([POV_HEAD, povRow()]) });
+  assert.equal((await bring({ 'X-Auto-Read': '1' })).status, 403);
+  const pressed = await bring({});
+  assert.equal(pressed.status, 200, await pressed.text());
+});
