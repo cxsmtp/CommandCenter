@@ -111,8 +111,6 @@ export function gaps(opp, row, { facts = null, people = null, catalog = null, no
     else if (pov && opp.endDate && closeDate < opp.endDate) add('warn', 'sf-close', `Salesforce closes on ${closeDate}, before the POV ends on ${opp.endDate}`, 'Align the close date and the POV plan');
   }
   if (!opp.sharepointUrl && ['pov', 'completed'].includes(opp.stage)) add('info', 'sharepoint', 'No SharePoint site linked', 'Add the site’s link');
-  const overdue = (opp.tasks ?? []).filter((t) => !t.done && t.due && Date.parse(`${t.due}T23:59:59Z`) < now);
-  if (overdue.length) add('warn', 'tasks', `${overdue.length} overdue task${overdue.length > 1 ? 's' : ''}: ${overdue.slice(0, 2).map((t) => t.title).join(', ')}`, 'Close or re-date them');
   if (opp.stage === 'completed' && !opp.povResult) add('warn', 'result', 'The POV is complete but not marked successful or not', 'Record the result');
   if (row.creditPool && row.value?.backlog?.toTriage && row.creditPool.size === null && pov) add('info', 'pool', `${row.value.backlog.toTriage} findings could be triaged by AI, but no credit pool is set`, 'A manager sets the POV’s credit pool');
   const order = { bad: 0, warn: 1, info: 2 };

@@ -181,6 +181,35 @@ test('a manager’s note on a POV: written by the SE’s manager, done by the SE
   assert.equal((await call('tl', `${base}/${id}`, { method: 'DELETE' })).status, 200);
 });
 
+test('updates: what the SE writes is on their manager’s to-do until read; nothing written before is asked for', async () => {
+  const at = `/api/opportunities/${ids.alpha}`;
+  const unread = async () => (await call('tl', '/api/todo')).body.reviews.filter((p) => p.id === ids.alpha).flatMap((p) => p.updates);
+  assert.deepEqual(await unread(), []);
+  const badge = (await call('tl', '/api/guide')).body.reviews;
+  assert.equal((await call('se1', `${at}/notes`, { method: 'POST', body: { text: 'First scans done, the team liked the triage' } })).status, 200);
+  const [u] = await unread();
+  assert.equal(u.text, 'First scans done, the team liked the triage');
+  assert.equal((await call('tl', '/api/guide')).body.reviews, badge + 1, 'counted in the menu');
+  assert.ok((await call('tl', '/api/notices')).body.items.some((n) => n.kind === 'update' && /First scans done/.test(n.text)), 'and told in the bell');
+  assert.deepEqual((await call('se1', '/api/todo')).body.reviews, [], 'the SE has nothing to read');
+  assert.equal((await call('se1', `${at}/updates/${u.id}/reviewed`, { method: 'POST', body: {} })).status, 403, 'not read on their own behalf');
+  assert.equal((await call('tl', `${at}/updates/${u.id}/reviewed`, { method: 'POST', body: {} })).status, 200);
+  assert.deepEqual(await unread(), []);
+  assert.ok((await call('se1', '/api/notices')).body.items.some((n) => n.kind === 'update-read'));
+  // What the manager asks, done by the SE, comes back to be read; reopened, it does not wait.
+  const ask = (await call('tl', `${at}/manager-notes`, { method: 'POST', body: { text: 'Book the readout' } })).body.note;
+  await call('se1', `${at}/manager-notes/${ask.id}`, { method: 'PATCH', body: { done: true, reply: 'Thursday 10:00' } });
+  assert.match((await unread())[0].text, /^Thursday 10:00/);
+  await call('se1', `${at}/manager-notes/${ask.id}`, { method: 'PATCH', body: { done: false } });
+  assert.deepEqual(await unread(), []);
+  // A manager's own note is not something to review, and a review cannot be sent in with the note.
+  await call('tl', `${at}/notes`, { method: 'POST', body: { text: 'Seen with the customer', review: { open: true } } });
+  assert.deepEqual(await unread(), []);
+  const opp = (await call('tl', at)).body.opportunity;
+  for (const n of opp.notes) await call('tl', `${at}/notes/${n.id}`, { method: 'DELETE' });
+  await call('tl', `${at}/manager-notes/${ask.id}`, { method: 'DELETE' });
+});
+
 test('ACV: typed in US dollars as 120K, $1.2M or 120,000, kept in dollars, on the Portfolio and in Insights', async () => {
   const at = `/api/opportunities/${ids.alpha}`;
   assert.equal((await call('se1', at, { method: 'PATCH', body: { acv: '120K' } })).body.opportunity.acv, 120000);
@@ -1931,7 +1960,7 @@ test('the quick guide counts what each step needs on the person’s own POVs, fr
   const g = (await call('se1', '/api/guide')).body;
   assert.ok(g.povs >= 1);
   const keys = g.steps.map((s) => s.key);
-  for (const k of ['setup', 'meet', 'manager', 'dates', 'tasks', 'close']) assert.ok(keys.includes(k), k);
+  for (const k of ['setup', 'meet', 'manager', 'dates', 'close']) assert.ok(keys.includes(k), k);
   const total = g.steps.reduce((t, s) => t + s.count, 0);
   const { compliance } = await import('../src/effectiveness.js');
   assert.ok(total >= 0);

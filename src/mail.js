@@ -8,7 +8,7 @@ import nodemailer from 'nodemailer';
 import MailComposer from 'nodemailer/lib/mail-composer/index.js';
 import { randomUUID } from 'node:crypto';
 import { fail, text, email as cleanEmail } from './db.js';
-import { STAGES, CRITERION_STATUS, SESSION_TYPES, progressOf, statusText, demoText } from './opportunities.js';
+import { STAGES, CRITERION_STATUS, SESSION_TYPES, progressOf, statusText, demoText, nextStepsOf } from './opportunities.js';
 import { CATEGORIES } from './catalog.js';
 
 const daysTo = (date, now = Date.now()) => Math.round((Date.parse(`${String(date).slice(0, 10)}T00:00:00Z`) - Date.parse(`${new Date(now).toISOString().slice(0, 10)}T00:00:00Z`)) / 86_400_000);
@@ -131,7 +131,7 @@ ${tenantLine}
 ${statusLines() || 'No success criteria yet.'}
 
 Next
-${bullet((opp.tasks ?? []).filter((t) => !t.done).slice(0, 6).map((t) => `${t.title}${t.due ? ` (by ${fmtDate(t.due)})` : ''}`)) || '  • —'}
+${bullet(nextStepsOf(opp).slice(0, 6)) || '  • —'}
 ${via ? `\nCould you share this with ${opp.customer}, and tell me how it is going on their side: what they have tried, what is in their way, and anything they asked?\n` : ''}${sign}`,
       };
     case 'completion':
@@ -144,7 +144,7 @@ ${via ? `\nCould you share this with ${opp.customer}, and tell me how it is goin
 Thank you for ${via ? `running the POV with ${opp.customer}` : 'the POV'}. ${p.met} of ${p.total} success criteria were met${p.must ? `, including ${p.mustMet} of the ${p.must} must-haves` : ''}.
 
 ${statusLines()}
-${opp.summary ? `\nSummary\n${opp.summary}\n` : ''}${opp.sharepointUrl ? `\nThe full report and supporting documents: ${opp.sharepointUrl}\n` : ''}
+${opp.sharepointUrl ? `\nThe full report and supporting documents: ${opp.sharepointUrl}\n` : ''}
 ${sign}`,
       };
     default:

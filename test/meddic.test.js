@@ -300,7 +300,6 @@ test('what the SE should update in Salesforce: toolchain, success criteria, tech
     toolchain: { scm: { tools: ['GitHub', 'GitLab'] }, ide: { tools: ['VS Code'] }, languages: 'Java, Go' },
     criteria: [{ priority: 'must', status: 'met' }, { priority: 'must', status: 'met' }, { priority: 'nice', status: 'not_met' }],
     sessions: [{ date: '2026-12-15', title: 'Check-in call', did: 'Scanned 12 repositories, triaged the top findings with the team.', ourNext: 'Show the SCA results' }],
-    tasks: [{ title: 'Send the API guide', done: false }, { title: 'Old', done: true }],
     salesforce: { scm: 'GitHub', ide: 'Visual Studio Code', bugTracking: '', build: '', languages: 'Java', successMet: '', techStatus: '8Dec26JM: POV started' },
   };
   const u = Object.fromEntries(sfUpdatesOf(opp, { ownerName: 'Jordan Mills', now }).map((x) => [x.key, x]));
@@ -308,7 +307,7 @@ test('what the SE should update in Salesforce: toolchain, success criteria, tech
   assert.equal(u['tool-ide'], undefined, 'VS Code is Visual Studio Code: already there');
   assert.equal(u['tool-languages'].kendra, 'Java; Go');
   assert.equal(u.success.kendra, 'Yes');
-  assert.match(u.tech.kendra, /^Demo🕓 POV🕓 APMA🕓 CONF✅ FTR🕓 AI🕓 DA🕓\n15 Dec 26 – JM Scanned 12 repositories, triaged the top findings with the team\. Next: Show the SCA results; Send the API guide\.\n8Dec26JM: POV started$/);
+  assert.match(u.tech.kendra, /^Demo🕓 POV🕓 APMA🕓 CONF✅ FTR🕓 AI🕓 DA🕓\n15 Dec 26 – JM Scanned 12 repositories, triaged the top findings with the team\. Next: Show the SCA results\.\n8Dec26JM: POV started$/);
   // Salesforce up to date: nothing to do.
   const done = { ...opp, salesforce: { scm: 'GitHub; GitLab', ide: 'Visual Studio Code', languages: 'Java; Go', successMet: 'Yes', techStatus: 'Demo🕓 POV🕓 APMA🕓 CONF✅ FTR🕓 AI🕓 DA🕓\n16Dec26JM: all good' } };
   assert.deepEqual(sfUpdatesOf(done, { ownerName: 'Jordan Mills', now }), []);

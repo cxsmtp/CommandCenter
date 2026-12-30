@@ -11,6 +11,8 @@ import { aiTab, wireAiTab } from './ai-tab.js';
 import { lmzTab, mountLmz } from './lmz-tab.js';
 import { sfdcTab, mountSfdc } from './sfdc-tab.js';
 import { guardTab, mountGuard } from './guard-tab.js';
+import { updatesPanel, wireUpdates, focusUpdates } from './updates.js';
+import { helpButton, TAB_HELP } from '../help.js';
 import { getCatalog, capabilityPicker } from './new-opportunity.js';
 
 const TABS = [
@@ -21,7 +23,7 @@ const TABS = [
   ['guard', 'CG'],
   ['sfdc', 'SFDC data'],
   ['ai', 'AI & value'],
-  ['notes', 'Notes & tasks'],
+  ['notes', 'Sessions'],
   ['email', 'Customer'],
   ['report', 'Results'],
 ];
@@ -68,7 +70,7 @@ export async function renderOpportunity(main, id, tab, { crumbs, drawer = null }
       </div>
       <div class="actions">${next ? `<button class="btn primary" data-next="${next.key}">${esc(next.label)}</button>` : ''}${d.canEdit && o.stage !== 'cancelled' && !['won', 'lost'].includes(o.stage) && (o.tenant || ['pov', 'completed', 'on_hold'].includes(o.stage)) ? '<button class="btn" data-act="cancel-pov">Cancel POV</button>' : ''}${d.canEdit ? '<button class="btn" data-act="edit">Edit</button><button class="btn ghost" data-act="opp-menu" aria-label="More">•••</button>' : '<span class="badge">View only</span>'}</div>
     </div>
-    <div class="tabs" role="tablist">${tabsInOrder().map(([k, label]) => `<button role="tab" aria-selected="${k === active}" data-tab="${k}">${label}${k === 'criteria' && r.progress.total ? ` <span class="muted">${r.progress.met}/${r.progress.total}</span>` : ''}${k === 'tenant' && r.live ? ` <span class="dot ${r.live.health}"></span>` : ''}</button>`).join('')}${state.session.user.role === 'admin' && !state.session.viewing ? '<button type="button" class="btn ghost small tabs-arrange" data-act="arrange-tabs" title="Arrange the tabs for everyone (Admin)" aria-label="Arrange tabs">⇄</button>' : ''}</div>
+    <div class="tabs" role="tablist">${tabsInOrder().map(([k, label]) => `<button role="tab" aria-selected="${k === active}" data-tab="${k}">${label}${k === 'criteria' && r.progress.total ? ` <span class="muted">${r.progress.met}/${r.progress.total}</span>` : ''}${k === 'tenant' && r.live ? ` <span class="dot ${r.live.health}"></span>` : ''}</button>`).join('')}${TAB_HELP[active] ? helpButton(...TAB_HELP[active]) : ''}${state.session.user.role === 'admin' && !state.session.viewing ? '<button type="button" class="btn ghost small tabs-arrange" data-act="arrange-tabs" title="Arrange the tabs for everyone (Admin)" aria-label="Arrange tabs">⇄</button>' : ''}</div>
     <div id="tabBody">${VIEWS[active](d)}</div>`;
 
   for (const b of $$('[data-tab]', main)) b.addEventListener('click', () => (location.hash = tabHref(b.dataset.tab)));
@@ -99,15 +101,6 @@ export async function renderOpportunity(main, id, tab, { crumbs, drawer = null }
   main.querySelector('[data-act="cancel-pov"]')?.addEventListener('click', cancelPov);
   main.querySelector('[data-act="edit"]')?.addEventListener('click', () => editAll());
   WIRES[active]?.(main, d);
-  on(main, '[data-sf-log]', async (b) => {
-    b.disabled = true;
-    const r = await attempt(() => api(`/opportunities/${oid()}/salesforce/log`, { method: 'POST', body: { kind: b.dataset.sfLog, itemId: b.dataset.item || undefined } }));
-    b.disabled = false;
-    if (r) {
-      toast('Sent to Salesforce');
-      rerender();
-    }
-  });
 }
 
 // ——— Salesforce: the figures from the latest report, and logging to Salesforce ———
@@ -115,14 +108,11 @@ export async function renderOpportunity(main, id, tab, { crumbs, drawer = null }
 const usdAcv = (sf) => ((sf?.acvNew || 0) + (sf?.acvUpsell || 0) > 0 ? { value: (sf.acvNew || 0) + (sf.acvUpsell || 0), currency: 'USD' } : null);
 const money = (a) => (a?.value ? acvText(a.value) : '');
 const sfChip = (sf) => (sf ? `<span class="sf-chip" title="From the Salesforce report of ${esc(when(sf.reportAt))}"><span class="sf-cloud" aria-hidden="true"></span>${esc([sf.stage, money(usdAcv(sf)), sf.closeDate ? `closes ${day(sf.closeDate)}` : ''].filter(Boolean).join(' · '))}${sf.reportAt ? `<span class="muted"> · read ${esc(when(sf.reportAt))}</span>` : ''}</span>` : '');
-const sfButton = (kind, itemId = '', logged = '') => (current.canEdit ? `<button class="btn sm ghost sf-log" data-sf-log="${kind}" ${itemId ? `data-item="${esc(itemId)}"` : ''} title="${logged ? `Sent to Salesforce ${esc(ago(logged))}` : 'Send to Salesforce as an activity'}">${logged ? '✓ Salesforce' : '→ Salesforce'}</button>` : '');
 function sfPanel(o) {
   const sf = o.salesforce;
   const rows = sf ? [['Stage', sf.stage], ['ACV (USD)', money(usdAcv(sf))], ['Close date', sf.closeDate ? day(sf.closeDate) : ''], ['Probability', sf.probability !== undefined ? `${sf.probability}%` : ''], ['Forecast', sf.forecast], ['Next step', sf.nextStep], ['Owner', sf.owner]].filter(([, v]) => v) : [];
-  const last = (o.sfLog ?? []).at(-1);
   return `<section class="panel"><div class="head"><h3>Salesforce</h3>${o.salesforceUrl ? `<a class="small" href="${esc(o.salesforceUrl)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : ''}</div><div class="body stack" style="gap:8px">
     ${rows.length ? `<dl class="sf-fields">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl><div class="small muted">From the report of ${esc(when(sf.reportAt))}${sf.source === 'mailbox' ? ' (read from the report mailbox)' : ''}</div>` : '<span class="muted small">No Salesforce figures yet: they come with the next Get Salesforce data (an Admin reads the POV and MEDDIC reports for every POV). If the last read did not find this POV, the report in Salesforce has no row for its opportunity.</span>'}
-    <div class="row center">${sfButton('status')}<span class="small muted">${last ? `Last sent ${esc(ago(last.at))}: ${esc(last.kind)}` : 'Sends where the POV stands as an activity'}</span></div>
   </div></section>`;
 }
 
@@ -169,61 +159,9 @@ function blockerPanel(d) {
   const b = o.blocker;
   if (b?.text)
     return `<section class="panel bk-panel"><div class="body row center"><span class="dot bad"></span><div style="flex:1;min-width:200px"><b>Waiting on ${b.owner === 'customer' ? 'the customer' : 'Checkmarx'}</b> <span class="small muted">since ${esc(day(b.since))}${b.by ? ` · recorded by ${esc(person(b.by))}` : ''}</span><div>${esc(b.text)}</div></div>${current.canEdit ? '<button class="btn primary" data-act="unblock">It is unblocked</button>' : ''}</div></section>`;
-  return `<details class="panel bk-panel"><summary class="body small">Waiting on the customer or on Checkmarx? Record it — the POV shows as Blocked, and who it waits on</summary><form id="bkForm" class="body row center" style="gap:8px;flex-wrap:wrap"><select name="owner" aria-label="Waiting on"><option value="customer">The customer</option><option value="checkmarx">Checkmarx</option></select><input name="text" required placeholder="e.g. Waiting for the repository access from their IT" style="flex:1;min-width:220px" aria-label="What it waits on"><input type="date" name="since" value="${new Date().toISOString().slice(0, 10)}" aria-label="Since"><button class="btn">Record</button></form></details>`;
+  return `<details class="panel bk-panel"><summary class="body small">Stuck, waiting on someone? Say who, so nobody thinks it is you</summary><form id="bkForm" class="body row center" style="gap:8px;flex-wrap:wrap"><select name="owner" aria-label="Waiting on"><option value="customer">The customer</option><option value="checkmarx">Checkmarx</option></select><input name="text" required placeholder="e.g. Waiting for the repository access from their IT" style="flex:1;min-width:220px" aria-label="What it waits on"><input type="date" name="since" value="${new Date().toISOString().slice(0, 10)}" aria-label="Since"><button class="btn">Record</button></form></details>`;
 }
 
-function managerNotesPanel(d) {
-  const o = d.opportunity;
-  const notes = [...(o.managerNotes ?? [])].sort((a, b) => Number(a.done) - Number(b.done) || b.at.localeCompare(a.at));
-  if (!notes.length && !d.canDirect) return '';
-  const me = state.session.user.id;
-  const isSe = me === o.ownerId;
-  const today = new Date().toISOString().slice(0, 10);
-  const open = notes.filter((n) => !n.done);
-  const item = (n) => {
-    const late = !n.done && n.due && n.due < today;
-    const acts = [
-      isSe && !n.done ? '<input class="mn-r" placeholder="Reply (optional): what you did" aria-label="Reply"><button class="btn sm primary" data-mn-done>Mark done</button>' : '',
-      n.done && (isSe || d.canDirect) ? '<button class="btn sm ghost" data-mn-undo>Reopen</button>' : '',
-      !isSe && d.canDirect && n.by === me ? '<button class="btn sm ghost" data-mn-del>Remove</button>' : '',
-    ].join('');
-    return `<li class="mn ${n.done ? 'done' : ''}" data-mn="${esc(n.id)}">
-      <div class="mn-head"><b>${esc(n.byName || person(n.by) || 'Manager')}</b><span class="small muted">${esc(ago(n.at))}${n.due ? ` · <span class="${late ? 'bad-t' : ''}">by ${esc(day(n.due))}${late ? ' (overdue)' : ''}</span>` : ''}</span>${n.done ? `<span class="badge ok">Done${n.doneBy ? ` · ${esc(person(n.doneBy))}` : ''}</span>` : '<span class="badge warn">For the SE</span>'}</div>
-      <div class="mn-text">${esc(n.text)}</div>
-      ${n.reply ? `<div class="mn-reply"><span class="small muted">${esc(person(o.ownerId) || 'SE')}:</span> ${esc(n.reply)}</div>` : ''}
-      ${acts ? `<div class="mn-acts">${acts}</div>` : ''}
-    </li>`;
-  };
-  const form = d.canDirect
-    ? `<form id="mnForm" class="mn-form"><textarea name="text" rows="2" required placeholder="What should ${esc(person(o.ownerId) || 'the SE')} do on this POV?" aria-label="Note for the SE"></textarea><div class="row center"><label class="small muted">By <input type="date" name="due" min="${today}"></label><span class="spacer"></span><button class="btn">Send to the SE</button></div></form>`
-    : '';
-  return `<section class="panel mnotes"><div class="head"><h3>Manager’s notes</h3><span class="small ${open.length ? 'warn-t' : 'muted'}">${open.length ? `${open.length} for the SE to do` : notes.length ? 'all done' : ''}</span></div>
-    ${form}
-    ${notes.length ? `<ul class="mn-list">${notes.map(item).join('')}</ul>` : ''}
-  </section>`;
-}
-function wireManagerNotes(main) {
-  const base = `/opportunities/${oid()}/manager-notes`;
-  $('#mnForm', main)?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const f = e.target;
-    const r = await attempt(() => api(base, { method: 'POST', body: { text: f.text.value, due: f.due.value } }), 'Sent to the SE: it is in their to-do and their end-of-day email');
-    if (r) rerender();
-  });
-  for (const li of $$('[data-mn]', main)) {
-    const id = li.dataset.mn;
-    const patch = async (body, msg) => (await attempt(() => api(`${base}/${id}`, { method: 'PATCH', body }), msg)) && rerender();
-    li.querySelector('[data-mn-done]')?.addEventListener('click', () => {
-      const reply = li.querySelector('.mn-r')?.value.trim();
-      patch({ done: true, ...(reply ? { reply } : {}) }, 'Done: your manager is told');
-    });
-    li.querySelector('[data-mn-undo]')?.addEventListener('click', () => patch({ done: false }, 'Reopened'));
-    li.querySelector('[data-mn-del]')?.addEventListener('click', async () => {
-      if (!(await ask('Remove this note? The SE no longer sees it.', { ok: 'Remove', danger: true }))) return;
-      if (await attempt(() => api(`${base}/${id}`, { method: 'DELETE' }), 'Note removed')) rerender();
-    });
-  }
-}
 /** The one thing to do now, for the button beside the name. */
 function nextAction(d) {
   const o = d.opportunity;
@@ -238,14 +176,19 @@ function nextAction(d) {
   if (!r.progress.total && !(d.late?.done && o.stage === 'completed')) return { key: 'add-caps', label: 'Add success criteria' };
   if (['pov', 'technical'].includes(o.stage) && !o.tenant) return { key: 'connect', label: 'Connect the tenant' };
   if (o.stage === 'pov' && (r.daysLeft !== null && r.daysLeft <= 0 || (r.progress.must && r.progress.mustMet === r.progress.must))) return { key: 'result', label: 'Complete the POV' };
-  return { key: 'note', label: 'Add a note' };
+  return { key: 'note', label: 'Post an update' };
+}
+/** To the Updates box on the Overview, from whichever tab. */
+function writeUpdate() {
+  if ($('#updates')) return focusUpdates();
+  location.hash = tabHref('overview', 'write');
 }
 async function doFix(key, gap = null) {
   if (key === 'revive') return revivePov();
   if (key === 'pov-cancel') return showCancelled();
   if (key === 'late-pov') return showPanel('#latePov');
   if (key === 'sf-task') return addTaskLink();
-  if (key === 'manager-note') return document.querySelector('.mnotes')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if (key === 'manager-note') return writeUpdate();
   if (key === 'connect') return connectTenant();
   if (key === 'add-caps') return addCapabilities();
   if (key === 'edit') return editDetails();
@@ -253,11 +196,7 @@ async function doFix(key, gap = null) {
   if (key === 'share') return (location.hash = tabHref('email', 'completion'));
   if (key === 'won') return save({ stage: 'won' }, 'Marked won');
   if (key === 'open-sf') return current.opportunity.salesforceUrl && open(current.opportunity.salesforceUrl, '_blank', 'noopener');
-  if (key === 'note') {
-    const text = await ask('Add a note', { input: '', placeholder: 'What happened, what was decided, what to remember', ok: 'Add note' });
-    if (text?.trim()) item('notes', { text }, 'Note added');
-    return;
-  }
+  if (key === 'note') return writeUpdate();
   if (key === 'result') return completePov();
   if (key.startsWith('go-')) location.hash = tabHref(key.slice(3));
 }
@@ -346,7 +285,7 @@ async function oppMenu() {
       <button type="button" data-m="wizard"><span>Edit in the wizard</span><small class="muted">Every section: details, goals, toolchain, plan, criteria</small></button>
       <button type="button" data-m="edit"><span>Edit details</span><small class="muted">Name, dates, owner, Salesforce and SharePoint links</small></button>
       <button type="button" data-m="insights"><span>${o.insightsOff ? 'Count it in Insights again' : 'Leave out of Insights'}</span><small class="muted">${o.insightsOff ? 'It is left out of every Insights number now' : 'A test, internal or demo POV: it stays on the Portfolio, Insights does not count it'}</small></button>
-      <button type="button" data-m="note"><span>Add a note</span></button>
+      <button type="button" data-m="note"><span>Post an update</span></button>
       <button type="button" data-m="sf"><span>Send the status to Salesforce</span><small class="muted">Through your Email to Salesforce address</small></button>
       <button type="button" data-m="results"><span>Open the results page</span></button>
       ${o.stage === 'cancelled' ? '<button type="button" data-m="reopen"><span>Revive the POV</span><small class="muted">Back to POV running, on new dates</small></button>' : current.canEdit && (o.tenant || o.stage === 'pov') && !['won', 'lost'].includes(o.stage) ? '<button type="button" data-m="cancel" class="bad-t"><span>Cancel the POV</span><small class="muted">Stops it; everything recorded is kept and it can be reopened</small></button>' : ''}
@@ -376,33 +315,18 @@ async function oppMenu() {
   );
 }
 
-/** A first draft of the summary, written from what is known; the SE only edits it. */
-function draftSummary(d) {
-  const o = d.opportunity;
-  const r = d.row;
-  const p = r.progress;
-  const s = r.live?.summary;
-  const parts = [];
-  if (p.total) parts.push(p.met ? `${p.met} of ${p.total} success criteria are completed successfully${p.must ? `, including ${p.mustMet} of ${p.must} must-haves` : ''}.` : `The POV has ${p.total} success criteria${p.must ? ` (${p.must} must-haves)` : ''}; the first results are on their way.`);
-  if (s) parts.push(`In the POV tenant, ${s.scans7d} scans ran in the last 7 days across ${s.projects} projects${s.fusion7d ? `, ${s.fusion7d} of them with Fusion` : ''}${(s.origins ?? []).length ? `, from ${s.origins.slice(0, 3).map((x) => x.name).join(', ')}` : ''}.`);
-  const done = (o.criteria ?? []).filter((c) => c.status === 'met').slice(0, 4).map((c) => c.title);
-  if (done.length) parts.push(`Shown working: ${done.join(', ')}.`);
-  const open_ = (o.criteria ?? []).filter((c) => c.priority === 'must' && c.status !== 'met').slice(0, 3).map((c) => c.title);
-  if (open_.length) parts.push(`Still to show: ${open_.join(', ')}${r.daysLeft !== null && o.stage === 'pov' ? `, with ${r.daysLeft} days left` : ''}.`);
-  // (The team's own tasks stay out: this text is for the customer.)
-  return parts.join(' ');
-}
-
 // ——— Overview ———
 function overview(d) {
   const o = d.opportunity;
   const r = d.row;
   const s = r.live?.summary;
   const p = r.progress;
-  const openTasks = (o.tasks ?? []).filter((t) => !t.done).sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'));
   const success = o.povResult === 'successful';
+  // The same thing is said once: the line with a button to put it right stays.
+  const has = (k) => (r.gaps ?? []).some((g) => g.key === k);
+  const saidTwice = (a) => (/^No success criteria/.test(a.what) && has('criteria')) || (/^POV end date passed/.test(a.what) && has('overdue'));
   const todo = [
-    ...r.alerts.filter(() => !r.muted).map((a) => ({ level: a.level, text: a.what, fix: '', key: a.what.includes('failed') ? 'go-tenant' : '' })),
+    ...r.alerts.filter((a) => !r.muted && !saidTwice(a)).map((a) => ({ level: a.level, text: a.what, fix: '', key: a.what.includes('failed') ? 'go-tenant' : '' })),
     ...(r.gaps ?? []).filter((g) => !(g.key === 'result' && o.stage === 'completed')).map((g) => ({ level: g.level, text: g.text, fix: g.fix, key: FIX[g.key] ?? '' })),
   ];
   const shown = todo.filter((t) => t.level !== 'info');
@@ -414,7 +338,7 @@ function overview(d) {
     ${cancelPanel(d)}
     ${latePanel(d)}
     ${blockerPanel(d)}
-    ${managerNotesPanel(d)}
+    ${updatesPanel(d, { person, canEdit: current.canEdit })}
     <section class="panel"><div class="head"><h3>To do</h3><span class="small muted">${shown.length ? `${shown.length} thing${shown.length > 1 ? 's' : ''}` : ''}</span></div>
       <div class="todo">${shown.map(line).join('') || '<div class="all-good">✓ Nothing needs you on this one.</div>'}</div>
       ${later.length ? `<details class="todo-later"><summary class="small muted">${later.length} small thing${later.length > 1 ? 's' : ''} for later</summary><div class="todo">${later.map(line).join('')}</div></details>` : ''}
@@ -427,13 +351,7 @@ function overview(d) {
       <div class="stats"><div class="stat"><div class="v">${fmt(s.scans7d)}</div><div class="l">Scans, 7 days</div></div><div class="stat ${s.failed24h ? 'bad' : ''}"><div class="v">${fmt(s.failed24h)}</div><div class="l">Failed today</div></div><div class="stat"><div class="v">${fmt(s.fusion7d)}</div><div class="l">Fusion scans</div></div></div>
     </div></section>` : ''}
   </div><div class="stack">
-    <section class="panel"><div class="head"><h3>Next tasks</h3><a href="${tabHref('notes')}" class="small">All</a></div><div class="body list">${openTasks.slice(0, 5).map((t) => `<div class="row center"><span class="${t.due && t.due < new Date().toISOString().slice(0, 10) ? 'bad-t' : ''}">${esc(t.title)}</span><span class="spacer"></span><span class="small muted">${t.due ? day(t.due) : ''}</span></div>`).join('') || '<span class="muted">Nothing open.</span>'}
-      ${current.canEdit ? '<form id="quickTask" class="quick-add"><input name="title" placeholder="Add a task…" aria-label="New task"><button class="btn sm">Add</button></form>' : ''}</div></section>
     ${o.salesforce || o.salesforceUrl ? sfPanel(o) : ''}
-    <section class="panel"><div class="head"><h3>Summary for the customer</h3><span class="small muted" id="sumState"></span></div><div class="body">
-      <textarea id="summary" rows="4" style="width:100%" ${ro()} placeholder="Where the POV stands, in a few lines.">${esc(o.summary ?? '')}</textarea>
-      ${current.canEdit ? `<div class="row center" style="margin-top:8px"><button class="btn sm" data-act="draft-summary">${o.summary ? 'Write it again for me' : 'Write it for me'}</button><span class="small muted">Saved as you type. Used in the report and the emails.</span></div>` : ''}
-    </div></section>
   </div></div>`;
 }
 
@@ -1327,7 +1245,7 @@ function discovery(d) {
     ${picks('ide', 'ide', 'IDEs')}
     <fieldset class="item"><legend class="small muted">Capabilities they asked to see</legend>${capabilityPicker(catalog, { chosen: x.requested ?? [] }).replaceAll('name="capabilities"', 'name="requested"')}
       ${current.canEdit ? '<button type="button" class="btn sm" data-act="req-to-crit">Make these success criteria</button>' : ''}</fieldset>
-    <div class="grid2">${area('notes', 'Other notes', 5)}${area('nextSteps', 'Next steps', 5)}</div>
+    <div class="grid2">${x.notes ? area('notes', 'Other notes', 5) : ''}${area('nextSteps', 'What was agreed next', 3)}</div>
   </form>`;
 }
 
@@ -1360,22 +1278,6 @@ function sessions(d) {
       ${x.notes ? `<div class="notes-box" style="margin-top:6px">${esc(x.notes)}</div>` : ''}
       ${x.followUps ? `<div style="margin-top:6px"><b class="small">Follow-ups</b><div class="notes-box small">${esc(x.followUps)}</div></div>` : ''}
       <div class="row" style="margin-top:8px">${hasNotes(x) ? `${current.canEdit && !x.notesSentAt && x.type !== 'followup_email' ? `<button class="btn sm${unsentNotes(x) ? ' primary' : ''}" data-mail-notes="${esc(x.id)}">Email the notes</button>` : ''}<a class="btn sm" href="/api/opportunities/${esc(oid())}/sessions/${esc(x.id)}/pdf" target="_blank" rel="noopener">Notes PDF</a>${x.notesSentAt ? `<span class="badge ok" title="${esc(when(x.notesSentAt))}">Notes sent ${ago(x.notesSentAt)}</span>${current.canEdit ? `<button class="btn sm ghost" data-mail-notes="${esc(x.id)}">Email again</button>` : ''}` : ''}` : ''}${x.type === 'followup_email' && current.canEdit ? `<a class="btn sm${hasNotes(x) ? '' : ' primary'}" href="${esc(tabHref('email', 'weekly'))}">Write the follow-up email</a>` : ''}<button class="btn sm" data-copy-session="${esc(x.id)}">Copy</button>${x.type !== 'followup_email' && x.status !== 'done' && x.date >= new Date().toISOString().slice(0, 10) ? `<button class="btn sm" data-ics-session="${esc(x.id)}">Invite (.ics)</button>` : ''}${current.canEdit ? `<button class="btn sm" data-edit-session="${esc(x.id)}">Edit</button><button class="btn sm ghost danger" data-del-session="${esc(x.id)}">Remove</button>` : ''}</div></div>`).join('') || '<div class="empty panel">No sessions yet.</div>'}</div>`;
-}
-
-// ——— Notes & tasks ———
-function notes(d) {
-  const o = d.opportunity;
-  const list = [...(o.notes ?? [])].sort((a, b) => (b.pinned - a.pinned) || b.at.localeCompare(a.at));
-  const tasks = [...(o.tasks ?? [])].sort((a, b) => a.done - b.done || (a.due || '9999').localeCompare(b.due || '9999'));
-  const today = new Date().toISOString().slice(0, 10);
-  return `<div class="layout"><div class="stack">
-    ${current.canEdit ? `<form id="noteForm" class="panel body stack" style="gap:8px"><textarea name="text" rows="3" placeholder="A note: what happened, what was decided, what to remember." required></textarea><div class="row"><label class="check"><input type="checkbox" name="pinned"> Pin</label><span class="spacer"></span><button class="btn primary">Add note</button></div></form>` : ''}
-    <div class="list">${list.map((n) => `<div class="item"><div class="top"><span class="small muted">${n.pinned ? 'Pinned · ' : ''}${esc(person(n.by))} · <span title="${esc(when(n.at))}">${ago(n.at)}</span></span><span class="row"><button class="btn sm" data-copy-note="${esc(n.id)}">Copy</button>${sfButton('note', n.id, n.sfLoggedAt)}${current.canEdit ? `<button class="btn sm" data-pin-note="${esc(n.id)}">${n.pinned ? 'Unpin' : 'Pin'}</button><button class="btn sm ghost danger" data-del-note="${esc(n.id)}">Remove</button>` : ''}</span></div><div class="notes-box">${esc(n.text)}</div></div>`).join('') || '<div class="empty panel">No notes yet.</div>'}</div>
-  </div>
-  <section class="panel"><div class="head"><h3>Tasks</h3></div><div class="body stack" style="gap:8px">
-    ${current.canEdit ? `<form id="taskForm" class="row"><input name="title" placeholder="New task" required style="flex:1;min-width:140px"><input type="date" name="due" aria-label="Due"><button class="btn">Add</button></form>` : ''}
-    ${tasks.map((t) => `<div class="row center"><label class="check" style="flex:1"><input type="checkbox" data-task="${esc(t.id)}" ${t.done ? 'checked' : ''} ${ro()}><span style="${t.done ? 'text-decoration:line-through;color:var(--muted)' : ''}">${esc(t.title)}</span></label><span class="small ${!t.done && t.due && t.due < today ? 'bad-t' : 'muted'}">${t.due ? day(t.due) : ''}</span>${sfButton('task', t.id, t.sfLoggedAt)}${current.canEdit ? `<button class="btn sm ghost" data-del-task="${esc(t.id)}" aria-label="Remove">✕</button>` : ''}</div>`).join('') || '<span class="muted">No tasks.</span>'}
-  </div></section></div>`;
 }
 
 // ——— Stakeholders & email ———
@@ -1535,7 +1437,7 @@ const VIEWS = {
   guard: () => guardTab(),
   sfdc: () => sfdcTab(),
   criteria,
-  notes: (d) => `${unsentBanner(d)}${notes(d)}<h2 class="sec-title">Sessions with ${viaPartner(d.opportunity) ? esc(d.opportunity.techContact.partner || 'the partner') : 'the customer'}</h2>${sessions(d)}`,
+  notes: (d) => `${unsentBanner(d)}<h2 class="sec-title">Sessions with ${viaPartner(d.opportunity) ? esc(d.opportunity.techContact.partner || 'the partner') : 'the customer'}</h2>${sessions(d)}`,
   email: (d) => `${(d.opportunity.goals ?? []).length ? '<section class="panel talk-panel" id="talkTrack" hidden></section>' : ''}${email(d)}<details class="panel fold-panel" ${wants('discovery') ? 'open' : ''}><summary><h3>Discovery</h3><span class="small muted">goals, tools, what they want to see</span></summary><div class="body">${discovery(d)}</div></details>`,
   report: (d) => `${report(d)}<details class="panel fold-panel"><summary><h3>Everything that happened</h3><span class="small muted">${(d.opportunity.history ?? []).length} entries</span></summary>${history(d)}</details>`,
 };
@@ -1570,30 +1472,14 @@ const WIRES = {
       window.history.replaceState(null, '', location.hash.replace(/([?&])edit=[^&]*&?/, '$1').replace(/[?&]$/, ''));
       editDetails();
     }
-    wireManagerNotes(main);
+    wireUpdates(main, d, rerender);
+    if (wants('write')) {
+      window.history.replaceState(null, '', location.hash.replace(/([?&])(x=)?write&?/, '$1').replace(/[?&]$/, ''));
+      focusUpdates();
+    }
     wireCancel(main, current, rerender);
     wireLate(main, current, rerender);
     on(main, '[data-fix]', (b) => doFix(b.dataset.fix));
-    const box = $('#summary');
-    const state_ = $('#sumState');
-    let t;
-    const store = () =>
-      api(`/opportunities/${oid()}`, { method: 'PATCH', body: { summary: box.value } })
-        .then(() => (state_.textContent = 'Saved ✓'))
-        .catch((e) => (state_.textContent = `Not saved: ${e.message}`));
-    box?.addEventListener('input', () => {
-      state_.textContent = 'Saving…';
-      clearTimeout(t);
-      t = setTimeout(store, 800);
-    });
-    on(main, '[data-act="draft-summary"]', () => {
-      box.value = draftSummary(d);
-      store();
-    });
-    $('#quickTask')?.addEventListener('submit', (e) => {
-      e.preventDefault();
-      if (e.target.title.value.trim()) item('tasks', { title: e.target.title.value }, 'Task added');
-    });
     on(main, '[data-act="deck"]', () => attempt(() => download(`/opportunities/${oid()}/deck`), 'Presentation downloaded'));
     on(main, '[data-act="share-deck"]', () => (location.hash = tabHref('email', 'completion')));
     on(main, '[data-result]', (b) => save({ povResult: b.dataset.result }, b.dataset.result === 'successful' ? 'POV marked successful' : 'Saved'));
@@ -1799,28 +1685,6 @@ const WIRES = {
       const x = d.opportunity.sessions.find((s) => s.id === b.dataset.copySession);
       copy(`${x.title} — ${day(x.date)}\n${x.attendees ? `Attendees: ${x.attendees}\n` : ''}\n${x.notes}\n${x.followUps ? `\nFollow-ups\n${x.followUps}\n` : ''}`);
     });
-  },
-  notes(main, d) {
-    $('#noteForm')?.addEventListener('submit', (e) => {
-      e.preventDefault();
-      item('notes', formData(e.target), 'Note added');
-    });
-    $('#taskForm')?.addEventListener('submit', (e) => {
-      e.preventDefault();
-      item('tasks', formData(e.target), 'Task added');
-    });
-    on(main, '[data-copy-note]', (b) => copy(d.opportunity.notes.find((n) => n.id === b.dataset.copyNote).text));
-    on(main, '[data-pin-note]', (b) => {
-      const n = d.opportunity.notes.find((x) => x.id === b.dataset.pinNote);
-      item('notes', { ...n, pinned: !n.pinned });
-    });
-    on(main, '[data-del-note]', (b) => removeItem('notes', b.dataset.delNote, 'this note'));
-    on(main, '[data-del-task]', (b) => removeItem('tasks', b.dataset.delTask, 'this task'));
-    for (const c of $$('[data-task]', main))
-      c.addEventListener('change', () => {
-        const t = d.opportunity.tasks.find((x) => x.id === c.dataset.task);
-        item('tasks', { ...t, done: c.checked }, c.checked ? 'Done' : 'Reopened');
-      });
   },
   email(main, d) {
     // What to say: the value messages and use cases behind this POV's business goals (from the SEAL library).
@@ -2389,10 +2253,11 @@ function editSession(x) {
      <div class="row"><label class="field">Starts at <span class="muted small">your time</span><input type="time" name="time" value="${esc(x?.time ?? '')}"></label><label class="field">Length<select name="minutes">${[30, 45, 60, 90, 120].map((m) => `<option value="${m}" ${Number(x?.minutes || 60) === m ? 'selected' : ''}>${m < 60 ? `${m} minutes` : `${m / 60} hour${m > 60 ? 's' : ''}`}</option>`).join('')}</select></label></div>
      <div class="field">Attendees${namePickHtml()}<input type="hidden" name="attendees" value="${esc(x?.attendees ?? '')}"><span class="small muted">${esc(peopleHint(knownPeople()))}</span></div>
      <label class="field">Status<select name="status"><option value="">By its date (Completed once it has passed)</option><option value="done" ${x?.status === 'done' ? 'selected' : ''}>Completed</option><option value="planned" ${x?.status === 'planned' ? 'selected' : ''}>Planned</option></select></label>
-     <label class="field">What we did <span class="muted small">one point per line: the meeting notes slide</span><textarea name="did" rows="5">${esc(x?.did ?? '')}</textarea></label>
-     <div class="row"><label class="field">Next steps from the customer<textarea name="theirNext" rows="3">${esc(x?.theirNext ?? '')}</textarea></label><label class="field">From the Checkmarx side<textarea name="ourNext" rows="3">${esc(x?.ourNext ?? '')}</textarea></label></div>
-     <label class="field">Other notes<textarea name="notes" rows="4">${esc(x?.notes ?? '')}</textarea></label>
-     <label class="field">Follow-ups<textarea name="followUps" rows="2">${esc(x?.followUps ?? '')}</textarea></label>`,
+     <label class="field">What we did <span class="muted small">one point per line</span><textarea name="did" rows="5">${esc(x?.did ?? '')}</textarea></label>
+     <div class="row"><label class="field">Next, for the customer<textarea name="theirNext" rows="3">${esc(x?.theirNext ?? '')}</textarea></label><label class="field">Next, for us<textarea name="ourNext" rows="3">${esc(x?.ourNext ?? '')}</textarea></label></div>
+     ${x?.notes ? `<label class="field">Other notes<textarea name="notes" rows="4">${esc(x.notes)}</textarea></label>` : ''}
+     ${x?.followUps ? `<label class="field">Follow-ups<textarea name="followUps" rows="2">${esc(x.followUps)}</textarea></label>` : ''}
+     <p class="small muted" style="margin:0">These go in the notes you email and in the deck. Something only for your manager goes in Updates on the Overview.</p>`,
     (b) => api(`/opportunities/${oid()}/sessions${x ? `/${x.id}` : ''}`, { method: 'POST', body: b }),
     {
       wide: true,

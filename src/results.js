@@ -117,8 +117,7 @@ export function resultsPage(data, { nonce = '' } = {}) {
       <div><b>${gradient(String(s ? s.scans7d : '—'))}</b><span>scans in the last 7 days</span></div>
       <div><b>${gradient(s?.users?.total != null ? `${s.users.active + s.users.quiet}/${s.users.total}` : '—')}</b><span>people active</span></div>
     </div>
-    ${d.completedAt ? `<p class="done-line">${MARKS.done} POV ${d.povResult === 'successful' ? 'completed successfully' : 'completed'} on <b>${stamp(d.completedAt)}</b></p>` : `<p class="done-line">${MARKS.progress} POV in progress · ${d.endDate ? `ends ${day(d.endDate)}` : 'no end date set'}</p>`}
-    ${d.summary ? `<p class="summary">${esc(d.summary)}${d.summaryAt ? ` <span class="m">(written ${stamp(d.summaryAt)})</span>` : ''}</p>` : ''}`,
+    ${d.completedAt ? `<p class="done-line">${MARKS.done} POV ${d.povResult === 'successful' ? 'completed successfully' : 'completed'} on <b>${stamp(d.completedAt)}</b></p>` : `<p class="done-line">${MARKS.progress} POV in progress · ${d.endDate ? `ends ${day(d.endDate)}` : 'no end date set'}</p>`}`,
   );
   // ——— What the POV changed: the Analytics dashboard's numbers, with the start of the POV where they moved ———
   const tiles = impactTiles(d.analytics);

@@ -109,8 +109,6 @@ export function povTeam(opp, owner, accountManager = '') {
   const ses = internal.filter((p) => ['Solution engineer', 'Checkmarx technical lead'].includes(p.povRole) && p !== am && !same(p));
   return [am && { name: am.name, title: am.title || 'Account Manager', email: am.email }, owner && { name: owner.name, title: owner.title || 'Solution Engineer', email: owner.email }, ...ses.map((p) => ({ name: p.name, title: p.title || 'Solution Engineer', email: p.email }))].filter(Boolean);
 }
-/** Text written for the customer, without the team's own to-dos (lines starting "Next:"). */
-export const customerText = (t) => String(t ?? '').split('\n').map((l) => l.replace(/(^|\.\s+)Next: [^.]*\.?/g, '$1').trim()).filter(Boolean).join('\n');
 export const CRITERION_STATUS = { not_started: 'Not started', in_progress: 'In progress', met: 'Completed successfully', not_met: 'Not met', na: 'Not applicable' };
 export const SESSION_TYPES = { first_call: 'First call', discovery: 'Discovery', pre_pov: 'Pre-POV call', technical: 'Technical session', workshop: 'Workshop', launch: 'POV launch & setup', checkpoint: 'Follow-up meeting', followup_email: 'Follow-up email', gate: 'Approval gate', wrapup: 'Wrap-up call', readout: 'Readout' };
 const HISTORY = 400;
@@ -261,6 +259,34 @@ export class Opportunities {
     return Boolean(actor && opp && actor.id !== opp.ownerId && (actor.role === 'admin' || this.#users.isBelow(actor, opp.ownerId)));
   }
 
+  // ——— Updates: the one place people write about a POV. What the SE writes, their manager reviews. ———
+  /** Who reviews what is written on a POV: the SE's manager (the nearest one still active). */
+  reviewerOf(opp) {
+    return this.#users.chain(opp?.ownerId).find((u) => u.active !== false) ?? null;
+  }
+
+  /** The updates on a POV its manager has not looked at yet, oldest first. */
+  toReview(opp) {
+    const open = (kind) => (x) => (x.review?.open ? [{ id: x.id, kind, at: kind === 'ask' ? x.doneAt ?? x.at : x.at, by: kind === 'ask' ? x.doneBy : x.by, text: kind === 'ask' ? `${x.reply || 'Done'} (you asked: “${x.text.slice(0, 80)}”)` : x.text }] : []);
+    return [...(opp.notes ?? []).flatMap(open('note')), ...(opp.managerNotes ?? []).flatMap(open('ask'))].sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  }
+
+  /** The manager (or anyone above) has read an update: it leaves their to-do. */
+  reviewUpdate(actor, id, itemId, settings) {
+    const opp = this.get(id);
+    if (!opp || !this.canView(actor, opp)) throw fail(404, 'No such opportunity.');
+    if (!this.canDirect(actor, opp)) throw fail(403, 'Only the SE’s manager (or someone above them) reviews an update.');
+    const find = (o) => [...(o.notes ?? []), ...(o.managerNotes ?? [])].find((x) => x.id === itemId);
+    if (!find(opp)) throw fail(404, 'No such update.');
+    if (!find(opp).review?.open) return find(opp);
+    return this.mutate({ ...actor, role: 'admin' }, id, settings, (o) => {
+      const x = find(o);
+      x.review = { at: new Date().toISOString(), by: actor.id, byName: actor.name ?? '' };
+      log(o, actor, `Read the update “${String(x.reply || x.text).slice(0, 120)}”`, this.onHistory);
+      return x;
+    });
+  }
+
   addManagerNote(actor, id, body, settings) {
     const opp = this.get(id);
     if (!opp || !this.canView(actor, opp)) throw fail(404, 'No such opportunity.');
@@ -318,6 +344,9 @@ export class Opportunities {
         n.done = Boolean(body.done);
         n.doneAt = n.done ? new Date().toISOString() : null;
         n.doneBy = n.done ? actor.id : '';
+        // Done by the SE: their manager sees what came of it. Reopened: nothing left to look at.
+        if (n.done && isSe && this.reviewerOf(o)) n.review = { open: true };
+        else delete n.review;
         log(o, actor, `${n.done ? 'Done' : 'Reopened'}: the manager’s note “${n.text.slice(0, 120)}”${n.reply ? ` — ${n.reply.slice(0, 160)}` : ''}`, this.onHistory);
       } else if ('reply' in body) log(o, actor, `Replied to the manager’s note “${n.text.slice(0, 80)}”: ${n.reply.slice(0, 160)}`, this.onHistory);
       if (isWriter && 'text' in body) {
@@ -697,7 +726,7 @@ export class Opportunities {
       if (kind === 'criteria' && existing && existing.priority === 'must' && next.priority !== 'must') dropMust(opp, actor, existing, 'made nice to have', item.reason, this.onHistory);
       if (kind === 'criteria' && existing) trackChange(existing, next, actor);
       if (existing) Object.assign(existing, next);
-      else list.push({ id: randomUUID(), ...next });
+      else list.push({ id: randomUUID(), ...next, ...(kind === 'notes' && actor.id && !this.canDirect(actor, opp) && this.reviewerOf(opp) ? { review: { open: true } } : {}) });
       log(opp, actor, what, this.onHistory);
       return existing ?? list[list.length - 1];
     });
@@ -921,12 +950,12 @@ function trackChange(before, next, actor) {
   }
 }
 
-const KIND_LABEL = { stakeholders: 'stakeholder', sessions: 'session', notes: 'note', tasks: 'task', criteria: 'success criterion' };
+const KIND_LABEL = { stakeholders: 'stakeholder', sessions: 'session', notes: 'update', tasks: 'task', criteria: 'success criterion' };
 function describe(kind, next, existing) {
   if (kind === 'criteria' && existing && existing.status !== next.status) return `"${next.title}": ${CRITERION_STATUS[existing.status]} → ${CRITERION_STATUS[next.status]}${next.shownTo?.length ? `, ${shownToText(next).replace(/^Shown/, 'shown')}` : ''}`;
   if (kind === 'criteria' && existing && String(existing.shownTo ?? []) !== String(next.shownTo ?? [])) return `"${next.title}": ${next.shownTo?.length ? shownToText(next) : 'no one named as shown to'}`;
   if (kind === 'tasks' && existing && !existing.done && next.done) return `Completed task "${next.title}"`;
-  if (kind === 'notes') return existing ? 'Edited a note' : 'Added a note';
+  if (kind === 'notes') return `${existing ? 'Changed an update' : 'Wrote an update'}: “${next.text.slice(0, 120)}”`;
   const name = next.title || next.name || '';
   return `${existing ? 'Updated' : 'Added'} ${KIND_LABEL[kind]}${name ? ` "${name}"` : ''}`;
 }
@@ -1283,3 +1312,12 @@ export function followupSplit(sessions, today = new Date().toISOString().slice(0
   return out;
 }
 
+/**
+ * What comes next on a POV, for the emails, the decks and the report: the next steps agreed at the latest meeting held,
+ * line by line (the customer's, then ours). Empty when none were written.
+ */
+export function nextStepsOf(opp, now = Date.now()) {
+  const today = new Date(now).toISOString().slice(0, 10);
+  const last = (opp.sessions ?? []).filter((s) => s.date && s.date <= today && (s.theirNext || s.ourNext)).sort((a, b) => b.date.localeCompare(a.date))[0];
+  return last ? [last.theirNext, last.ourNext].flatMap((t) => String(t ?? '').split(/\n+/)).map((t) => t.replace(/^[\s•\-*]+/, '').trim()).filter(Boolean) : [];
+}

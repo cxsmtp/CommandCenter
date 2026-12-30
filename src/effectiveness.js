@@ -93,7 +93,7 @@ export function compliance(opp, row = {}, { now = Date.now(), sharedWith = [] } 
     const last = lastWritten(opp);
     const started = opp.startDate && opp.startDate <= today ? opp.startDate : null;
     const since = last ? daysBetween(last, today) : started ? daysBetween(started, today) : 0;
-    if (since > 7) add('warn', 'notes', last ? `No note for ${since} days` : `No note since the POV started ${since} days ago`, via ? `Ask ${them} where the POV is, and write a short note` : 'Write a short note on where the POV is', 'notes');
+    if (since > 7) add('warn', 'notes', last ? `Nothing written for ${since} days` : `Nothing written since the POV started ${since} days ago`, via ? `Ask ${them} where the POV is, and write a line in Updates` : 'Write a line in Updates on where the POV is', 'overview');
     const sessions = opp.sessions ?? [];
     const unwritten = sessions.filter((s) => s.date < today && s.status !== 'done' && !s.notes && !s.did && daysBetween(s.date, today) <= 30);
     for (const s of unwritten.slice(0, 3)) add('warn', `session-notes-${s.id ?? s.date}`, `“${s.title}” on ${s.date} has no notes`, 'Write what was done and what is next, or mark it held', 'notes');
@@ -110,8 +110,6 @@ export function compliance(opp, row = {}, { now = Date.now(), sharedWith = [] } 
   }
   // What the SE's manager asked for on this POV, not done yet.
   out.push(...managerItems(opp, today));
-  const overdueTasks = (opp.tasks ?? []).filter((t) => !t.done && t.due && t.due < today);
-  if (overdueTasks.length) add('warn', 'tasks', `${overdueTasks.length} overdue task${overdueTasks.length > 1 ? 's' : ''}: ${overdueTasks.slice(0, 2).map((t) => t.title).join(', ')}`, 'Close them or give them a new date', 'notes');
   if (opp.stage === 'completed' && !opp.povResult) add('bad', 'result', 'The POV is complete but its result is not recorded', 'Record whether the POV was successful', 'report');
   const order = { bad: 0, warn: 1 };
   return out.sort((a, b) => order[a.level] - order[b.level]);
@@ -234,10 +232,9 @@ export function badgesHeld(state) {
 export const GUIDE = [
   { key: 'setup', title: 'Set up each POV', how: 'SFDC task link, closing quarter, end date, the tenant’s API key and the success criteria. Change them with the pencil beside each on the Portfolio.', keys: ['tech-contact', 'sf-link', 'sf-stage', 'task-before-tenant', 'task', 'quarter', 'quarter-past', 'end', 'tenant', 'criteria', 'stakeholder'] },
   { key: 'salesforce', title: 'Keep Salesforce up to date', how: 'Copy what Kendra has ready (SFDC data → Update in Salesforce) and fill the empty fields in Salesforce, then press Done in Salesforce: the item goes, and the next Salesforce read checks it.', keys: ['sf-update', 'tech', 'tech-flags', 'tools', 'meddic', 'report-gaps', 'demo-task', 'nomoney', 'solutions', 'status', 'type', 'task-not-started', 'trial-no-task'] },
-  { key: 'meet', title: 'After each meeting', how: 'Write its notes (Notes & tasks), send them with Email the notes — the PDF is attached — and plan the next meeting.', keys: ['notes', 'next-meeting'], prefixes: ['session-notes-', 'send-notes-'] },
-  { key: 'manager', title: 'What your manager asked', how: 'On the POV’s Overview: do it, then mark it done.', prefixes: ['manager-'] },
+  { key: 'meet', title: 'After each meeting', how: 'Write its notes (Sessions), send them with Email the notes — the PDF is attached — and plan the next meeting.', keys: ['notes', 'next-meeting'], prefixes: ['session-notes-', 'send-notes-'] },
+  { key: 'manager', title: 'What your manager asked', how: 'In Updates on the POV’s Overview: do it, then press Done and say what came of it.', prefixes: ['manager-'] },
   { key: 'dates', title: 'Keep the dates true', how: 'Start a planned POV on its day; complete a running one by its end date, or move the date with the reason.', keys: ['start-late', 'overdue'] },
-  { key: 'tasks', title: 'Your tasks', how: 'Close them, or give them a new date (Notes & tasks).', keys: ['tasks'] },
   { key: 'close', title: 'At the end', how: 'Complete the POV, record its result and share the results (Results). Then raise a support case to have the tenant disabled: it does not go on after the POV closes, unless it becomes the customer’s production tenant (say so on the to-do). A licence ending during the POV is fine: hold the closure call after.', keys: ['late-pov', 'pov-cancel', 'pov-cancel-wait', 'result', 'tenant-close', 'won-lost-open', 'won-lost-tenant', 'trial-closed', 'sf-stage-closed'] },
 ];
 export const guideStepOf = (key) => GUIDE.find((s) => s.keys?.includes(key) || s.prefixes?.some((p) => key.startsWith(p)))?.key ?? 'other';

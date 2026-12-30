@@ -180,7 +180,7 @@ export function sfUpdatesOf(opp, { ownerName = '', now = Date.now() } = {}) {
     const want = met === must.length ? 'Yes' : over ? 'No' : '';
     if (want && String(sf.successMet ?? '').trim().toLowerCase() !== want.toLowerCase()) out.push({ key: 'success', field: 'Success Criteria Met', salesforce: sf.successMet ?? '', kendra: want, why: `${met} of ${must.length} must-have success criteria met in Kendra` });
   }
-  // Technical status and next steps: from the latest meeting with notes, and the open tasks.
+  // Technical status and next steps: from the latest meeting with notes.
   if ('techStatus' in sf && ['pov', 'technical', 'discovery', 'completed'].includes(opp.stage)) {
     const today = new Date(now).toISOString().slice(0, 10);
     const met = (opp.sessions ?? []).filter((s) => s.date && s.date <= today && (s.did || s.notes)).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
@@ -202,8 +202,7 @@ export function sfUpdatesOf(opp, { ownerName = '', now = Date.now() } = {}) {
       let line = '';
       const why = plan.reasons.length ? ` ${plan.reasons.join('; ')}.` : '';
       if (newNote) {
-        const open = (opp.tasks ?? []).filter((t) => !t.done).slice(0, 2).map((t) => t.title);
-        const next = [met.ourNext, ...open].filter(Boolean).map((x) => short(x, 80));
+        const next = [met.ourNext].filter(Boolean).map((x) => short(x, 80));
         line = `${techStamp(met.date, ownerName)} ${short(met.did || met.notes, 180)}${next.length ? ` Next: ${next.join('; ')}.` : ''}${why}`;
       } else if (plan.changed.length || why) line = `${techStamp(today, ownerName)} ${plan.changed.length ? `${plan.changed.join('; ')}.` : ''}${why}`.replace(/\s+/g, ' ').trim();
       const reason = [newNote ? `${sfAt ? `Salesforce’s latest note is from ${sfAt}` : 'Salesforce has no dated note'}; Kendra has the ${met.title || 'meeting'} of ${met.date}` : '', tagsWrong ? tagWhy(want, has, plan.facts ?? {}, retiredOn) : ''].filter(Boolean).join('; ');

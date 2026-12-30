@@ -8,6 +8,9 @@ import { renderAudit } from './views/audit.js';
 import { openFind } from './views/find.js';
 import { refreshGuide } from './views/quick-guide.js';
 import { renderTodo } from './views/todo.js';
+import { startHelp } from './help.js';
+
+startHelp();
 
 // ——— The detail drawer: a POV opened from a list, on the right half, the list still in view ———
 let drawerFor = '';

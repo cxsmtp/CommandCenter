@@ -6,7 +6,7 @@
  */
 import { impactTiles } from './impact.js';
 import PptxGenJS from 'pptxgenjs';
-import { CRITERION_STATUS, SESSION_TYPES, progressOf, statusText, demoText, shownToText } from './opportunities.js';
+import { CRITERION_STATUS, SESSION_TYPES, progressOf, statusText, demoText, shownToText, nextStepsOf } from './opportunities.js';
 import { platformView } from './platform.js';
 
 // Every slide in the platform slide's own look: deep violet, white, the orange-to-violet accent.
@@ -61,7 +61,6 @@ export async function finalDeck(opp, { owner, live, people, evidence = {}, categ
     answer.addText(v, { x, y: 1.95, w: 2.9, h: 0.9, fontFace: HEAD, fontSize: 40, color: INK, align: 'center' });
     answer.addText(l.toUpperCase(), { x, y: 2.9, w: 2.9, h: 0.4, fontFace: BODY, fontSize: 10, color: MUTED, align: 'center', charSpacing: 1 });
   });
-  if (opp.summary) answer.addText(opp.summary, { x: 0.6, y: 3.9, w: 12.1, h: 2.8, fontFace: BODY, fontSize: 15, color: INK, valign: 'top', paraSpaceAfter: 6 });
 
   // What the POV changed: the Analytics dashboard's numbers, with the start of the POV where they moved
   const tiles = impactTiles(story?.analytics);
@@ -168,7 +167,7 @@ export async function finalDeck(opp, { owner, live, people, evidence = {}, categ
 
   // Next steps
   const next = page('Next steps', 'From here');
-  const steps = (opp.tasks ?? []).filter((t) => !t.done).map((t) => t.title);
+  const steps = nextStepsOf(opp);
   next.addText((steps.length ? steps : ['Agree the rollout plan and the first teams', 'Confirm the commercial proposal', 'Schedule the onboarding']).slice(0, 8).map((t) => ({ text: t, options: { bullet: { code: '25C6' }, paraSpaceAfter: 10 } })), { x: 0.6, y: 1.8, w: 12.1, h: 4.5, fontFace: BODY, fontSize: 18, color: INK, valign: 'top' });
 
   return pptx.write({ outputType: 'nodebuffer' });

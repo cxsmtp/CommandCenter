@@ -236,7 +236,7 @@ function why(r) {
   if (r.stage === 'lost') return ['', 'Lost'];
   if (r.stage === 'cancelled') return ['', `POV cancelled${r.outcome?.reason ? `: ${r.outcome.reason}` : ''}`];
   if (r.forecast?.criteria?.label && r.stage === 'pov') return ['', r.forecast.criteria.label];
-  if (r.nextTask) return ['', `Next: ${r.nextTask.title}${r.nextTask.due ? ` (${day(r.nextTask.due)})` : ''}`];
+  if (r.next) return ['', `Next: ${r.next}`];
   return ['', { discovery: 'In discovery', technical: 'Technical sessions', completed: 'Waiting for the decision', on_hold: 'On hold' }[r.stage] ?? ''];
 }
 
@@ -441,7 +441,7 @@ const COLS = [
   { key: 'outlook', label: 'Status', on: true, filter: 'text', v: (r) => r.status?.label ?? '', sortV: (r) => STATUS_ORDER.indexOf(r.status?.key ?? ''), html: (r) => statusPill(r) },
   { key: 'health', label: 'Health', on: false, filter: 'select', v: (r) => healthOf(r), html: (r) => { const h = healthOf(r); return `<span class="badge ${h === 'Needs you' ? 'bad' : h === 'Watch' ? 'warn' : h === 'On track' ? 'ok' : ''}">${h}</span>`; } },
   { key: 'status', label: 'Needs', on: true, filter: 'text', v: (r) => `${healthOf(r)} ${why(r)[1]}`, sortV: (r) => ({ 'Needs you': 0, Watch: 1, 'On track': 2, 'Before the POV': 3, Closed: 4 })[healthOf(r)] ?? 5, html: (r) => { const h = healthOf(r); const [t, x] = why(r); return `<span class="badge ${h === 'Needs you' ? 'bad' : h === 'Watch' ? 'warn' : h === 'On track' ? 'ok' : ''}">${h}</span><div class="small ${t ? `${t}-t` : 'muted'} pt-why">${esc(x)}</div>`; } },
-  { key: 'next', label: 'Next task', short: 'Next', on: false, filter: 'text', v: (r) => (r.nextTask ? `${r.nextTask.title}${r.nextTask.due ? ` (${r.nextTask.due})` : ''}` : '') },
+  { key: 'next', label: 'Next step', short: 'Next', tip: 'From the notes of the latest session', on: false, filter: 'text', v: (r) => r.next || '' },
   { key: 'task', label: 'SFDC task link', short: 'Task', tip: 'The POV task in Salesforce, or that none is given yet', on: false, filter: 'select', v: (r) => (r.sfTaskUrl ? 'Given' : 'None'), html: (r) => taskLink(r) || '—' },
   { key: 'sfStage', label: 'Salesforce stage', short: 'SF stage', on: false, filter: 'select', v: (r) => r.sf?.stage ?? '' },
   { key: 'note', label: 'Last note', short: 'Note', on: false, filter: 'text', v: (r) => r.lastNoteAt ?? '', html: (r) => (r.lastNoteAt ? ago(r.lastNoteAt) : '—') },

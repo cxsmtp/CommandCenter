@@ -4,7 +4,7 @@
  * The layout is a starting point until the team's own report formats are supplied.
  */
 import { CATEGORIES } from './catalog.js';
-import { CRITERION_STATUS, SESSION_TYPES, STAGES, progressOf, statusText, demoText, shownToText, povTeam, customerText } from './opportunities.js';
+import { CRITERION_STATUS, SESSION_TYPES, STAGES, progressOf, statusText, demoText, shownToText, povTeam } from './opportunities.js';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const day = (d) => (d ? new Date(d.length === 10 ? `${d}T12:00:00Z` : d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
@@ -49,7 +49,6 @@ export function successReport(opp, { owner, live, evidence = {}, org = 'Kendra',
   <div><b>${p.mustMet} / ${p.must}</b>must-haves met</div>
   <div><b>${p.notMet}</b>not met</div>
 </div>
-${customerText(opp.summary) ? `<h2>Summary</h2><p>${esc(customerText(opp.summary)).replace(/\n/g, '<br>')}${opp.summaryAt ? ` <span class="muted">(written ${day(opp.summaryAt)})</span>` : ''}</p>` : ''}
 <h2>Success criteria</h2>
 ${[...groups]
   .map(([k, list]) => `<h3>${esc(k)}</h3><table><thead><tr><th style="width:42%">Criterion</th><th style="text-align:center">Status</th><th>Evidence and notes</th></tr></thead><tbody>${list

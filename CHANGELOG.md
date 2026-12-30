@@ -2,6 +2,21 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.262 · 2026-12-30
+
+- **Updates: one place to write about a POV.** On a POV's Overview, an SE writes what is new in a line or two and their
+  manager gets it on My to do, in the menu's count, in the bell and as a count in the team email. The manager presses
+  **Got it** (the SE sees who read it) or **Reply**; what a manager writes is on the SE's to-do until they press Done,
+  and what came of it goes back to the manager to read. Notes and manager's notes written before are all in it; nothing
+  written before this version is asked to be read.
+- **Fewer places to fill in.** Gone from a POV: Next tasks, Summary for the customer, the note box and the task list of
+  Notes & tasks (the tab is now **Sessions**), and "→ Salesforce" on the Salesforce card. A session asks for three
+  things: what you did, what is next for the customer, what is next for us. The other boxes show only where they were
+  filled in. What was written stays in Kendra's data; decks, reports and emails take the next steps from the latest
+  session, and no longer use tasks or the summary. Overdue tasks no longer count against anyone.
+- **A "?" beside every section**, and at the end of a POV's tabs: what it is and what to do with it, in plain words.
+- The same thing is no longer listed twice in a POV's To do (no success criteria, end date passed).
+
 ## 1.0.261 · 2026-12-30
 
 - **Tenants are read about twice as fast.** On a real tenant (615 scans, 29 projects) a first read went from 12.8 to

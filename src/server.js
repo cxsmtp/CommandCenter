@@ -37,7 +37,7 @@ import { cancelOpen, cancelStep, cancelTodo, caseNeeded, knownTimeline, missingO
 import { PovLog, REPORTS, diagnose, readOne, troubleFiles } from './troubleshoot.js';
 import { lateDone, lateOpen, readComments, readWrote, saveLate, wroteOf } from './late-pov.js';
 import { isVia, viaName, partnerPeople, contactSigns, contactQuestion, setContact, setWho } from './partner.js';
-import { Opportunities, SF_CLOSED, sfHeld, sfStageClosed, STAGES, CRITERION_STATUS, SESSION_TYPES, followupSplit, hasDetails, ftrOf, sfOppIdOf, sfLockedKeys, publicOpp, keepProof, track, criterionTimeline, progressOf, wordsOf, isMuted, povTeam, customerText } from './opportunities.js';
+import { Opportunities, SF_CLOSED, sfHeld, sfStageClosed, STAGES, CRITERION_STATUS, SESSION_TYPES, followupSplit, hasDetails, ftrOf, sfOppIdOf, sfLockedKeys, publicOpp, keepProof, track, criterionTimeline, progressOf, wordsOf, isMuted, povTeam, nextStepsOf } from './opportunities.js';
 import { Monitor } from './monitor.js';
 import { Mailer, TEMPLATES, draft, cleanMessage, toEml } from './mail.js';
 import { notesPdf, notesPdfName, notesMail } from './notes-pdf.js';
@@ -739,7 +739,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   function sfStatus(opp) {
     const p = progressOf(opp);
     const r = row(opp);
-    const next = (opp.tasks ?? []).filter((t) => !t.done).sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999')).slice(0, 3);
+    const next = nextStepsOf(opp).slice(0, 3);
     return {
       kind: 'POV status',
       title: `${STAGES[opp.stage]}${p.total ? ` · ${p.met}/${p.total} criteria completed` : ''}${r.status ? ` · ${r.status.label}${r.status.reasons[0] ? ` (${r.status.reasons[0]})` : ''}` : ''}`,
@@ -747,7 +747,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         opp.endDate ? `POV ends: ${opp.endDate}${r.daysLeft !== null ? ` (${r.daysLeft} days)` : ''}` : '',
         r.value?.hours ? `Value delivered: ${Math.round(r.value.hours)} hours saved` : '',
         ...(r.gaps ?? []).filter((g) => g.level === 'bad').slice(0, 3).map((g) => `Gap: ${g.text}`),
-        ...next.map((t) => `Next: ${t.title}${t.due ? ` (due ${t.due})` : ''}`),
+        ...next.map((t) => `Next: ${t}`),
       ].filter(Boolean),
     };
   }
@@ -1138,8 +1138,6 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       else if (left <= 7 && p.percent < 100) add('warn', `${left} day${left === 1 ? '' : 's'} left with ${p.total - p.met} criteria to go`);
     }
     if (pov && !opp.criteria?.length) add('warn', 'No success criteria yet');
-    const overdue = (opp.tasks ?? []).filter((t) => !t.done && t.due && Date.parse(`${t.due}T23:59:59Z`) < now).length;
-    if (overdue) add('warn', `${overdue} overdue task${overdue > 1 ? 's' : ''}`);
     // Evidence found that is not enough on its own (a condition, or a tenant with work from outside the POV).
     const open = pov && opp.tenant ? (opp.criteria ?? []).filter((c) => ['not_started', 'in_progress'].includes(c.status)) : [];
     if (open.length) {
@@ -1193,7 +1191,6 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     const live = opp.tenant ? monitor.live(opp.id, now) : null;
     const owner = users.get(opp.ownerId);
     const muted = isMuted(opp, now);
-    const nextTask = (opp.tasks ?? []).filter((t) => !t.done).sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'))[0] ?? null;
     const lastNote = (opp.notes ?? []).reduce((m, n) => (n.at > m ? n.at : m), '');
     const base = {
       id: opp.id,
@@ -1247,7 +1244,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       muted,
       mute: opp.mute,
       insightsOff: opp.insightsOff === true,
-      nextTask,
+      next: nextStepsOf(opp, now)[0] ?? '',
+      toReview: opps.toReview(opp).length,
       value: live?.summary ? valueFor(opp, live) : null,
       creditPool: opp.tenant ? ai.pool(opp) : null,
       forecast: {
@@ -3080,6 +3078,16 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       notify({ id: opp.id });
       return send(res, 200, { note, opportunity: publicOpp(placed(opp)) });
     }
+    // An update read by the SE's manager: gone from their to-do, and its writer is told.
+    if (route === 'POST /opportunities/:id/updates/:id/reviewed') {
+      const was = opps.toReview(opps.get(parts[1]) ?? {}).some((x) => x.id === parts[3]);
+      const x = opps.reviewUpdate(user, parts[1], parts[3], fullSettings());
+      const opp = opps.get(parts[1]);
+      const to = x.doneBy || (x.byName === undefined ? x.by : '') || '';
+      if (was && to && to !== user.id) notices.add(to, { oppId: opp.id, kind: 'update-read', text: `${user.name} read your update on ${opp.customer}`, key: `uread|${x.id}|${x.review.at}` });
+      notify({ id: opp.id });
+      return send(res, 200, { opportunity: publicOpp(placed(opp)) });
+    }
     if (route === 'DELETE /opportunities/:id/manager-notes/:id') {
       opps.removeManagerNote(user, parts[1], parts[3], fullSettings());
       notify({ id: parts[1] });
@@ -3175,7 +3183,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       // A manager's badge also counts what their team has to put right (the To do page lists it, a bucket per SE).
       const below = teamBelow(user);
       const team = below.reduce((n, u) => n + seToday(u).items, 0);
-      return send(res, 200, { povs: mine.length, steps: steps.filter((st) => st.key !== 'other' || st.count), team, hasTeam: below.length > 0 });
+      return send(res, 200, { povs: mine.length, steps: steps.filter((st) => st.key !== 'other' || st.count), team, hasTeam: below.length > 0, reviews: reviewsFor(user).reduce((n, p) => n + p.updates.length, 0) });
     }
     // The SE's to-do list (the page they land on): every POV of theirs with something to put right, each with a link
     // straight to where it is done. The same checks as the daily email.
@@ -3198,7 +3206,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         })
         .filter((x) => x.open)
         .sort((a, b) => b.bad - a.bad || b.items - a.items || a.name.localeCompare(b.name));
-      return send(res, 200, { povs, open: t.povs.length, upToDate: t.povs.filter((p) => !p.items.length).length, items: t.items, name: user.name, team, guide: GUIDE.map(({ key, title: tt, how }) => ({ key, title: tt, how })) });
+      return send(res, 200, { reviews: reviewsFor(user), povs, open: t.povs.length, upToDate: t.povs.filter((p) => !p.items.length).length, items: t.items, name: user.name, team, guide: GUIDE.map(({ key, title: tt, how }) => ({ key, title: tt, how })) });
     }
     if (route === 'GET /daily-mail') {
       const cfg = dailyCfg();
@@ -3797,7 +3805,12 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       }
       if (KINDS.has(sub) && m === 'POST') {
         const b = await readBody(req);
-        opps.upsertItem(user, id, sub, parts[3] ? { ...b, id: parts[3] } : b, s);
+        const made = opps.upsertItem(user, id, sub, parts[3] ? { ...b, id: parts[3] } : b, s);
+        if (sub === 'notes' && !parts[3] && made.review?.open) {
+          const opp = opps.get(id);
+          const boss = opps.reviewerOf(opp);
+          if (boss) notices.add(boss.id, { oppId: id, kind: 'update', text: `${user.name} on ${opp.customer}: ${made.text.slice(0, 160)}`, key: `update|${made.id}` });
+        }
         return done();
       }
       if (KINDS.has(sub) && parts[3] && m === 'DELETE') {
@@ -4476,8 +4489,6 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       povResult: opp.povResult ?? '',
       completedAt: completed?.at ?? opp.outcome?.closedAt ?? null,
       generatedAt: new Date().toISOString(),
-      summary: customerText(opp.summary),
-      summaryAt: opp.summaryAt ?? null,
       progress: progressOf(opp),
       value: valueFor(raw),
       platform: platformView(opp, catalog),
@@ -4488,7 +4499,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       analytics: opp.tenant ? monitor.analytics(opp.id) : null,
       tenantEvidence: opp.tenant ? tenantEvidence(monitor.snapshot(opp.id)) : null,
       sessions: [...(opp.sessions ?? [])].sort((a, b) => a.date.localeCompare(b.date)).map((x) => ({ date: x.date, title: x.title, type: SESSION_TYPES[x.type] ?? '' })),
-      next: (opp.tasks ?? []).filter((t) => !t.done).map((t) => t.title).slice(0, 8),
+      next: nextStepsOf(opp).slice(0, 8),
     };
   }
 
@@ -4705,6 +4716,14 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   };
   /** What points at a partner on a POV (src/partner.js): people in its tenant who do not look like the customer's. */
   const signsOf = (opp) => contactSigns(opp, opp.tenant ? tenantPeopleOf(opp.id) : [], knownContacts());
+  /** What the people reporting to this person wrote on their POVs and wait to have read: [{ id, customer, name, se, updates }]. */
+  const reviewsFor = (who) =>
+    opps
+      .raw()
+      .map((o) => [o, opps.toReview(o)])
+      .filter(([o, list]) => list.length && opps.reviewerOf(o)?.id === who.id)
+      .map(([o, list]) => ({ id: o.id, customer: o.customer, name: o.name ?? '', stage: o.stage, se: users.get(o.ownerId)?.name ?? '', updates: list.map((x) => ({ id: x.id, kind: x.kind, at: x.at, by: users.get(x.by)?.name ?? '', text: x.text.slice(0, 1000) })) }))
+      .sort((a, b) => a.updates[0].at.localeCompare(b.updates[0].at));
   const seToday = (se, now) => {
     if (now !== undefined) return seTodayOf(se, now);
     const t = Date.now();
@@ -4856,7 +4875,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const weekFrom = Object.keys(st.days).filter((d) => d <= c.day).sort().slice(-5)[0] ?? c.day;
       const when = whenOf(hourOf(x.who));
       for (const isWeekly of [...(daily ? [false] : []), ...(weekly ? [true] : [])]) {
-        const msg = summaryMail({ to: x.to, org, ses: summaryFor(st, ses, { weekly: isWeekly, day: c.day, now }), weekly: isWeekly, day: c.day, weekFrom, insightsLink: linkTo('insights'), when, days: x.who ? planOf(x.who).days : null });
+        const msg = summaryMail({ to: x.to, org, ses: summaryFor(st, ses, { weekly: isWeekly, day: c.day, now }), weekly: isWeekly, day: c.day, weekFrom, insightsLink: linkTo('insights'), reviews: x.who && !isWeekly ? reviewsFor(x.who).reduce((n, p) => n + p.updates.length, 0) : 0, todoLink: linkTo('todo'), when, days: x.who ? planOf(x.who).days : null });
         try {
           await deliver({ to: x.to.email, from: null, msg });
           sent += 1;

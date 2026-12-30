@@ -1,6 +1,7 @@
 // To do: where an SE lands when they sign in. Every POV of theirs with something to put right, most urgent first, each
 // thing with one button that opens the very place it is done. The same checks as the daily email (GET /todo), so
 // what is done here is gone from the list (and from the email) as soon as it is saved.
+import { reviewsHtml } from './updates.js';
 import { oppTitle, esc, api, state, stageBadge, download, toast, attempt, ask, local } from '../core.js';
 
 let step = '';
@@ -132,6 +133,8 @@ function pageHtml(d) {
     <p class="muted">${n ? `${n} thing${n === 1 ? '' : 's'} to put right on ${d.povs.filter(toDo).length} of your ${d.open} POV${d.open === 1 ? '' : 's'}${bad ? ` — <b class="td-badtext">${bad} first</b>, in red` : ''}. Each button opens the place it is done; it leaves this list as soon as it is saved.` : d.open ? `All ${d.open} of your POVs are up to date. Thank you.${asked ? ` One question on ${asked} of them.` : ''}` : 'You have no open POVs of your own.'}</p></div>
     <div class="td-links"><a class="btn ${n ? '' : 'primary'}" href="#/dashboard">Go to the Portfolio</a><a class="btn ghost" href="#/settings/guide">User guide</a></div>
   </div>`;
+  const toRead = reviewsHtml(d.reviews);
+  if (!n && toRead) return `${head}${toRead}${teamLink(d.team)}`;
   if (!n) return `${head}<section class="panel td-empty"><div class="td-check" aria-hidden="true">✓</div><p>Nothing is waiting on you.${d.upToDate ? ` ${d.upToDate} POV${d.upToDate === 1 ? '' : 's'} checked.` : ''}</p></section>${teamLink(d.team)}`;
   let first = true;
   const cards = d.povs
@@ -146,7 +149,7 @@ function pageHtml(d) {
       return povCard(p, items, 'mine');
     })
     .join('');
-  return `${head}${guideHtml(d)}${cards}${d.upToDate ? `<p class="small muted td-foot">${d.upToDate} other POV${d.upToDate === 1 ? ' is' : 's are'} up to date.</p>` : ''}${teamLink(d.team)}`;
+  return `${head}${toRead}${guideHtml(d)}${cards}${d.upToDate ? `<p class="small muted td-foot">${d.upToDate} other POV${d.upToDate === 1 ? ' is' : 's are'} up to date.</p>` : ''}${teamLink(d.team)}`;
 }
 
 export async function renderTodo(main, { crumbs, team = false }) {
@@ -177,7 +180,7 @@ export async function renderTodo(main, { crumbs, team = false }) {
       main.tdDraw();
       return;
     }
-    const q = e.target.closest('[data-done],[data-mdone],[data-prod]');
+    const q = e.target.closest('[data-done],[data-mdone],[data-prod],[data-read]');
     if (q && main.querySelector('.td')) {
       const opp = encodeURIComponent(q.dataset.opp);
       if ('prod' in q.dataset) {
@@ -187,13 +190,14 @@ export async function renderTodo(main, { crumbs, team = false }) {
       q.disabled = true;
       const ok = await attempt(async () => {
         if ('prod' in q.dataset) await api(`/opportunities/${opp}/tenant-production`, { method: 'POST', body: { keep: true } });
+        else if (q.dataset.read) await api(`/opportunities/${opp}/updates/${encodeURIComponent(q.dataset.read)}/reviewed`, { method: 'POST', body: {} });
         else if (q.dataset.mdone) await api(`/opportunities/${opp}/manager-notes/${encodeURIComponent(q.dataset.mdone)}`, { method: 'PATCH', body: { done: true } });
         else await api(`/opportunities/${opp}/todo-done`, { method: 'POST', body: { key: q.dataset.done, kind: q.dataset.kind, text: q.dataset.text } });
         return true;
       });
       q.disabled = false;
       if (!ok) return;
-      toast('prod' in q.dataset ? 'Kept for production: recorded on the POV' : q.dataset.kind === 'sf' ? 'Marked done: the next Salesforce read checks it' : q.dataset.kind === 'case' ? 'Marked done: back in a week if the tenant still works' : 'Done: your manager is told');
+      toast('prod' in q.dataset ? 'Kept for production: recorded on the POV' : q.dataset.kind === 'sf' ? 'Marked done: the next Salesforce read checks it' : q.dataset.kind === 'case' ? 'Marked done: back in a week if the tenant still works' : q.dataset.read ? 'Thanks: they know you read it' : 'Done: your manager will see it');
       last = await api('/todo');
       main.tdDraw();
       document.dispatchEvent(new CustomEvent('cc:rerender'));

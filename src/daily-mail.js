@@ -109,7 +109,7 @@ ${portfolioLink ? `<p style="margin:0 0 12px">${button(portfolioLink, 'Open your
  * The supervisor's summary. `ses` is [{ name, ok, items, schedule: { ok, n }, streak, badges, running, late, povs:
  * [{ customer, link, items }] }]; `weekly` adds { days, okDays } for each SE and says the week.
  */
-export function summaryMail({ to, org, ses, weekly = false, day, insightsLink = '', weekFrom = '', when = 'evening', days = null }) {
+export function summaryMail({ to, org, ses, weekly = false, day, insightsLink = '', weekFrom = '', when = 'evening', days = null, reviews = 0, todoLink = '' }) {
   const am = when === 'morning';
   const okCount = ses.filter((s) => (weekly ? s.okDays === s.days && s.days : s.ok)).length;
   const subject = weekly ? `Your team’s week: ${okCount} of ${ses.length} SEs kept every POV up to date` : `Your team ${am ? 'this morning' : 'today'}: ${okCount} of ${ses.length} SEs up to date`;
@@ -125,6 +125,7 @@ export function summaryMail({ to, org, ses, weekly = false, day, insightsLink = 
     ...sorted.map((s) => `• ${s.name}: ${status(s)} · on schedule ${sched(s)} · streak ${plural(s.streak, 'day')} · ${s.running} running${s.late ? `, ${s.late} late` : ''}${s.badges.length ? ` · ${s.badges.map((b) => b.icon).join('')}` : ''}${weekly && s.earned?.length ? ` · earned ${s.earned.map(badgeText).join(', ')}` : ''}`),
     '',
     ...(weekly ? [] : sorted.filter((s) => s.povs.some((p) => p.items.length)).flatMap((s) => [`${s.name}:`, ...s.povs.filter((p) => p.items.length).map((p) => `  ${p.customer}: ${p.items.map((i) => i.action).join('; ')}\n    ${p.link}`), ''])),
+    reviews ? `${plural(reviews, 'update')} from your team to read: ${todoLink}` : '',
     insightsLink ? `Every SE's figures and every POV: ${insightsLink}` : '',
     '',
     `— ${org}`,
@@ -133,6 +134,7 @@ export function summaryMail({ to, org, ses, weekly = false, day, insightsLink = 
   const html = page(
     weekly ? 'Your team’s week' : am ? 'Your team this morning' : 'Your team today',
     `<p style="margin:0 0 14px">Hi ${esc(first(to.name))}, ${weekly ? `your team’s week, ${esc(weekFrom)} to ${esc(day)}` : am ? `your team as ${esc(day)} starts` : `your team at the end of ${esc(day)}`}: <b>${okCount} of ${ses.length}</b> SEs ${weekly ? 'kept every POV up to date all week' : 'have every POV up to date'}.</p>
+${reviews ? `<p style="margin:0 0 14px"><a href="${esc(todoLink)}" style="color:${ACCENT};font-weight:600">${plural(reviews, 'update')} from your team to read</a></p>` : ''}
 <table role="presentation" width="100%" style="border-collapse:collapse;font-size:14px">
 <tr style="color:#6b7280;font-size:12px;text-transform:uppercase;letter-spacing:.04em"><td style="${cell}">SE</td><td style="${cell}">${weekly ? 'Week' : 'Today'}</td><td style="${cell};text-align:right">On schedule</td><td style="${cell};text-align:right">Streak</td><td style="${cell};text-align:right">POVs</td></tr>
 ${sorted

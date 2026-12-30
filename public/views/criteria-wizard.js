@@ -236,7 +236,7 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
       const p = planNow();
       const types = state.meta?.sessionTypes ?? {};
       return `<p class="muted wz-lead">${edit ? 'The plan the customer sees in the WIP deck.' : 'The plan the customer sees in the WIP deck. Meetings are proposed from the POV dates: change, add or remove them. Each shows as Completed once its date has passed.'}</p>
-        ${edit ? '<p class="small muted" style="margin:0">The meetings are under Notes &amp; tasks → Sessions on the POV page.</p>' : `<div class="field">Meetings${p.meetings.map((m, i) => `<div class="call-person" style="grid-template-columns:1.2fr 1fr 1.6fr auto">
+        ${edit ? '<p class="small muted" style="margin:0">The meetings are under Sessions on the POV page.</p>' : `<div class="field">Meetings${p.meetings.map((m, i) => `<div class="call-person" style="grid-template-columns:1.2fr 1fr 1.6fr auto">
           <select name="m_type_${i}" aria-label="Kind">${Object.entries(types).map(([k, l]) => `<option value="${k}" ${m.type === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
           <input type="date" name="m_date_${i}" value="${esc(m.date)}" aria-label="Date">
           <input name="m_title_${i}" value="${esc(m.title)}" placeholder="Title" aria-label="Title">
@@ -473,10 +473,9 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
         sessions: p.meetings.filter((m) => m.date),
         ...(withCall
           ? {
-              discovery: { callDate: c.date, attendees: people.map((p) => `${p.name}${p.title ? ` (${p.title})` : ''}`).join(', '), painPoints: c.pains, languages: c.languages, teamSize: c.teamSize, timeline: c.timeline, nextSteps: c.nextTitle, scm: toolsBy('scm'), ci: toolsBy('ci'), ide: toolsBy('ide'), tracking: toolsBy('tracking') },
+              discovery: { callDate: c.date, attendees: people.map((p) => `${p.name}${p.title ? ` (${p.title})` : ''}`).join(', '), painPoints: c.pains, languages: c.languages, teamSize: c.teamSize, timeline: c.timeline, nextSteps: [c.nextTitle.trim(), c.nextTitle.trim() && c.nextDue ? `(by ${c.nextDue})` : ''].filter(Boolean).join(' '), scm: toolsBy('scm'), ci: toolsBy('ci'), ide: toolsBy('ide'), tracking: toolsBy('tracking') },
               stakeholders: [...people.map((x) => ({ name: x.name, email: x.email, title: [x.title, x.persona && x.persona !== x.title ? x.persona : ''].filter(Boolean).join(' · '), povRole: x.povRole, side: 'customer', notify: true })), ...am],
               sessions: [{ type: 'first_call', date: c.date, title: 'First call', attendees: people.map((x) => x.name).join(', '), notes: c.pains, status: 'done' }, ...p.meetings.filter((m) => m.date)],
-              tasks: c.nextTitle.trim() ? [{ title: c.nextTitle, due: c.nextDue }] : [],
             }
           : {}),
       };

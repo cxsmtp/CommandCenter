@@ -11,7 +11,7 @@ import { impactTiles } from './impact.js';
 import PptxGenJS from 'pptxgenjs';
 import JSZip from 'jszip';
 import fs from 'node:fs';
-import { SESSION_TYPES } from './opportunities.js';
+import { SESSION_TYPES, nextStepsOf } from './opportunities.js';
 import { platformSlide } from './deck.js';
 import { TOOLCHAIN, DEVSECOPS, PLAN_DEFAULTS, AM_ROLES, SE_ROLES } from './toolchain.js';
 import { fillCover, fillPlan, fillEnvironment, fillTestPlan } from './template-fill.js';
@@ -276,9 +276,8 @@ export async function wipDeck(opp, { story, owner, catalog, template = null, mod
       if (frac) s.addShape(pptx.ShapeType.roundRect, { x: L + 6.35, y: y + 0.08, w: Math.max(0.16, 3.4 * frac), h: 0.16, rectRadius: 0.08, fill: { color: frac === 1 ? '3CCF8E' : ORANGE }, line: { color: frac === 1 ? '3CCF8E' : ORANGE, width: 0 } });
       s.addText(`${g.done}/${g.total}`, { x: L + 9.9, y, w: 0.8, h: 0.3, fontFace: FONT, fontSize: 11, bold: true, color: WHITE, margin: 0, valign: 'middle' });
     });
-    const summary = (opp.summary ?? '').trim();
     card(s, L + 10.9, 3.55, W - 10.9, 2.95);
-    s.addText(summary || (story?.completedAt ? `POV completed on ${longDay(story.completedAt.slice(0, 10))}.` : 'The POV is still running.'), { x: L + 11.05, y: 3.7, w: W - 11.2, h: 2.65, fontFace: FONT, fontSize: 10.5, italic: !summary, color: summary ? WHITE : MUTED, margin: 0, valign: 'top', fit: 'shrink' });
+    s.addText((story?.completedAt ? `POV completed on ${longDay(story.completedAt.slice(0, 10))}.` : 'The POV is still running.'), { x: L + 11.05, y: 3.7, w: W - 11.2, h: 2.65, fontFace: FONT, fontSize: 10.5, italic: true, color: MUTED, margin: 0, valign: 'top', fit: 'shrink' });
   }
   };
 
@@ -879,7 +878,7 @@ export async function wipDeck(opp, { story, owner, catalog, template = null, mod
     {
       const s = add('content');
       head(s, 'Next Steps', 'Together with', C);
-      const steps = (opp.tasks ?? []).filter((x) => !x.done).map((x) => x.title);
+      const steps = nextStepsOf(opp);
       const list = (steps.length ? steps : ['Agree the rollout plan and the first teams', 'Confirm the commercial proposal', 'Schedule the onboarding']).slice(0, 6);
       list.forEach((t, i) => {
         const y = 1.6 + i * 0.85;
