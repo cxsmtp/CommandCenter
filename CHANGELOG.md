@@ -2,6 +2,14 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.275 · 2026-12-30
+
+- **A warmer Portfolio.** It opens with a hello by name and the quarter in a sentence: what was won and by whom, what can still close, how many days are left.
+- **People, not initials.** Everyone has their own colour and first name. Managers see their team's faces at the top: pick one to see only their POVs.
+- **A calmer table.** The opportunity's name has more room with the customer under it, one typeface, and one line saying what comes from Salesforce instead of an "SF" mark on every value. What is missing steps back.
+- **Needs** shows more of its text (all of it on hover), and a finished POV no longer says "Watch".
+- **Need you** counts every POV the table marks "Needs you", blocked ones and failed must-haves included.
+
 ## 1.0.274 · 2026-12-30
 
 **Weekly email to the account manager**

@@ -12,8 +12,17 @@ export const initials = (name) => {
   if (!w.length) return '?';
   return (w.length === 1 ? w[0][0] : `${w[0][0]}${w[w.length - 1][0]}`).toUpperCase();
 };
-/** A person in a busy list: their initials, the whole name on hover (and to screen readers). */
-export const nameChip = (name, { email = '', note = '' } = {}) => (String(name ?? '').trim() ? `<abbr class="ini" title="${esc([name, email, note].filter(Boolean).join(' · '))}" aria-label="${esc(name)}">${esc(initials(name))}</abbr>` : '');
+/** A person's own colour, the same everywhere: one of the eight the looks have (--tc-0 to --tc-7). */
+export const faceTone = (name) => [...String(name ?? '').trim().toLowerCase()].reduce((h, c) => (h * 31 + c.codePointAt(0)) >>> 0, 7) % 8;
+/** First names by ID, with the last name's initial where two people share one. */
+export function firstNames(people) {
+  const parts = people.map((p) => [p.id, String(p.name ?? '').trim().split(/\s+/)]);
+  const n = {};
+  for (const [, w] of parts) n[w[0]] = (n[w[0]] ?? 0) + 1;
+  return Object.fromEntries(parts.map(([id, w]) => [id, n[w[0]] > 1 && w.length > 1 ? `${w[0]} ${w.at(-1)[0]}.` : w[0]]));
+}
+/** A person in a busy list: their initials in their colour (`first`: with their first name), the whole name on hover. */
+export const nameChip = (name, { email = '', note = '', first = false } = {}) => (String(name ?? '').trim() ? `<abbr class="ini${first ? ' ini-n' : ''}" data-tone="${faceTone(name)}" title="${esc([name, email, note].filter(Boolean).join(' · '))}" aria-label="${esc(name)}"><i>${esc(initials(name))}</i>${first ? ` <span>${esc(String(name).trim().split(/\s+/)[0])}</span>` : ''}</abbr>` : '');
 
 export const state = { session: null, meta: null, users: null, tree: null, overview: null };
 export const can = (p) => state.session?.permissions?.includes(p);
@@ -502,7 +511,7 @@ export function peopleOptions(selected = '', { any = false, anyLabel = 'Everyone
   return out.join('');
 }
 
-export const avatar = (name) => `<span class="avatar" aria-hidden="true">${esc(initials(name))}</span>`;
+export const avatar = (name) => `<span class="avatar" data-tone="${faceTone(name)}" aria-hidden="true">${esc(initials(name))}</span>`;
 export async function reloadPeople() {
   const people = await api('/users');
   state.users = people.users;

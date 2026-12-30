@@ -23,13 +23,14 @@ const HOW = {
   meetings: 'Customer meetings held this quarter: marked held, or with their notes written.',
 };
 
+const ICON = { won: '🏆', acv: '💰', pipeline: '🎯', winRate: '📈', onTime: '⏱️', upToDate: '✅', meetings: '🤝' };
 /** The figures as tiles. */
 function tiles(f, { self }) {
   const t = f.target;
   const wonP = t.wins ? pct(f.won.count, t.wins) : null;
   const acvP = t.acv ? pct(f.won.acv, t.acv) : null;
   // The line under each number is on hover (and shown on wide screens), so the card stays one short row.
-  const tile = (key, label, value, sub, extra = '', cls = '') => `<button type="button" class="rc-tile ${cls}" data-rc="${key}" title="${String(sub).replace(/<[^>]*>/g, '').replace(/"/g, '&quot;')}"><span class="rc-l">${label}</span><span class="rc-v">${value}</span>${extra}<span class="rc-s">${sub}</span></button>`;
+  const tile = (key, label, value, sub, extra = '', cls = '') => `<button type="button" class="rc-tile ${cls}" data-rc="${key}" title="${String(sub).replace(/<[^>]*>/g, '').replace(/"/g, '&quot;')}"><span class="rc-l"><i class="rc-i" aria-hidden="true">${ICON[key]}</i>${label}</span><span class="rc-v">${value}</span>${extra}<span class="rc-s">${sub}</span></button>`;
   return [
     tile('won', 'POVs won', t.wins !== null ? `${f.won.count} <small>of ${t.wins}</small>` : `${f.won.count}`, t.wins !== null ? (f.won.count >= t.wins ? 'Target reached' : `${t.wins - f.won.count} to go · pace says ${f.pace.wins} by today`) : 'Won this quarter', bar(f.won.count, t.wins, f.pace.wins), tone(wonP)),
     tile('acv', 'ACV won', t.acv !== null ? `${acvText(f.won.acv)} <small>of ${acvText(t.acv)}</small>` : acvText(f.won.acv), t.acv !== null ? (f.won.acv >= t.acv ? 'Target reached' : `${acvText(t.acv - f.won.acv)} to go`) : 'Of the POVs won this quarter', bar(f.won.acv, t.acv, f.pace.acv), tone(acvP)),

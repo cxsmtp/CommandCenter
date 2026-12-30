@@ -951,3 +951,50 @@ abbr.ini { display: inline-flex; align-items: center; justify-content: center; m
 /* The "?" at the end of a POV's tabs is not a tab. */
 .tabs button.help-q, .tabs button.help-q:hover { flex: none; align-self: center; width: 20px; height: 20px; margin: 0 8px; padding: 0; border-radius: 50%; background: none; box-shadow: none; transform: none; font: 600 11px/1 system-ui, sans-serif; letter-spacing: 0; }
 @media (max-width: 640px) { .opp-top .actions { flex-wrap: wrap; } }
+
+/* ——— The Portfolio, warmer: a hello, people in their own colours, and a table that reads as words ——— */
+[data-tone="0"] { --who: var(--tc-0); } [data-tone="1"] { --who: var(--tc-1); } [data-tone="2"] { --who: var(--tc-2); } [data-tone="3"] { --who: var(--tc-3); }
+[data-tone="4"] { --who: var(--tc-4); } [data-tone="5"] { --who: var(--tc-5); } [data-tone="6"] { --who: var(--tc-6); } [data-tone="7"] { --who: var(--tc-7); }
+.pf-hello { display: flex; align-items: center; gap: 14px 28px; flex-wrap: wrap; margin-bottom: 14px; }
+.pf-hi { flex: 1 1 320px; min-width: 0; }
+.pf-hi h1 { font-size: 24px; line-height: 1.25; }
+.pf-hi p { margin: 4px 0 0; font-size: 14.5px; line-height: 1.5; color: var(--muted); }
+.pf-hi p b { color: var(--ink); font-weight: 650; }
+.pf-faces { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 4px; }
+.pf-faces button { all: unset; box-sizing: border-box; cursor: pointer; width: 62px; padding: 4px 2px; border-radius: 10px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); }
+.pf-faces button > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-faces button:hover { background: color-mix(in srgb, var(--who, var(--accent)) 9%, transparent); color: var(--ink); }
+.pf-faces button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pf-faces > .small { align-self: center; }
+.face { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-size: 12.5px; font-weight: 700; }
+.face, .avatar[data-tone], abbr.ini[data-tone] > i { background: color-mix(in srgb, var(--who) 24%, var(--panel)); color: color-mix(in srgb, var(--who) 42%, var(--ink)); }
+:root[data-theme="dark"] :is(.face, .avatar[data-tone], abbr.ini[data-tone] > i) { color: color-mix(in srgb, var(--who) 78%, var(--ink)); }
+abbr.ini[data-tone] { padding: 0; border: 0; background: none; text-decoration: none; gap: 5px; min-width: 0; height: auto; color: inherit; }
+abbr.ini[data-tone] > i { font-style: normal; min-width: 22px; height: 22px; padding: 0 3px; border-radius: 999px; display: inline-grid; place-items: center; box-sizing: border-box; font-size: 10px; font-weight: 700; }
+abbr.ini-n > span { font-size: 12.5px; font-weight: 500; }
+.rc-l { display: inline-flex; align-items: center; gap: 6px; }
+.rc-i { font-style: normal; font-size: 14px; line-height: 1; }
+/* Reads as words: one typeface, room for the name, and what is not there steps back. */
+[data-look] .ptable, [data-look] .ptable :is(td, th, th button, b, span, div, small) { font-family: var(--font); }
+[data-look] .ptable thead th button { text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 600; color: var(--muted); }
+.ptable td { padding-top: 10px; padding-bottom: 10px; }
+.ptable td.pt-pov { min-width: 230px; max-width: 300px; }
+.ptable .pt-name { flex-wrap: wrap; }
+.ptable .pt-name { position: relative; padding-right: 26px; }
+.ptable .pt-name .opp-link { max-width: 100%; }
+.ptable .pt-name .ie-pen { position: absolute; right: 0; top: 0; }
+.pov .who .sf-lock, .pov .who .opp-dot { display: none; }
+.pov .who .opp-link .small { display: inline; }
+.pov .who .ini, .pov .who .ini > span { display: inline-flex; }
+.ptable .opp-sub { flex: 1 0 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ptable .opp-dot { display: none; }
+.ptable .pt-sub { gap: 8px; margin-top: 4px; }
+.ptable .sf-lock { display: none; }
+.ptable td.pt-status { min-width: 190px; max-width: 280px; }
+.ptable td.pt-status .pt-why { -webkit-line-clamp: 3; }
+.ptable td > .muted:only-child:not(.pt-why) { opacity: .55; }
+@media (max-width: 760px) {
+  .pf-hi h1 { font-size: 20px; }
+  .pf-faces { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
+  .pf-faces button { flex: none; }
+}
