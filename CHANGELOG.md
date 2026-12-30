@@ -2,7 +2,7 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
-## 1.0.265 · 2026-12-30
+## 1.0.266 · 2026-12-30
 
 - **Trials not in Kendra can be excluded too, with a reason** (🚫 in Trials not in Kendra, and on Team to do when the SE
   was asked to have the tenant disabled). It leaves the list and the SE's to-dos until a manager puts it back, also after

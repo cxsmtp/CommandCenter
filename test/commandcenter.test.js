@@ -696,8 +696,11 @@ test('the integration flow: the customer’s tools and the engines at each stage
 });
 
 test('a criterion demonstrated by the SE, with a short video that plays in the results page', async () => {
-  const d = (await call('se1', `/api/opportunities/${ids.alpha}`)).body;
-  const c = d.opportunity.criteria.find((x) => x.status !== 'met');
+  // Its own criterion: the tenant's evidence may have completed every other one by now.
+  const title = 'Shown live in the SE demo tenant';
+  const made = await call('se1', `/api/opportunities/${ids.alpha}/criteria`, { method: 'POST', body: { title, test: 'Shown to the customer' } });
+  assert.ok(made.status < 300, JSON.stringify(made.body).slice(0, 300));
+  const c = (await call('se1', `/api/opportunities/${ids.alpha}`)).body.opportunity.criteria.find((x) => x.title === title);
   const r = await call('se1', `/api/opportunities/${ids.alpha}/criteria/${c.id}/demo`, { method: 'POST', body: { date: '2026-11-10', environment: 'SE demo tenant', attendees: 'Priya', notes: 'Shown live', markCompleted: true } });
   const after = r.body.opportunity.criteria.find((x) => x.id === c.id);
   assert.equal(after.status, 'met');
