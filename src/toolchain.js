@@ -87,26 +87,47 @@ export function catalogIdsOf(toolchain) {
   return [...ids];
 }
 
+/** Salesforce's toolchain fields, each with its "Other …" field: free text, for what the main field's list lacks. */
+export const SF_OTHER = { scm: 'otherScm', ide: 'otherIde', bugTracking: 'otherBugTracking', build: 'otherBuild', languages: 'otherLanguages' };
+/**
+ * One toolchain field as Salesforce has it, its "Other …" field included: `text` to show, `names` the tools in the
+ * other field. "-" is empty; "N/A" is an answer (there is none), so the field is not missing, but no tool either.
+ */
+export function sfToolOf(sf, key) {
+  const main = String(sf?.[key] ?? '').trim();
+  const raw = String(sf?.[SF_OTHER[key]] ?? '').trim();
+  const other = /^[-–—.\s]*$/.test(raw) ? '' : raw;
+  const none = /^(n\s*\/?\s*a|none|nil|not applicable)\.?$/i.test(other);
+  const names = none ? [] : other.split(/[;,\n]/).map((x) => x.trim()).filter(Boolean);
+  // "Other" picked in the list only says that the other field is filled.
+  const picked = main.split(/;\s*/).filter((x) => x && !(names.length && /^other$/i.test(x)));
+  return { text: [...picked, ...names.filter((n) => !picked.some((p) => p.toLowerCase() === n.toLowerCase()))].join('; ') || (none ? other : ''), names };
+}
+
 /**
  * The toolchain from the Salesforce POV report (Source Repository, IDE, Bug tracking, Build management, Development
  * languages): each named tool matched to the toolchain's own names ("Visual Studio Code" → VS Code); null if none.
  */
 export function toolchainFromSalesforce(rec) {
   const ALIAS = { 'visual studio code': 'VS Code', vscode: 'VS Code', intellij: 'JetBrains', pycharm: 'JetBrains', 'azure repos': 'Azure DevOps', 'github actions': 'GitHub Actions', 'azure pipelines': 'Azure Pipelines' };
-  const from = { scm: rec.scm, ide: rec.ide, feedback: rec.bugTracking, cicd: rec.build };
+  const from = { scm: 'scm', ide: 'ide', feedback: 'bugTracking', cicd: 'build' };
   const out = {};
   let any = false;
   for (const c of TOOLCHAIN) {
-    const names = String(from[c.key] ?? '').split(/[;,/]/).map((x) => x.trim()).filter(Boolean);
+    const others = from[c.key] ? sfToolOf(rec, from[c.key]).names : [];
+    const names = [...String(rec[from[c.key]] ?? '').split(/[;,/]/).map((x) => x.trim()).filter(Boolean), ...others];
     const tools = [];
     for (const n of names) {
       const want = canonTool(c.key, ALIAS[n.toLowerCase()] ?? n).toLowerCase();
       const hit = c.tools.find(([label]) => label.toLowerCase() === want);
-      if (hit && !tools.includes(hit[0])) tools.push(hit[0]);
+      // Named in the “Other …” field and not one Kendra lists: kept as written.
+      const name = hit?.[0] ?? (others.includes(n) ? n.slice(0, 60) : '');
+      if (name && !tools.includes(name)) tools.push(name);
     }
     out[c.key] = { tools, access: '' };
     if (tools.length) any = true;
   }
-  out.languages = String(rec.languages ?? '').replace(/;\s*/g, ', ').slice(0, 300);
+  const langs = sfToolOf(rec, 'languages');
+  out.languages = (rec.languages || langs.names.length ? langs.text : '').replace(/;\s*/g, ', ').slice(0, 300);
   return any || out.languages ? out : null;
 }

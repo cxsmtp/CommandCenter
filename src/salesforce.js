@@ -16,6 +16,7 @@
  */
 import JSZip from 'jszip';
 import { fail } from './db.js';
+import { sfToolOf } from './toolchain.js';
 
 /** The fields kept from a report row, with the headers Salesforce uses for them. */
 export const SF_FIELDS = {
@@ -52,6 +53,12 @@ export const SF_FIELDS = {
   dashboard: ['dashboard'],
   build: ['build management'],
   languages: ['development languages'],
+  // Free text beside each of them, for what the main field's list lacks (in the POV or the MEDDIC report).
+  otherScm: ['other source repository'],
+  otherIde: ['other ide'],
+  otherBugTracking: ['other bug tracking'],
+  otherBuild: ['other build management'],
+  otherLanguages: ['other development languages'],
   successMet: ['success criteria met'],
   primarySolution: ['primary solution'],
   secondarySolution: ['secondary solution'],
@@ -95,7 +102,7 @@ export function isTrialsReport(columns, name = '') {
   if (/meddic|pov report/i.test(name)) return false;
   return columns.includes('trialStatus') && !columns.some((k) => MEDDIC_KEYS.includes(k)) && !columns.some((k) => ['subject', 'taskId', 'taskStatus'].includes(k));
 }
-const TEXT_KEYS = ['trialStatus', 'ownerRole', 'leadSource', 'stage', 'forecast', 'nextStep', 'owner', 'type', 'subject', 'taskStatus', 'taskComments', 'se', 'techStatus', 'scm', 'ide', 'bugTracking', 'dashboard', 'build', 'languages', 'successMet', 'primarySolution', 'secondarySolution', 'painPoints', 'compelling', 'painMetrics', 'priorities', 'champion', 'useCases', 'ciso', 'dtChampion', 'economicBuyer'];
+const TEXT_KEYS = ['trialStatus', 'ownerRole', 'leadSource', 'stage', 'forecast', 'nextStep', 'owner', 'type', 'subject', 'taskStatus', 'taskComments', 'se', 'techStatus', 'scm', 'ide', 'bugTracking', 'dashboard', 'build', 'languages', 'otherScm', 'otherIde', 'otherBugTracking', 'otherBuild', 'otherLanguages', 'successMet', 'primarySolution', 'secondarySolution', 'painPoints', 'compelling', 'painMetrics', 'priorities', 'champion', 'useCases', 'ciso', 'dtChampion', 'economicBuyer'];
 
 // What each MEDDIC field must hold to count. People: a name (one or more words, letters, not "TBD"); the rest: real
 // detail, so a word or two, a placeholder or a copy of another field does not count.
@@ -306,9 +313,9 @@ export function sfFlagsOf(sf, { running = false, ownerName = '', now = Date.now(
   };
   if (oppGaps.length && !['won', 'lost', 'cancelled'].includes(stage)) out.push({ key: 'report-gaps-opp', where: 'opportunity', level: 'bad', text: `Empty in the Salesforce POV report: ${oppGaps.join(', ')}${sourceOf(oppGaps)}`, action: 'Fill them on the opportunity in Salesforce: the POV report your manager reads shows them', tab: 'sfdc' });
   if (taskGaps.length && !['won', 'lost', 'cancelled'].includes(stage)) out.push({ key: 'report-gaps', level: 'bad', text: `Empty in the Salesforce POV report: ${taskGaps.join(', ')}${sourceOf(taskGaps)}`, action: 'Fill them on the POC task (or the opportunity) in Salesforce: the POV report your manager reads shows them empty' });
-  // The toolchain on the POV task: each field empty in Salesforce is missing there.
+  // The toolchain on the POV task: each field empty in Salesforce, its “Other …” field too, is missing there.
   const TOOLS = [['scm', 'Source Repository'], ['ide', 'IDE'], ['bugTracking', 'Bug tracking'], ['build', 'Build management'], ['languages', 'Development languages']];
-  const noTools = TOOLS.filter(([k]) => has(k) && !String(sf[k] ?? '').trim()).map(([, l]) => l);
+  const noTools = TOOLS.filter(([k]) => has(k) && !sfToolOf(sf, k).text).map(([, l]) => l);
   if (noTools.length) out.push({ key: 'tools', level: 'warn', text: `Empty in Salesforce (POV task toolchain): ${noTools.join(', ')}` });
   if (sf.se && ownerName && looseName(sf.se) !== looseName(ownerName)) out.push({ key: 'se', level: 'bad', text: `The POV task is assigned to ${sf.se} in Salesforce, but nobody in Kendra has exactly that name, so the POV stays with ${ownerName}: add ${sf.se} in Settings → People, or correct the name` });
   if (running && /^(completed|closed|done)/i.test(String(sf.taskStatus ?? ''))) out.push({ key: 'status', level: 'warn', text: `The POV task is ${sf.taskStatus} in Salesforce while the POV is running here` });
@@ -357,7 +364,7 @@ export function taskTenantFlags(sf, tenant, { now = Date.now() } = {}) {
   return out;
 }
 const looseName = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[^a-z]/g, '');
-export const SF_LABELS = { stage: 'Stage', amount: 'Amount', closeDate: 'Close date', probability: 'Probability', forecast: 'Forecast', nextStep: 'Next step', owner: 'Owner', type: 'Type', lastActivity: 'Last activity', taskStatus: 'POV task status', taskComments: 'POV task comments', se: 'SE', closeQuarter: 'Closed quarter', startDate: 'POV start', endDate: 'POV end', primarySolution: 'Primary solution', secondarySolution: 'Secondary solution', acvNew: 'ACV new business', acvUpsell: 'ACV upsell', acvRenewal: 'ACV renewal', techStatus: 'Technical status', painPoints: 'Customer pain points', compelling: 'Compelling event', painMetrics: 'Pain metrics', priorities: 'Strategic priorities', champion: 'Potential champion', useCases: 'Technical use cases', demos: 'Solution demos', ciso: 'CISO', dtChampion: 'D&T champion', economicBuyer: 'Economic buyer' };
+export const SF_LABELS = { stage: 'Stage', amount: 'Amount', closeDate: 'Close date', probability: 'Probability', forecast: 'Forecast', nextStep: 'Next step', owner: 'Owner', type: 'Type', lastActivity: 'Last activity', taskStatus: 'POV task status', taskComments: 'POV task comments', se: 'SE', closeQuarter: 'Closed quarter', startDate: 'POV start', endDate: 'POV end', primarySolution: 'Primary solution', secondarySolution: 'Secondary solution', acvNew: 'ACV new business', acvUpsell: 'ACV upsell', acvRenewal: 'ACV renewal', techStatus: 'Technical status', painPoints: 'Customer pain points', compelling: 'Compelling event', painMetrics: 'Pain metrics', priorities: 'Strategic priorities', champion: 'Potential champion', useCases: 'Technical use cases', demos: 'Solution demos', ciso: 'CISO', dtChampion: 'D&T champion', economicBuyer: 'Economic buyer', otherScm: 'Other source repository', otherIde: 'Other IDE', otherBugTracking: 'Other bug tracking', otherBuild: 'Other build management', otherLanguages: 'Other development languages' };
 const LONG = new Set(['techStatus', 'taskComments', 'painPoints', 'priorities', 'painMetrics', 'useCases', 'nextStep']);
 
 const MAX_ROWS = 20_000;

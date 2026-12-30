@@ -169,10 +169,10 @@ export async function mountSfdc(box, oppId) {
     // The toolchain always shows, and says why a field is blank: empty on the POV task, or never read.
     const povRead = s.subject !== undefined || s.taskStatus !== undefined || s.startDate !== undefined;
     for (const [key, label] of TOOLS) {
-      const v = s[key];
+      const v = d.tools?.[key] ?? s[key];
       if (v) rows.push([label, v]);
       else if (key === 'dashboard') rows.push([label, { optional: true, why: 'Optional: not filled in Salesforce' }]);
-      else rows.push([label, { why: key in s ? 'Empty in Salesforce: fill it on the POV task' : povRead ? 'Not in the POV report: add the column to the report' : 'Not read: the POV report has had no row for this opportunity (see Get Salesforce data)' }]);
+      else rows.push([label, { why: key in s ? 'Empty in Salesforce: fill it, or its “Other” field' : povRead ? 'Not in the POV report: add the column to the report' : 'Not read: the POV report has had no row for this opportunity (see Get Salesforce data)' }]);
     }
     box.innerHTML = `${d.contact?.ask ? contactPanel() : ''}${gatePanel()}${d.contact?.ask ? '' : contactPanel()}
       ${WHERE.map(([where, title, linkText, url]) => wherePanel(where, title, linkText, url, flags)).join('')}

@@ -61,7 +61,7 @@ import { demoOpportunity, demoScreenshot } from './deck-demo.js';
 import { canPreview, previewDeck, fingerprint, prunePreviews, previewProblem } from './deck-preview.js';
 import { lockDataDir, preflight, AdminAlerts, ErrorLog, verifyManifest, slowSpotsText } from './stability.js';
 import { readApma, cleanApma, forAnotherCustomer } from './apma.js';
-import { TOOLCHAIN, POV_ROLES, PLAN_DEFAULTS, DEVSECOPS, AM_ROLES } from './toolchain.js';
+import { TOOLCHAIN, POV_ROLES, PLAN_DEFAULTS, DEVSECOPS, AM_ROLES, SF_OTHER, sfToolOf } from './toolchain.js';
 import { gaps, rollups, dayReading, insightsMore, acvOnce } from './insights.js';
 import { povStatus, STATUSES } from './pov-status.js';
 import { readable as auditReadable, merged as auditMerged } from './audit-view.js';
@@ -4042,6 +4042,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
           const sfId = opportunityIdOf(raw.salesforceUrl) || sf?.id || '';
           return {
             sf,
+            // The toolchain, each field with its “Other …” field.
+            tools: Object.fromEntries(Object.keys(SF_OTHER).map((k) => [k, sfToolOf(sf, k).text])),
             labels: SF_LABELS,
             meddic: meddicOf(sf),
             meddicTips: meddicSuggestions(raw),

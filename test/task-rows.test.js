@@ -106,3 +106,28 @@ test('GitLab Runners, GitLab CI/CD and GitLab Pipelines are one tool', async () 
   assert.deepEqual([t.cicd.tools, t.scm.tools], [['GitLab CI/CD', 'Jenkins'], ['GitLab']], 'the repository stays GitLab');
   assert.ok(catalogIdsOf({ cicd: { tools: ['GitLab Runners'] } }).includes('gitlab-ci'));
 });
+
+test('the "Other …" toolchain fields stand in for an empty main field; "N/A" is an answer, "-" is not', async () => {
+  const { toolchainFromSalesforce, sfToolOf } = await import('../src/toolchain.js');
+  const { recordsOf, sfFlagsOf } = await import('../src/salesforce.js');
+  const [rec] = recordsOf([
+    ['Account Name', 'Opportunity Name', 'Trial Status', 'Other Build management', 'Other Development Languages', 'Other IDE', 'Other Source Repository'],
+    ['Northwind', 'Northwind - CxOne', '', 'N/A', '', '-', 'Local'],
+  ]).records;
+  assert.deepEqual([rec.otherBuild, rec.otherLanguages, rec.otherIde, rec.otherScm], ['N/A', '', '-', 'Local']);
+  assert.equal('scm' in rec, false, 'never taken for the main field');
+  const sf = { scm: '', ide: '', bugTracking: 'JIRA', build: '', languages: '', ...rec };
+  assert.equal(sfFlagsOf(sf).find((f) => f.key === 'tools').text, 'Empty in Salesforce (POV task toolchain): IDE, Development languages');
+  const tc = toolchainFromSalesforce(sf);
+  assert.deepEqual([tc.scm.tools, tc.cicd.tools, tc.feedback.tools, tc.languages], [['Local'], [], ['Jira'], '']);
+  // Beside what the list has: "Other" there is replaced by what it stands for; a tool Kendra knows is matched.
+  assert.equal(sfToolOf({ build: 'Jenkins; Other', otherBuild: 'Harness' }, 'build').text, 'Jenkins; Harness');
+  assert.equal(sfToolOf({ build: 'Jenkins', otherBuild: 'N/A' }, 'build').text, 'Jenkins');
+  assert.deepEqual(toolchainFromSalesforce({ build: 'Other', otherBuild: 'teamcity, Harness' }).cicd.tools, ['TeamCity', 'Harness']);
+  assert.equal(toolchainFromSalesforce({ languages: '', otherLanguages: 'COBOL; RPG' }).languages, 'COBOL, RPG');
+  assert.equal(toolchainFromSalesforce({ languages: '', otherLanguages: 'N/A' }), null);
+  // What Kendra has and the other field already names is not asked for.
+  const ask = (o) => sfUpdatesOf({ stage: 'pov', sessions: [], toolchain: { cicd: { tools: ['Harness', 'Jenkins'] } }, salesforce: o }).find((u) => u.field === 'Build management')?.kendra;
+  assert.equal(ask({ build: 'Jenkins', otherBuild: 'Harness' }), undefined);
+  assert.equal(ask({ build: '', otherBuild: 'Harness' }), 'Jenkins', 'only the main field’s own value');
+});

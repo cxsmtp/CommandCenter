@@ -462,6 +462,29 @@ test('New POV with only the link: the read brings the customer and success crite
   assert.equal(opp.criteria.filter((c) => c.capabilityId === 'sast').length, 1, 'no duplicate');
 });
 
+test('the “Other …” fields of the MEDDIC report fill what the POV report leaves empty, and stay as each report is read again', async () => {
+  const ID = '006AB000006OTHRYA4';
+  const made = await call('/opportunities', 'POST', { customer: 'Northwind Other', salesforceUrl: `https://northwind.lightning.force.com/lightning/r/Opportunity/${ID}/view`, stage: 'technical' });
+  const id = made.body.opportunity.id;
+  const pov = povRow({ 'Opp ID': ID, 'Account name': 'Northwind Other', 'Opportunity Name': 'Northwind Other-2027', Status: 'Not Started', 'Source Repository': '', 'Bug tracking': 'Jira', 'Build management': '', IDE: '', 'Development languages': '' });
+  const other = [['Opportunity ID', 'Account Name', 'Opportunity Name', 'Customer Pain Points', 'Other Build management', 'Other Development Languages', 'Other IDE', 'Other Source Repository'], [ID, 'Northwind Other', 'Northwind Other-2027', 'Slow', 'N/A', '', '', 'Local']];
+  for (let i = 0; i < 2; i += 1) {
+    await upload('POV report.csv', csv([POV_HEAD, pov]));
+    await upload('MEDDIC report.csv', csv(other));
+  }
+  const opp = (await call(`/opportunities/${id}`)).body.opportunity;
+  assert.deepEqual([opp.toolchain.scm.tools, opp.toolchain.feedback.tools, opp.toolchain.cicd.tools], [['Local'], ['Jira'], []]);
+  const d = (await call(`/opportunities/${id}/sfdc`)).body;
+  assert.deepEqual([d.tools.scm, d.tools.build, d.tools.ide], ['Local', 'N/A', '']);
+  const empty = d.flags.find((f) => f.key === 'tools').text;
+  assert.match(empty, /IDE/);
+  assert.doesNotMatch(empty, /Source Repository|Build management/);
+  // Taken out by the SE: the next read does not put it back.
+  await call(`/opportunities/${id}`, 'PATCH', { toolchain: { ...opp.toolchain, scm: { tools: [] } } });
+  await upload('MEDDIC report.csv', csv(other));
+  assert.deepEqual((await call(`/opportunities/${id}`)).body.opportunity.toolchain.scm.tools, []);
+});
+
 test('Technical status and next steps: every 2 weeks while running, and its flags against the POV where the team writes them', async () => {
   const { techStatusFlags, techFlagsOf } = await import('../src/salesforce.js');
   const now = Date.parse('2026-12-25T12:00:00Z');

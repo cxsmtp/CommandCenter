@@ -8,7 +8,7 @@
  * report all read one place. Every change is written to the record's history (who, when, what).
  */
 import { todoKey } from './todo-exclude.js';
-import { cleanToolchain, cleanPlan, toolchainFromSalesforce, catalogIdsOf } from './toolchain.js';
+import { cleanToolchain, cleanPlan, toolchainFromSalesforce, catalogIdsOf, SF_OTHER } from './toolchain.js';
 import { cleanApma } from './apma.js';
 import { setContact } from './partner.js';
 import { randomUUID } from 'node:crypto';
@@ -587,6 +587,19 @@ export class Opportunities {
       if (tc) {
         opp.toolchain = cleanToolchain(tc);
         kendra.push(`Toolchain: ${[...Object.values(tc).flatMap((v) => v?.tools ?? []), tc.languages].filter(Boolean).join(', ')}`);
+      }
+      // A newly filled “Other …” field: only where the POV has nothing for that part of its toolchain.
+      else if (hasTools) {
+        const more = toolchainFromSalesforce(rec) ?? {};
+        for (const [key, field] of [['scm', 'scm'], ['ide', 'ide'], ['feedback', 'bugTracking'], ['cicd', 'build'], ['languages', 'languages']]) {
+          const other = SF_OTHER[field];
+          if (!rec[other] || rec[other] === before?.[other]) continue;
+          const now = key === 'languages' ? more.languages : more[key]?.tools?.join(', ');
+          const has = key === 'languages' ? opp.toolchain.languages : opp.toolchain[key]?.tools?.length;
+          if (!now || has) continue;
+          opp.toolchain[key] = key === 'languages' ? now : { ...opp.toolchain[key], tools: more[key].tools };
+          kendra.push(`Toolchain: ${now}`);
+        }
       }
       // Success criteria from Salesforce's technical details, on a POV not finished: the primary solution's engines as
       // must have, the secondary's as nice to have, and an integration for each tool of the customer's toolchain as

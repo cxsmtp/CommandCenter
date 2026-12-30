@@ -6,7 +6,7 @@
  *   - Technical status and next steps, drafted from the latest meeting notes and open tasks, in the team's own form
  *     ("8Dec26HG: …"), when Salesforce's is empty or older than Kendra's latest notes
  */
-import { TOOLCHAIN, toolchainFromSalesforce, isGitlabCi } from './toolchain.js';
+import { TOOLCHAIN, toolchainFromSalesforce, sfToolOf, isGitlabCi } from './toolchain.js';
 import { techNoteDate, techFlagsOf, techTagsLost, TECH_RETIRED, sfWhereOfField } from './salesforce.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -155,7 +155,9 @@ export function sfUpdatesOf(opp, { ownerName = '', now = Date.now() } = {}) {
     if (!SF_FIELD[c.key] || !(c.key === 'feedback' ? 'bugTracking' in sf : c.key === 'cicd' ? 'build' in sf : c.key in sf)) continue;
     const ours = opp.toolchain?.[c.key]?.tools ?? [];
     const theirs = there[c.key]?.tools ?? [];
-    const now = sf[c.key === 'feedback' ? 'bugTracking' : c.key === 'cicd' ? 'build' : c.key] ?? '';
+    const field = c.key === 'feedback' ? 'bugTracking' : c.key === 'cicd' ? 'build' : c.key;
+    const main = sf[field] ?? '';
+    const now = sfToolOf(sf, field).text;
     // Salesforce's picklists have one Azure option, "Azure DevOps (on-prem)": it stands for every Azure DevOps tool
     // (Pipelines, Repos, Boards, Artifacts, Azure DevOps itself), so none of them is asked for on top of it.
     const azureThere = /azure\s*devops/i.test(String(now));
@@ -164,13 +166,13 @@ export function sfUpdatesOf(opp, { ownerName = '', now = Date.now() } = {}) {
     const ciThere = String(now).split(/;\s*/).some(ci);
     const missing = [...new Set(ours.filter((t) => !theirs.includes(t) && !(azureThere && AZURE_DEVOPS.test(t)) && !(ciThere && ci(t))).map((t) => (ci(t) ? 'GitLab Runners' : t)))];
     if (missing.length) {
-      out.push({ key: `tool-${c.key}`, field: SF_FIELD[c.key], salesforce: now, kendra: [...new Set([...String(now).split(/;\s*/).filter(Boolean), ...missing])].join('; '), why: `Kendra’s toolchain has ${missing.join(', ')}` });
+      out.push({ key: `tool-${c.key}`, field: SF_FIELD[c.key], salesforce: now, kendra: [...new Set([...String(main).split(/;\s*/).filter(Boolean), ...missing])].join('; '), why: `Kendra’s toolchain has ${missing.join(', ')}` });
     }
   }
   if ('languages' in sf && opp.toolchain?.languages) {
     const norm = (s) => String(s ?? '').toLowerCase().split(/[;,]\s*/).map((x) => x.trim()).filter(Boolean);
-    const missing = norm(opp.toolchain.languages).filter((l) => !norm(sf.languages).includes(l));
-    if (missing.length) out.push({ key: 'tool-languages', field: 'Development languages', salesforce: sf.languages ?? '', kendra: [...new Set([...String(sf.languages ?? '').split(/;\s*/).filter(Boolean), ...opp.toolchain.languages.split(/,\s*/).filter(Boolean)])].join('; '), why: `Kendra has ${missing.join(', ')}` });
+    const missing = norm(opp.toolchain.languages).filter((l) => !norm(sfToolOf(sf, 'languages').text).includes(l));
+    if (missing.length) out.push({ key: 'tool-languages', field: 'Development languages', salesforce: sfToolOf(sf, 'languages').text, kendra: [...new Set([...String(sf.languages ?? '').split(/;\s*/).filter(Boolean), ...opp.toolchain.languages.split(/,\s*/).filter(Boolean)])].join('; '), why: `Kendra has ${missing.join(', ')}` });
   }
   // Success Criteria Met, from the criteria: Yes when every must-have is met; No once the POV is over with one not met.
   const must = (opp.criteria ?? []).filter((c) => c.priority !== 'nice' && c.status !== 'na');

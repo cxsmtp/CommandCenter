@@ -2,6 +2,13 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.267 · 2026-12-30
+
+- **The "Other …" toolchain fields are read** (Other Source Repository, Other IDE, Other Build management, Other
+  Development Languages, Other Bug tracking), from the POV or the MEDDIC report. When the main field is empty, the other
+  one stands in for it: on the SFDC data tab, in the POV's toolchain where it has nothing yet, and in the checks, so a
+  field answered there is no longer reported as empty. "N/A" counts as answered; "-" is empty.
+
 ## 1.0.266 · 2026-12-30
 
 - **Trials not in Kendra can be excluded too, with a reason** (🚫 in Trials not in Kendra, and on Team to do when the SE
