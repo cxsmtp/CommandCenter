@@ -2,6 +2,16 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.273 · 2026-12-30
+
+**Weekly emails, in plain words**
+- No tables, boxes or icons: a short numbered list, one entry per POV.
+- Under each POV, the POC task, the opportunity and the success criteria each have their own direct link, with their fields under it.
+- Each line says the field and what to put in it: the exact value ("Success Criteria Met: set it to Yes"), the text to enter, or the fields of a task to create. What is there now is under it.
+- Technical status and next steps: the very line to add, dated and with the SE's initials; only the [brackets] are left to complete.
+- Every success criterion without a result is named, not only the first six.
+- A ❌ on CONF counts as explained when a note speaks of the confirmation.
+
 ## 1.0.272 · 2026-12-30
 
 - The hourly read of Salesforce by itself is for Admins only. A manager's Kendra reads only when they press Read everything from Salesforce.

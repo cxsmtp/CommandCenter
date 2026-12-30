@@ -63,6 +63,28 @@ test('a reminder: only what is open, how often it was asked, thanks for what is 
   assert.ok(!x.html.includes('<b>x</b>') && x.html.includes('See &lt;me&gt;'));
 });
 
+test('the email in plain words: each record linked once, its fields under it with exactly what to put', () => {
+  const links = { opp: base.salesforceUrl, task: 'https://northwind.lightning.force.com/lightning/r/Task/00TAB000001TSKA/view', kendra: 'https://kendra.example/#/opp/o1' };
+  const mail = (opp, o = {}) => {
+    const items = askedOf(opp, { seName: 'Sam Engineer', today, now, hasApma: true, ...o }).se.map((i) => ({ ...i, id: i.key }));
+    return chaseMail({ kind: 'se', name: 'Sam Engineer', from: 'Tia Lead', povs: [{ id: 'o1', customer: 'Northwind A', name: 'AMA Northwind A CxOne', stage: opp.stage, links, items }], progress: progressSince([], []), due: '2027-01-15' });
+  };
+  const run = mail({ ...base, salesforce: sf });
+  assert.match(run.text, /1\. AMA Northwind A CxOne \(running\)\nPOC task: https:\S+00TAB000001TSKA\/view\n {2}\* Status: set it to In Progress\n {4}\(Now: Not Started\. The POV is running\.\)/);
+  assert.match(run.html, /href="[^"]+00TAB000001TSKA\/view">open the task in Salesforce</);
+  assert.match(run.html, /href="[^"]+006AB000001TSKAYA4\/view">open it in Salesforce</);
+  assert.match(run.html, /href="[^"]+#\/opp\/o1\/criteria">open them in Kendra</);
+  assert.ok(!/☁️|🎯|<table|What to put/.test(run.html));
+  // A completed POV: every open criterion by name, however many.
+  const many = Array.from({ length: 9 }, (_, i) => ({ title: `Criterion ${i + 1}`, test: 'x', status: 'not_started' }));
+  const over = mail({ ...base, stage: 'completed', managerNotes: [], criteria: many, salesforce: { ...sf, taskStatus: 'Completed' } });
+  assert.match(over.text, /Without a result: set each one to Completed successfully \(say how it was shown\) or Not met \(say why\):(\n {6}- Criterion \d){9}/);
+  // A ❌ without its reason: the very line to add. One whose reason is in the notes by its meaning is not asked.
+  const tech = (t) => mail({ ...base, stage: 'technical', managerNotes: [], salesforce: { ...sf, techStatus: t } }).text;
+  assert.match(tech('Demo✅ POV🕓 APMA✅ CONF✅ FTR✅ AI✅ DA❌\n10 Jan 27 – SE Kick-off held'), /add this line right under the status line \(\[brackets\] are for you to complete\):\n {6}12 Jan 27 – SE DA: \[why it is ❌\]/);
+  assert.ok(!/Technical status/.test(tech('Demo✅POV🕓APMA✅ CONF❌ FTR ✅AI✅DA✅\n10 Jan Sam- still waiting for the CISO’s confirmation on the POV')));
+});
+
 test('on the server: managers only, their own team, the file, the log and what the next one asks', async () => {
   process.env.CC_ADMIN_PASSWORD = 'admin-password-123';
   const { createApp } = await import('../src/server.js');

@@ -255,7 +255,7 @@ export function techStatusFlags(sf, { stage = '', hasApma = false, now = Date.no
   const notes = lines.filter((l) => !techFlagsOf(l)).join('\n');
   // Or right behind its own flag: “DA❌ (not in scope)”.
   const beside = (k) => new RegExp(`\\b${k.replace(/[&/]/g, '.')}\\s?(?:❌|✖|⛔|🚫|🔴)\\uFE0F?\\s*[(:–-]\\s*\\p{L}{2,}`, 'iu').test(txt);
-  const ALSO = { DA: '|dev(?:eloper)?\\s+assist', DEMO: '|demos|demonstrat\\w+', FTR: '|T&R|fusion' };
+  const ALSO = { DA: '|dev(?:eloper)?\\s+assist', DEMO: '|demos|demonstrat\\w+', FTR: '|T&R|fusion', CONF: '|confirm\\w*|confiden\\w*' };
   const noWhy = Object.entries(f).filter(([k, v]) => v === 'no' && !new RegExp(`\\b(?:${k.replace(/[&/]/g, '.')}${ALSO[k] ?? ''})\\b`, 'i').test(notes) && !beside(k)).map(([k]) => TECH_NAMES[k] ?? k);
   if (noWhy.length) bad.push(`❌ on ${noWhy.join(', ')} without the reason: add it in a line under the status line (such as “${noWhy[0]}: not in scope for this customer”)`);
   const concern = Object.entries(f).filter(([, v]) => v === 'concern').map(([k]) => TECH_NAMES[k] ?? k);
@@ -273,7 +273,7 @@ export function techStatusFlags(sf, { stage = '', hasApma = false, now = Date.no
   if (sf.demoTask && f.DEMO && f.DEMO !== 'done') bad.push('a Demo task is in Salesforce but Demo is not ✅');
   if (f.APMA === 'done' && !hasApma) bad.push('APMA ✅ but no APMA in Kendra (POV plan & APMA)');
   else if (f.APMA && f.APMA !== 'done' && hasApma) bad.push('Kendra has the APMA but its flag is not ✅');
-  if (bad.length) out.push({ key: 'tech-flags', level: 'warn', text: `Technical status flags: ${bad.join('; ')}`, action: fix, tab: 'sfdc' });
+  if (bad.length) out.push({ key: 'tech-flags', level: 'warn', text: `Technical status flags: ${bad.join('; ')}`, action: fix, tab: 'sfdc', noWhy });
   return out;
 }
 
