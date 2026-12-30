@@ -2,6 +2,12 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.274 · 2026-12-30
+
+**Weekly email to the account manager**
+- MEDDIC asks them to describe each field based on their understanding. Where the SE noted something, it is shown as "inputs from SE on the details", without blanks to fill or what Salesforce already says; otherwise the question to answer is shown.
+- A softer ending that is still clear: the POV cannot continue without the MEDDIC details.
+
 ## 1.0.273 · 2026-12-30
 
 **Weekly emails, in plain words**

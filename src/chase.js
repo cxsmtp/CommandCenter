@@ -167,10 +167,10 @@ export function askedOf(opp, { seName = '', today, now = Date.now(), tenant = nu
     const m = ask(am, 'meddic');
     const keyOf = Object.fromEntries(MEDDIC.map(([k, l]) => [l, k]));
     for (const f of md.fields.filter((x) => !x.ok)) {
-      let tip = tips[keyOf[f.label]];
-      // A date that has passed is no draft for what comes.
-      if ((tip?.text?.match(/\d{4}-\d{2}-\d{2}/g) ?? []).some((d) => d < today)) tip = { points: tip.points };
-      m('meddic', `md-${f.key}`, 'MEDDIC', f.label, f.key === 'demos' ? 'Not ticked' : f.value, f.key === 'demos' ? 'Tick it once the solution demo was held' : tip?.text ? `${tip.text}${DRAFT}` : tip?.points?.[0] ?? 'The customer’s own answer', f.why === 'Empty' || f.key === 'demos' ? '' : f.why);
+      const tip = tips[keyOf[f.label]];
+      // What the SE noted, to help; a date that has passed is no help for what comes.
+      const input = (tip?.input?.match(/\d{4}-\d{2}-\d{2}/g) ?? []).some((d) => d < today) ? '' : tip?.input ?? '';
+      m('meddic', `md-${f.key}`, 'MEDDIC', f.label, f.key === 'demos' ? 'Not ticked' : f.value, f.key === 'demos' ? 'Tick it once the solution demo was held' : input || tip?.points?.[0] || 'The customer’s own answer', f.why === 'Empty' || f.key === 'demos' ? '' : f.why, 'bad', f.key !== 'demos' && input ? { how: 'input' } : {});
       const it = am.find((x) => x.key === `md-${f.key}`);
       // Nothing there, or something that does not say it.
       if (it) it.where = f.value && f.key !== 'demos' ? 'Inconclusive' : 'Incomplete';
@@ -223,18 +223,17 @@ function places(p) {
   return [
     ['task', 'POC task', task || opp, task ? 'open the task in Salesforce' : 'open the opportunity in Salesforce, the task is on it'],
     ['opp', 'Opportunity', opp, 'open it in Salesforce'],
-    ['meddic', 'Opportunity, MEDDIC fields', opp, 'open it in Salesforce'],
+    ['meddic', 'MEDDIC', opp, 'open the opportunity in Salesforce', 'Please describe each one based on your understanding. Where the SE has shared inputs, they are there to help.'],
     ['criteria', 'Success criteria', kendra && `${kendra}/criteria`, 'open them in Kendra'],
     ['kendra', 'POV in Kendra', kendra, 'open it in Kendra'],
-  ].map(([k, label, href, say]) => ({ k, label, href, say, items: p.items.filter((i) => at(i) === k).sort((a, b) => (a.level === 'bad' ? 0 : 1) - (b.level === 'bad' ? 0 : 1)) })).filter((x) => x.items.length);
+  ].map(([k, label, href, say, intro = '']) => ({ k, label, href, say, intro, items: p.items.filter((i) => at(i) === k).sort((a, b) => (a.level === 'bad' ? 0 : 1) - (b.level === 'bad' ? 0 : 1)) })).filter((x) => x.items.length);
 }
-const DRAFT = '\n(a draft from what the SE noted: check it first)';
 /** What to do, starting with what the hand does: enter, set, answer. */
 function doing(i) {
   const t = days(i.put);
   const low = t.charAt(0).toLowerCase() + t.slice(1);
-  if (i.part === 'meddic' && /^Who is /.test(t)) return 'enter their name, as in Salesforce’s contacts';
-  if (i.part === 'meddic' && t.includes('?')) return `enter the customer’s answer: ${t}`;
+  if (i.part === 'meddic' && /^Who is /.test(t)) return 'their name, as in Salesforce’s contacts';
+  if (i.part === 'meddic' && t.includes('?')) return t;
   if (/^(Completed|In Progress), /.test(t)) return `set it to ${t}`;
   return /^(The|What|Yes or No)\b/.test(t) ? `enter ${/^Yes/.test(t) ? t : low}` : low;
 }
@@ -243,7 +242,7 @@ function wording(i, asked) {
   const empty = i.now === 'Empty';
   const small = [i.list && i.part === 'criteria' ? '' : i.how === 'create' || i.part === 'notes' ? '' : i.part === 'meddic' ? `${i.where}: ${empty ? 'now empty' : `now “${days(i.now)}”`}` : empty ? 'Now empty' : i.how === 'paste' ? '' : `Now: ${days(i.now).replace(/\s*\n\s*/g, ' / ')}`, / is empty in Salesforce$/.test(i.why) ? '' : days(i.why), asked].filter(Boolean).map((x) => x.replace(/\.$/, '')).join('. ');
   const out = { field: i.field, say: '', value: '', paste: '', list: (i.list ?? []).map(days), small: small && `${small}.` };
-  if (i.part === 'meddic' && i.put.endsWith(DRAFT)) return { ...out, say: 'a draft from what the SE noted, check it and complete it', paste: i.put.slice(0, -DRAFT.length) };
+  if (i.how === 'input') return { ...out, say: 'inputs from SE on the details', paste: days(i.put) };
   if (i.how === 'value') return { ...out, say: 'set it to', value: days(i.put) };
   if (i.how === 'paste') return { ...out, say: `${i.under === 'under' ? 'add this line right under the status line' : i.under === 'line' ? 'replace the status line with this and keep your earlier notes under it' : 'enter this'}${i.put.includes('[') ? ' ([brackets] are for you to complete)' : ''}`, paste: i.put };
   if (i.how === 'create') return { ...out, say: 'create it on this opportunity with' };
@@ -277,8 +276,10 @@ export function chaseMail({ kind, name, from, povs, progress, due, note = '' }) 
         ? `${proceed} Please complete them${items.length > md.length ? ', and the opportunity’s other details,' : ''} in Salesforce by ${by}.`
         : `A POV is planned, running or completed on your ${povs.length === 1 ? 'opportunity' : 'opportunities'} below, and the opportunity’s details are not complete. Please complete them in Salesforce by ${by}.`
       : `Please complete the updates below by ${by}.${items.some((i) => i.where !== 'Kendra') ? ' Salesforce is our source of truth, so please update it there; the links open the right record.' : ''}`;
-  const reply = 'Once completed, please reply to this email to confirm. If there is a reason any of these cannot be completed, let me know that as well.';
-  const foot = am ? 'The SE named on each POV, in copy, can help with the technical answers.' : '';
+  const reply = !am
+    ? 'Once completed, please reply to this email to confirm. If there is a reason any of these cannot be completed, let me know that as well.'
+    : `${md.length ? `Please note that we will not be able to continue with the ${mdPovs === 1 ? 'POV' : 'POVs'} without the MEDDIC details. ` : ''}A short reply once they are updated would be appreciated, and if you need anything from us to complete them, we are happy to help.`;
+  const foot = am ? 'The SE named on each POV is in copy for any technical question.' : '';
   const thanks = progress.done.length ? `Done since ${fmtDay(progress.last.at)}, thank you: ${progress.done.slice(0, 8).map((i) => `${i.customer}: ${i.field}`).join('; ')}${progress.done.length > 8 ? ` and ${progress.done.length - 8} more` : ''}.` : '';
   const askedText = (i) => { const x = progress.asked[i.id]; return x ? `Asked ${x.n === 1 ? 'on' : `${x.n} times since`} ${fmtDay(x.first)}` : ''; };
 
@@ -297,7 +298,7 @@ ${p(`Hi ${esc(first)},`)}
 ${note ? p(br(note)) : ''}
 ${p(esc(lead))}
 ${list.map((x, n) => `${p(`<b>${n + 1}. ${esc(title(x))}</b>${about(x) ? ` (${esc(about(x))})` : ''}`, 'margin:18px 0 4px;')}
-${places(x).map((g) => `${p(`${esc(g.label)}${g.href ? ` – <a href="${esc(g.href)}">${esc(g.say)}</a>` : ''}`, 'margin:6px 0 2px;')}\n<ul style="margin:0 0 8px;padding-left:24px;">\n${g.items.map(li).join('\n')}\n</ul>`).join('\n')}`).join('\n')}
+${places(x).map((g) => `${p(`${esc(g.label)}${g.href ? ` – <a href="${esc(g.href)}">${esc(g.say)}</a>` : ''}${g.intro ? `<br>${esc(g.intro)}` : ''}`, 'margin:6px 0 2px;')}\n<ul style="margin:0 0 8px;padding-left:24px;">\n${g.items.map(li).join('\n')}\n</ul>`).join('\n')}`).join('\n')}
 ${thanks ? p(esc(thanks), 'margin-top:18px;') : ''}
 ${p(esc(reply), 'margin-top:18px;')}
 ${foot ? p(esc(foot)) : ''}
@@ -308,7 +309,7 @@ ${p(`Regards,<br>${esc(from)}`)}
     `Hi ${first},`, note, lead,
     ...list.map((x, n) => [
       `${n + 1}. ${title(x)}${about(x) ? ` (${about(x)})` : ''}`,
-      ...places(x).flatMap((g) => [`${g.label}${g.href ? `: ${g.href}` : ''}`, ...g.items.map((i) => {
+      ...places(x).flatMap((g) => [`${g.label}${g.href ? `: ${g.href}` : ''}${g.intro ? `\n${g.intro}` : ''}`, ...g.items.map((i) => {
         const w = wording(i, askedText(i));
         const more = [...w.paste.split('\n').filter(Boolean), ...w.list.map((y) => `- ${y}`)].map((y) => `\n      ${y}`).join('');
         return `  * ${w.field}: ${w.say}${w.value ? ` ${w.value}` : ''}${more ? `:${more}` : ''}${w.small ? `\n    (${w.small})` : ''}`;

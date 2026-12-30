@@ -22,7 +22,9 @@ test('SE: Salesforce tasks, clear success criteria and open notes, never MEDDIC;
   const mail = chaseMail({ kind: 'am', name: 'Ann Owner', from: 'Tia Lead', povs: [{ id: 'o1', customer: 'Northwind A', stage: 'pov', links: {}, items: am.map((i) => ({ ...i, id: i.key })) }], progress: progressSince([], []), due: '2027-01-15' });
   assert.match(mail.subject, /^Urgent: MEDDIC needed for the POV to proceed, \d+ updates on 1 opportunity/);
   assert.match(mail.text, /MEDDIC details below are incomplete or inconclusive for the POV to proceed/);
-  assert.match(mail.text, /Once completed, please reply to this email to confirm\. If there is a reason/);
+  assert.match(mail.text, /we will not be able to continue with the POV without the MEDDIC details\. A short reply/);
+  assert.ok(!/If there is a reason/.test(mail.text));
+  assert.match(mail.text, /Please describe each one based on your understanding/);
   assert.match(mail.html, /Inconclusive/);
   const st = se.find((i) => i.key === 'status');
   assert.deepEqual([st.now, st.put, st.where], ['Not Started', 'In Progress', 'POC task']);
@@ -83,6 +85,20 @@ test('the email in plain words: each record linked once, its fields under it wit
   const tech = (t) => mail({ ...base, stage: 'technical', managerNotes: [], salesforce: { ...sf, techStatus: t } }).text;
   assert.match(tech('Demo✅ POV🕓 APMA✅ CONF✅ FTR✅ AI✅ DA❌\n10 Jan 27 – SE Kick-off held'), /add this line right under the status line \(\[brackets\] are for you to complete\):\n {6}12 Jan 27 – SE DA: \[why it is ❌\]/);
   assert.ok(!/Technical status/.test(tech('Demo✅POV🕓APMA✅ CONF❌ FTR ✅AI✅DA✅\n10 Jan Sam- still waiting for the CISO’s confirmation on the POV')));
+});
+
+test('the account manager sees what the SE noted as inputs, never a sentence with blanks nor what Salesforce already says', async () => {
+  const { meddicSuggestions } = await import('../src/meddic-suggest.js');
+  const opp = { ...base, discovery: { teamSize: '40' }, toolchain: { scm: { tools: ['GitHub'] } }, salesforce: { ...sf, painMetrics: 'Slow triage' } };
+  const tips = meddicSuggestions(opp);
+  assert.match(tips.painMetrics.text, /…/, 'the SE’s own draft keeps its blanks');
+  const { am } = askedOf(opp, { today, now, tips });
+  const pm = am.find((i) => i.field === 'Pain Metrics');
+  assert.deepEqual([pm.how, pm.put], ['input', '40 developers; repositories in GitHub']);
+  const ce = am.find((i) => /Compelling/.test(i.field));
+  assert.ok(!ce.how, 'the close date is Salesforce’s, not an input from the SE');
+  const { text } = chaseMail({ kind: 'am', name: 'Ann Owner', from: 'Tia Lead', povs: [{ id: 'o1', customer: 'Northwind A', stage: 'pov', links: {}, items: am.map((i) => ({ ...i, id: i.key })) }], progress: progressSince([], []), due: '2027-01-15' });
+  assert.match(text, /Pain Metrics: inputs from SE on the details:\n {6}40 developers; repositories in GitHub\n {4}\(Inconclusive: now “Slow triage”/);
 });
 
 test('on the server: managers only, their own team, the file, the log and what the next one asks', async () => {

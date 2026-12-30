@@ -55,28 +55,28 @@ function draftFor(key, k, current) {
         d.currentTools && `What is not working with ${clean(d.currentTools, 80)}?`,
         k.languages && `Which of ${k.languages} has the least coverage today?`);
       const text = from.length ? `${kept}${from.join('. ')}` : current ? `${kept}${stack.length ? `With ${join(stack)}, ` : ''}they struggle to …` : '';
-      return { text: clean(text, 600), from: from.length ? 'discovery notes' : '', pts };
+      return { text: clean(text, 600), from: from.length ? 'discovery notes' : '', pts, input: from.join('. ') };
     }
     case 'painMetrics': {
       const facts = [d.teamSize && `${clean(d.teamSize, 40)} developers`, k.languages && `${k.languages}`, k.scm.length && `repositories in ${join(k.scm)}`].filter(Boolean);
       add('How many findings a month, and how long does triage take today (hours per week)?', 'Mean time to fix a critical vulnerability today?', 'How many false positives do developers push back on?', !d.teamSize && 'How many developers write code, and how many repositories?');
       const text = facts.length ? `${kept}${facts.join('; ')}: today … hours a week on triage, … days to fix a critical` : '';
-      return { text: clean(text, 500), from: facts.length ? 'discovery and the POV toolchain' : '', pts };
+      return { text: clean(text, 500), from: facts.length ? 'discovery and the POV toolchain' : '', pts, input: facts.join('; ') };
     }
     case 'priorities': {
       const from = [clean(d.goals, 250), d.aiAssistants && `secure the code written with ${clean(d.aiAssistants, 80)}`].filter(Boolean);
       add('What is on the CISO’s or CTO’s plan this year (audit, cloud move, AI coding, platform consolidation)?', d.aiAssistants ? `How do they govern code written with ${clean(d.aiAssistants, 60)}?` : 'Do developers use AI coding assistants, and is that governed?', d.competition && `Why look beyond ${clean(d.competition, 60)} now?`);
-      return { text: clean(from.length ? `${kept}${from.join('; ')}` : '', 500), from: from.length ? 'discovery and Salesforce' : '', pts };
+      return { text: clean(from.length ? `${kept}${from.join('; ')}` : '', 500), from: from.length ? 'discovery and Salesforce' : '', pts, input: from.join('; ') };
     }
     case 'useCases': {
       const uses = [...k.must.slice(0, 4), stack.length && `Scan ${join(stack.filter((x) => x.startsWith('code')).map((x) => x.replace('code in ', ''))) || 'their repositories'}${k.ci.length ? ` in ${join(k.ci)} pipelines` : ''}${k.tracking.length ? ` with findings sent to ${join(k.tracking)}` : ''}`, k.ide.length && `Fix in the IDE (${join(k.ide)})`].filter(Boolean);
       add('Which applications or teams go first?', 'Which pipeline gate (block, warn) do they want?', !k.must.length && 'Agree the success criteria: they become the use cases.');
-      return { text: clean(uses.length ? `${kept}${uses.join('; ')}` : '', 600), from: uses.length ? (k.must.length ? 'the success criteria and the toolchain' : 'the toolchain') : '', pts };
+      return { text: clean(uses.length ? `${kept}${uses.join('; ')}` : '', 600), from: uses.length ? (k.must.length ? 'the success criteria and the toolchain' : 'the toolchain') : '', pts, input: uses.join('; ') };
     }
     case 'compelling': {
       const when = [clean(d.timeline, 160), sf.closeDate && `decision by ${sf.closeDate}`, !sf.closeDate && sf.closeQuarter && `decision in ${quarter(sf.closeQuarter)}`].filter(Boolean);
       add('What happens if nothing changes by then (audit finding, renewal of the current tool, a release)?', d.currentTools && `When does ${clean(d.currentTools, 60)} renew?`);
-      return { text: clean(when.length ? `${kept}${when.join('; ')}` : '', 300), from: when.length ? 'discovery and the closing date' : '', pts };
+      return { text: clean(when.length ? `${kept}${when.join('; ')}` : '', 300), from: when.length ? 'discovery and the closing date' : '', pts, input: clean(d.timeline, 160) };
     }
     case 'demos':
       return { text: '', from: '', pts: sf.demoTask?.done ? ['The Demo task is completed in Salesforce: tick Solution Demos.'] : ['Show the solution demo, log the Demo task, then tick Solution Demos.'] };
@@ -87,7 +87,8 @@ function draftFor(key, k, current) {
 
 /**
  * The suggestion for every MEDDIC field: what the SE could write (none when it counts already) and talking points.
- * @returns {Record<string, { text: string, from: string, points: string[] }>}
+ * `input`: only what the SE noted, without what Salesforce has or blanks to fill (for the account manager's email).
+ * @returns {Record<string, { text: string, from: string, input: string, points: string[] }>}
  */
 export function meddicSuggestions(opp) {
   const k = known(opp);
@@ -102,12 +103,12 @@ export function meddicSuggestions(opp) {
       const p = personFor(k, key);
       const role = { champion: 'champion', ciso: 'CISO', dtChampion: 'D&T champion', economicBuyer: 'economic buyer' }[key];
       const same = p && looseName(p.text) === looseName(current);
-      out[key] = { text: p && !same ? p.text : '', from: p && !same ? p.from : '', points: [`Who is the ${role}? Their name, as in Salesforce’s contacts.`] };
+      out[key] = { text: p && !same ? p.text : '', from: p && !same ? p.from : '', input: p && !same ? p.text : '', points: [`Who is the ${role}? Their name, as in Salesforce’s contacts.`] };
       continue;
     }
     const r = draftFor(key, k, current);
     // Only a draft that says more than what is there.
-    out[key] = { text: r.text && r.text !== current ? r.text : '', from: r.text && r.text !== current ? r.from : '', points: r.pts.slice(0, 4) };
+    out[key] = { text: r.text && r.text !== current ? r.text : '', from: r.text && r.text !== current ? r.from : '', input: clean(r.input, 600), points: r.pts.slice(0, 4) };
   }
   return out;
 }
