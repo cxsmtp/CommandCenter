@@ -352,7 +352,7 @@ export const closeDialog = (value = '') => $('#dialog').close(value);
  * true or false; with `input` it resolves the text typed (or null when cancelled). Focus starts on Cancel for a
  * destructive question.
  */
-export function ask(message, { title = '', ok = 'OK', cancel = 'Cancel', danger = false, input = null, placeholder = '', detail = '', type = 'text', min = '', max = '' } = {}) {
+export function ask(message, { title = '', ok = 'OK', cancel = 'Cancel', danger = false, input = null, placeholder = '', detail = '', type = 'text', min = '', max = '', suggest = '' } = {}) {
   let d = $('#ask');
   if (!d) {
     d = Object.assign(document.createElement('dialog'), { id: 'ask', className: 'dialog ask' });
@@ -363,6 +363,7 @@ export function ask(message, { title = '', ok = 'OK', cancel = 'Cancel', danger 
   d.innerHTML = `<form method="dialog" class="ask-form">
     ${title ? `<h2>${esc(title)}</h2>` : ''}<p class="ask-msg">${esc(message)}</p>${detail ? `<p class="muted small" style="margin:0">${esc(detail)}</p>` : ''}
     ${input === null ? '' : type === 'textarea' ? `<textarea name="answer" rows="4" placeholder="${esc(placeholder)}">${esc(input)}</textarea>` : `<input name="answer" type="${type === 'date' ? 'date' : 'text'}" value="${esc(input)}" placeholder="${esc(placeholder)}" ${min ? `min="${esc(min)}"` : ''} ${max ? `max="${esc(max)}"` : ''} autocomplete="off">`}
+    ${input === null ? '' : suggest}
     <div class="dialog-actions"><button value="cancel" class="btn" ${danger ? 'autofocus' : ''}>${esc(cancel)}</button><button value="ok" class="btn ${danger ? 'danger-fill' : 'primary'}" ${danger ? '' : 'autofocus'}>${esc(ok)}</button></div>
   </form>`;
   d.showModal();

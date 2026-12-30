@@ -66,7 +66,7 @@ function guideHtml(d) {
   if (other) steps.push({ key: 'other', title: 'Anything else', how: 'Open it: the button goes to the place it is done.', n: other });
   const cur = steps.find((g) => g.key === step);
   return `<section class="panel td-guide"><div class="body stack" style="gap:8px">
-    <p style="margin:0"><b>How to clear this list.</b> Start with the red ones. Each button opens the very place the thing is done, and the item goes as soon as it is saved.${quick ? ` <b>${quick}</b> can be closed right here: done in Salesforce already? Press <b>Done in Salesforce</b> and it is gone until the next Salesforce read checks it.` : ''}</p>
+    <p style="margin:0">🔴 Red first. Press, save, gone.${quick ? ` ☁️ Already done in Salesforce? Press <b>Done in Salesforce</b>.` : ''}</p>
     <div class="td-steps"><button type="button" class="chip-btn ${step ? '' : 'on'}" data-step="">All ${all.length}</button>${steps.map((g) => `<button type="button" class="chip-btn ${g.key === step ? 'on' : ''}" data-step="${esc(g.key)}" title="${esc(g.how)}">${esc(g.title)} ${g.n}</button>`).join('')}</div>
     ${cur ? `<p class="small muted" style="margin:0">${esc(cur.how)}</p>` : ''}
   </div></section>`;
@@ -116,7 +116,7 @@ function teamPageHtml(d) {
   const n = (d.team ?? []).reduce((t, x) => t + x.items, 0);
   const head = `<div class="td-head">
     <div><h1>Team to do</h1>
-    <p class="muted">${d.team?.length ? (n ? `What the SEs under you${name ? `, ${esc(name)},` : ''} have to put right, a bucket per SE: urgent ones first. Each Open goes to the place it is done; it leaves this list as soon as the SE saves it.` : 'Everyone on your team is up to date.') : 'Nobody under you carries an open POV.'}</p></div>
+    <p class="muted">${d.team?.length ? (n ? `What your SEs${name ? ` (${esc(name)})` : ''} still have to do, urgent first` : '🎉 Everyone on your team is up to date') : 'Nobody under you carries an open POV.'}</p></div>
     <div class="td-links"><a class="btn" href="#/todo">My to do</a><a class="btn ghost" href="#/dashboard">Go to the Portfolio</a></div>
   </div>`;
   return `${head}${teamHtml(d.team)}`;
@@ -130,7 +130,7 @@ function pageHtml(d) {
   const bad = d.povs.reduce((t, p) => t + p.items.filter((i) => i.level === 'bad').length, 0);
   const head = `<div class="td-head">
     <div><h1>${esc(greet())}${name ? `, ${esc(name)}` : ''}</h1>
-    <p class="muted">${n ? `${n} thing${n === 1 ? '' : 's'} to put right on ${d.povs.filter(toDo).length} of your ${d.open} POV${d.open === 1 ? '' : 's'}${bad ? ` — <b class="td-badtext">${bad} first</b>, in red` : ''}. Each button opens the place it is done; it leaves this list as soon as it is saved.` : d.open ? `All ${d.open} of your POVs are up to date. Thank you.${asked ? ` One question on ${asked} of them.` : ''}` : 'You have no open POVs of your own.'}</p></div>
+    <p class="muted">${n ? `📌 ${n} to do on ${d.povs.filter(toDo).length} of your ${d.open} POV${d.open === 1 ? '' : 's'}${bad ? ` · <b class="td-badtext">🔴 ${bad} first</b>` : ''}` : d.open ? `🎉 All ${d.open} of your POVs are up to date. Thank you.${asked ? ` One question on ${asked} of them.` : ''}` : 'You have no open POVs of your own.'}</p></div>
     <div class="td-links"><a class="btn ${n ? '' : 'primary'}" href="#/dashboard">Go to the Portfolio</a><a class="btn ghost" href="#/settings/guide">User guide</a></div>
   </div>`;
   const toRead = reviewsHtml(d.reviews);

@@ -1,6 +1,7 @@
 // A POV added to Kendra long after its task started, at the top of its Overview: the reason and what happened, in place of
 // the meetings and the tenant nobody can record any more. Filled from the POV task's comments in Salesforce when it has any.
 import { $, esc, api, ask, attempt, day, when, toast } from '../core.js';
+import { ideas, forLate, forHappened } from '../suggest.js';
 import { keptAt } from './pov-cancel.js';
 
 const key = (id) => `cc.latePov.${id}`;
@@ -26,12 +27,12 @@ export function latePanel(d) {
   const radio = (v, t) => `<label class="pc-radio"><input type="radio" name="result" value="${v}" ${result === v ? 'checked' : ''}> ${t}</label>`;
   return `${head}${task}
     <form id="lateForm" class="stack" style="gap:10px" novalidate>
-      <label class="field">Reason<textarea name="reason" rows="2" maxlength="2000" placeholder="Why its meetings or tenant cannot be recorded, or why the POV stopped">${esc(k.reason ?? (l.reason || l.read.reason))}</textarea></label>
-      <label class="field">What happened on the POV<textarea name="happened" rows="5" maxlength="4000" placeholder="What was done with the customer, and how it ended">${esc(k.happened ?? (l.happened || l.comments))}</textarea></label>
+      <label class="field">Reason<textarea name="reason" rows="2" maxlength="2000" placeholder="💬 Why it was not followed here">${esc(k.reason ?? (l.reason || l.read.reason))}</textarea></label>${ideas(forLate(), 'reason')}
+      <label class="field">What happened on the POV<textarea name="happened" rows="5" maxlength="4000" placeholder="💬 What was done, and how it ended">${esc(k.happened ?? (l.happened || l.comments))}</textarea></label>${ideas(forHappened(d), 'happened')}
       <fieldset style="border:0;padding:0;margin:0"><legend class="small muted" style="padding:0;margin-bottom:4px">Was the POV successful?</legend><div class="pc-radios">${radio('successful', 'Yes')}${radio('unsuccessful', 'No')}</div></fieldset>
       ${l.trial.state === 'active' ? `<label class="field">Its trial still runs, by the trials report: Salesforce link of the support case raised to stop it <span class="muted">(optional)</span><input name="caseUrl" type="url" maxlength="600" value="${esc(k.caseUrl ?? l.caseUrl ?? '')}" placeholder="https://….lightning.force.com/lightning/r/Case/500…/view"></label>` : ''}
       <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn primary">Mark as done</button><button type="button" class="btn" data-late="save">Save for later</button><button type="button" class="btn ghost" data-late="track">The POV is still running…</button></div>
-      <p class="small muted" style="margin:0">Marked as done, the POV is completed with this explanation and nothing more is asked of it.</p>
+      <p class="small muted" style="margin:0">✅ Once done, nothing more is asked.</p>
     </form></div></section>`;
 }
 

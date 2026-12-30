@@ -2,6 +2,7 @@
 // every Salesforce read) has with a trial, that no POV in Kendra holds. Each is added in one click, for its SE, with
 // everything Salesforce gave filled in; a running trial with no POC task in Salesforce is shown red.
 import { esc, api, attempt, ask, table, state, peopleOptions, toast, acvText, local, day } from '../core.js';
+import { ideas } from '../suggest.js';
 
 let cache = null;
 let cacheAt = 0;
@@ -201,7 +202,7 @@ export async function trialsBacklog(box, { always = false } = {}) {
       }
       const row = d.rows.find((r) => r.id === b.dataset.id);
       if (act === 'dismiss') {
-        const why = await ask(`Set aside the trial of ${row.account}? It stays out of this list until you put it back.`, { title: 'Not a POV', ok: 'Set aside', input: '', placeholder: 'Why (an NFR licence, a duplicate…)' });
+        const why = await ask(`Set aside the trial of ${row.account}? It stays out of this list until you put it back.`, { title: 'Not a POV', ok: 'Set aside', input: '', placeholder: 'Why', suggest: ideas([{ i: '🧪', t: 'NFR licence' }, { i: '👯', t: 'Duplicate' }, { i: '🏠', t: 'Internal test' }, { i: '🤝', t: 'Partner trial' }], 'answer') });
         if (why === null) return;
         return attempt(async () => {
           await api('/salesforce/trials', { method: 'POST', body: { id: row.id, act, why } });

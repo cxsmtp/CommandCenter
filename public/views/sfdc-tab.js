@@ -4,6 +4,7 @@
 import { commentsRead } from './late-pov.js';
 import { troubleBox, troubleButton, wireTrouble } from './troubleshoot.js';
 import { esc, api, toast, attempt, when, day, ask, acvText } from '../core.js';
+import { ideas } from '../suggest.js';
 
 export function sfdcTab() {
   return '<div id="sfdcTab"><section class="panel"><div class="body"><p class="muted" style="margin:0">Reading the Salesforce data…</p></div></section></div>';
@@ -90,7 +91,7 @@ export async function mountSfdc(box, oppId) {
       ${lead === 'partner' && c.canAnswer ? `<form id="sfContact" class="stack" style="gap:8px;margin-top:10px;max-width:640px"><label class="field">Partner<input name="partner" maxlength="120" value="${esc(partner)}" placeholder="The partner’s company"></label>
         <div class="row"><label class="field">Your contact there <span class="muted">(optional)</span><input name="name" maxlength="120" value="${esc(theirs?.name ?? '')}"></label><label class="field">Their email<input name="email" type="email" value="${esc(theirs?.email ?? '')}"></label></div>
         <div class="row" style="gap:8px"><button class="btn ${c.lead === 'partner' ? '' : 'primary'}">${c.lead === 'partner' ? 'Save' : 'Follow up with the partner'}</button>${picking ? '<button type="button" class="btn ghost" data-lead-cancel>Cancel</button>' : ''}</div></form>` : ''}
-      <p class="small muted" style="margin:8px 0 0">${c.lead === 'partner' ? 'Meetings, follow-up emails and to-dos on this POV are with the partner.' : 'A partner having access changes nothing by itself. When the partner is the main contact, meetings, follow-up emails and to-dos are with them.'}</p>
+      <p class="small muted" style="margin:8px 0 0">${c.lead === 'partner' ? 'Meetings, follow-up emails and to-dos on this POV are with the partner.' : '👉 Meetings, emails and to-dos go to whoever you pick.'}</p>
     </div></section>`;
   }
 
@@ -159,7 +160,7 @@ export async function mountSfdc(box, oppId) {
     WHERE = WHERE_OF();
     const s = d.sf;
     if (!s) {
-      box.innerHTML = `${d.contact?.ask ? contactPanel() : ''}${gatePanel()}${d.contact?.ask ? '' : contactPanel()}<section class="panel"><div class="body"><p style="margin:0">Nothing from Salesforce yet for this POV.</p><p class="small muted">An Admin brings the POV report and the MEDDIC report in (Get Salesforce data): they are matched to this POV by its Opportunity ID${d.sfId ? ` <code>${esc(d.sfId)}</code>` : ' (add the Salesforce link first)'}.</p></div></section>`;
+      box.innerHTML = `${d.contact?.ask ? contactPanel() : ''}${gatePanel()}${d.contact?.ask ? '' : contactPanel()}<section class="panel"><div class="body"><p style="margin:0">☁️ Nothing from Salesforce yet</p><p class="small muted">${d.sfId ? `It comes with the next Salesforce read (<code>${esc(d.sfId)}</code>).` : '🔗 Add the Salesforce link first.'}</p></div></section>`;
       wire();
       return;
     }
@@ -241,7 +242,7 @@ export async function mountSfdc(box, oppId) {
     box.querySelector('[data-act="override"]')?.addEventListener('click', async () => {
       const latest = new Date(Date.now() + d.overrideDays * 86_400_000).toISOString().slice(0, 10);
       const today = new Date().toISOString().slice(0, 10);
-      const reason = await ask(`Keep the customer’s users enabled until MEDDIC is in Salesforce. Say what is missing, who fills it in, and pick the day (at most ${d.overrideDays} days ahead).`, { title: 'Keep the tenant open', ok: 'Next', input: '', type: 'textarea', placeholder: 'e.g. CISO and Economic Buyer meet us on Tuesday; the AE adds them to Salesforce that day.' });
+      const reason = await ask(`What is missing, and who fills it in?`, { title: 'Keep the tenant open', ok: 'Next', input: '', type: 'textarea', suggest: ideas([{ i: '👤', t: 'The account manager adds the missing people to Salesforce this week' }, { i: '📅', t: 'We meet the economic buyer this week' }], 'answer') });
       if (!reason) return;
       const until = await ask(`By which day will MEDDIC be acceptable? (${today} to ${latest})`, { title: 'Keep the tenant open', ok: 'Keep it open', input: latest, type: 'date', min: today, max: latest });
       if (!until) return;

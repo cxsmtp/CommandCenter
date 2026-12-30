@@ -135,6 +135,77 @@ export const HELP = {
   'Recognised by': 'The words, engines or sources that tell Kendra this was shown in a tenant.',
 };
 
+/** A picture for a title, so it is found without reading. */
+export const ICON = {
+  'Updates': '💬',
+  'To do': '📌',
+  'Success criteria': '🎯',
+  'Tenant': '📡',
+  'Salesforce': '☁️',
+  'From Salesforce': '☁️',
+  'What happened on this POV?': '🕰️',
+  'The POV task is cancelled in Salesforce': '🛑',
+  'Activity': '🕒',
+  'People': '👥',
+  'People in the tenant': '👥',
+  'Integrations & engines seen': '🔌',
+  'Credits': '💳',
+  'Credits by project': '💳',
+  'Running and queued': '⏳',
+  'Scans': '🔍',
+  'Projects': '📁',
+  'Developer Assist': '👩‍💻',
+  'Where the credits went': '💳',
+  'Budgets': '💰',
+  'Restrictions so far': '⛔',
+  'MEDDIC': '🩺',
+  'Main technical contact': '📇',
+  'Technical status and next steps': '📝',
+  'What the SE wrote on the POV task': '📝',
+  'Value of AI in this POV': '💎',
+  'AI backlog': '📥',
+  'Run AI on the findings': '🤖',
+  'Runs from Kendra': '🏃',
+  'Value rates': '⚖️',
+  'Customer logo': '🖼️',
+  'Stakeholders & POV team': '👥',
+  'Write an email': '✉️',
+  'Outbox': '📤',
+  'What to say': '🗣️',
+  'Discovery': '🔍',
+  'Sessions with': '🤝',
+  'Documents': '📚',
+  'What goes into the decks': '🧩',
+  'Everything that happened': '📜',
+  'The customer’s toolchain': '🧰',
+  'Objectives': '🏹',
+  'Environment': '🌍',
+  'Updates to read': '💬',
+  'Needs attention': '🚨',
+  'Team': '👥',
+  'Your team': '👥',
+  'Technical success': '🏅',
+  'Streaks and badges': '🔥',
+  'To update today': '📌',
+  'Trials not in Kendra': '🧭',
+  'Profile': '🙂',
+  'Your look': '🎨',
+  'Password': '🔑',
+  'Your Kendra emails': '📬',
+  'Email to Salesforce': '☁️',
+  'Your daily email': '📬',
+  'Ask for help': '🛟',
+  'A POV, step by step': '🪜',
+  'Backups': '💾',
+  'Health': '💚',
+  'Slow spots': '🐢',
+  'Versions': '🏷️',
+  'Update & recovery': '🔄',
+  'Branding': '🖼️',
+  'Templates': '🧱',
+  'Slides': '🎞️',
+};
+
 /** The tabs of a POV: said at the end of the tab bar, for the tab that is open. */
 export const TAB_HELP = {
   overview: ['Overview', 'Where the POV stands, what it needs, and Updates: the one place to write how it is going.'],
@@ -151,13 +222,13 @@ export const TAB_HELP = {
 
 const clean = (t) => String(t ?? '').replace(/\s+/g, ' ').trim();
 const KEYS = Object.keys(HELP).sort((a, b) => b.length - a.length);
-/** The words for a title: exactly it, else the longest title it starts with (“Backups (12)”, “Tenant · northwind”). */
-export function helpFor(title) {
+/** The known title: exactly it, else the longest one it starts with (“Backups (12)”, “Tenant · northwind”). */
+const known = (title) => {
   const t = clean(title);
-  if (Object.hasOwn(HELP, t)) return HELP[t];
-  const k = KEYS.find((x) => t.startsWith(x) && /^[\s·(:,]/.test(t.slice(x.length)));
-  return k ? HELP[k] : '';
-}
+  return Object.hasOwn(HELP, t) ? t : (KEYS.find((x) => t.startsWith(x) && /^[\s·(:,]/.test(t.slice(x.length))) ?? '');
+};
+export const helpFor = (title) => HELP[known(title)] ?? '';
+export const iconFor = (title) => ICON[known(title)] ?? '';
 
 export const helpButton = (title, words) => `<button type="button" class="help-q" data-help="${encodeURIComponent(words)}" data-help-title="${encodeURIComponent(title)}" aria-expanded="false" aria-label="What is ${title.replace(/[&<>"]/g, '')}?">?</button>`;
 
@@ -169,7 +240,10 @@ export function addHelp(root) {
     const title = clean(h.textContent);
     const words = helpFor(title);
     // Inside the title: panels lay their head out in a row, and the "?" stays by the words it explains.
-    if (words) h.insertAdjacentHTML('beforeend', helpButton(title, words));
+    if (!words) continue;
+    const icon = iconFor(title);
+    if (icon) h.insertAdjacentHTML('afterbegin', `<span class="h-i" aria-hidden="true">${icon}</span>`);
+    h.insertAdjacentHTML('beforeend', helpButton(title, words));
   }
 }
 

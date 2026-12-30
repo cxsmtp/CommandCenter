@@ -1,6 +1,7 @@
 // The POV task cancelled in Salesforce, at the top of the POV's Overview: what Kendra knows (trial, users disabled), the
 // SE's explanation with the timeline and the support case, and the manager who reads it and cancels the POV.
 import { $, esc, api, ask, attempt, day, when, toast } from '../core.js';
+import { ideas, forHappened, forOutcome } from '../suggest.js';
 
 const TRIAL = { active: 'Still active', expired: 'Expired', stopped: 'Stopped', none: 'No trial was created', unknown: 'Created; Kendra cannot tell whether it still runs' };
 const key = (id) => `cc.povCancel.${id}`;
@@ -60,8 +61,8 @@ export function cancelPanel(d) {
     ${c.returned ? `<div class="sf-tip"><b>${esc(c.returned.byName)} sent it back:</b> ${esc(c.returned.note)}</div>` : ''}
     <form id="pcForm" class="stack" style="gap:10px" novalidate>
       ${c.caseNeeded ? `<label class="field">Salesforce link of the support case raised to stop the POV tenant<input name="caseUrl" type="url" maxlength="600" value="${esc(k.caseUrl ?? c.caseUrl ?? '')}" placeholder="https://….lightning.force.com/lightning/r/Case/500…/view"></label>` : ''}
-      <label class="field">Timeline<textarea name="timeline" rows="6" maxlength="4000">${esc(timeline)}</textarea><small class="muted">Started with the dates Kendra knows: correct them and add the rest.</small></label>
-      <label class="field">What happened<textarea name="happened" rows="3" maxlength="4000" placeholder="Why the POV task was cancelled, and what was agreed with the customer">${esc(k.happened ?? (c.happened || d.opportunity.salesforce?.taskComments || ''))}</textarea></label>
+      <label class="field">Timeline<textarea name="timeline" rows="6" maxlength="4000">${esc(timeline)}</textarea><small class="muted">🤖 Started for you: correct it, add the rest.</small></label>
+      <label class="field">What happened<textarea name="happened" rows="3" maxlength="4000" placeholder="💬 Why, and what was agreed with the customer">${esc(k.happened ?? (c.happened || d.opportunity.salesforce?.taskComments || ''))}</textarea></label>${ideas([...forOutcome('cancelled', d).slice(0, 4), ...forHappened(d).slice(0, 1)], 'happened')}
       <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn primary">Complete</button><button type="button" class="btn" data-pc="save">Save for later</button></div>
       <p class="small muted" style="margin:0">${c.sfOver ? 'The opportunity is closed or omitted in Salesforce: completing this cancels the POV.' : `The opportunity is still open in Salesforce: the POV stays open until ${esc(names(c.readers))} has read this and cancels it.`}</p>
     </form></div></section>`;
@@ -90,7 +91,7 @@ export function wireCancel(main, d, rerender) {
     if (await ask(`Cancel the POV of ${d.opportunity.customer}? The SE’s explanation is kept as the reason.`, { ok: 'Cancel the POV', danger: true })) post('/approve', { read: d.cancel.explainedAt }, 'POV cancelled');
   });
   $('[data-pc="return"]', main)?.addEventListener('click', async () => {
-    const note = await ask('What is missing in the explanation?', { title: 'Send it back', input: '', type: 'textarea', ok: 'Send it back' });
+    const note = await ask('What is missing in the explanation?', { title: 'Send it back', input: '', type: 'textarea', ok: 'Send it back', suggest: ideas([{ i: '📅', t: 'Add the dates' }, { i: '❓', t: 'Say why the customer stopped' }, { i: '🔗', t: 'Add the support case' }], 'answer') });
     if (note?.trim()) post('/return', { note }, 'Sent back to the SE');
   });
 }

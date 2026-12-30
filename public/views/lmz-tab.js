@@ -154,7 +154,7 @@ export async function mountLmz(box, oppId, { present = false } = {}) {
     const keepFind = document.activeElement?.classList?.contains('lmz-find');
     box.innerHTML = `
       <div class="lmz-head">
-        <div><h2 class="sec-title" style="margin:0">MZ</h2><p class="small muted" style="margin:2px 0 0">Load the findings, let AI triage and fix them, and show the value as it happens.</p></div>
+        <div><h2 class="sec-title" style="margin:0">MZ</h2><p class="small muted" style="margin:2px 0 0">📥 Load → 🤖 AI → 📈 Value</p></div>
         <div class="row" style="gap:8px">${present ? '' : `<a class="btn" href="/show.html?opp=${encodeURIComponent(oppId)}" target="_blank" rel="noopener" title="Open this POV on its own page to share your screen: no menu, nothing about other customers">Open for the customer ↗</a>`}<a class="btn ${d.summary ? '' : 'disabled'}" href="/api${base}/report?tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}" ${d.summary ? '' : 'aria-disabled="true" tabindex="-1"'} download>Download the report</a></div>
       </div>
       ${scopeHtml()}${resultsHtml()}${aiHtml()}${progressHtml()}`;

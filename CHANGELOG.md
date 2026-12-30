@@ -2,6 +2,20 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.263 · 2026-12-30
+
+- **Tap instead of type.** Under the boxes on a POV there are now ready words to tap, then change or send as they are.
+  They come from the POV itself: its tenant, criteria, sessions, Salesforce and the criteria bank. They are there for
+  updates, a manager's questions and the SE's answers, sessions, how a criterion was shown or why not, demos,
+  discovery, the first call, and why a POV ended. Nothing is filled in or sent without a tap.
+- **The test is suggested.** Writing your own success criterion, the test and the customer's benefit are offered from
+  the criteria bank as the title is typed. A session's next step offers the test of the next open criterion.
+- **An update in one tap**: 🟢 On track, 🟡 Slipping or 🔴 Stuck. Stuck asks who it waits on and marks the POV Blocked, so
+  an SE no longer has a separate "waiting on" box.
+- **Fewer words, more pictures**: icons on tabs, titles, to-dos and session types; long explanations cut or put behind
+  the "?"; a session and a success criterion ask for the few things that matter, the rest folded under ⚙️.
+- "No scans" is no longer listed twice in a POV's To do.
+
 ## 1.0.262 · 2026-12-30
 
 - **Updates: one place to write about a POV.** On a POV's Overview, an SE writes what is new in a line or two and their

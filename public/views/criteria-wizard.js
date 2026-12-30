@@ -3,6 +3,7 @@
 // criteria to one, and for making or changing a template.
 import { contactFields, wireContact, takeContact } from './contact.js';
 import { $, esc, api, state, can, openDialog, closeDialog, peopleOptions, reloadPeople, toast, quarterSelect, acvInput, typeahead } from '../core.js';
+import { ideas, forFirstCall } from '../suggest.js';
 import { getCatalog } from './new-opportunity.js';
 
 const ENGINE_CATS = ['code', 'supply', 'aisc', 'runtime', 'agents', 'aspm'];
@@ -212,7 +213,7 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
       const c = w.call;
       const personas = [...new Set(goalsAll.flatMap((g) => String(g.persona ?? '').split(/,\s*(?=[A-Z])/)).map((x) => x.trim()).filter(Boolean))];
       const list = personas.length ? personas : ['CISO / Security Leader', 'AppSec Leader', 'Head of Engineering / Development', 'AI Engineer / AI Security Owner', 'DevSecOps / Platform Engineering'];
-      return `<p class="muted wz-lead">Everything from the call, once: it becomes the stakeholders, the discovery notes, the business goals and a dated next step.</p>
+      return `<p class="muted wz-lead">📞 What you heard. Kendra puts it in the right places.</p>
         <label class="field">When was the call<input type="date" name="c_date" value="${esc(c.date)}"></label>
         <div class="field">Who joined from the customer${c.people.map((p, i) => `<div class="call-person">
           <input name="p_name_${i}" value="${esc(p.name)}" placeholder="Name" aria-label="Name">
@@ -221,10 +222,10 @@ export async function criteriaWizard({ mode, opp = null, template = null, copy =
           <select name="p_persona_${i}" aria-label="Role in the deal"><option value="">Persona…</option>${list.map((x) => `<option ${p.persona === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
           <select name="p_role_${i}" aria-label="POV role"><option value="">POV role…</option>${(state.meta?.povRoles ?? []).filter((r) => !/Checkmarx/.test(r)).map((x) => `<option ${p.povRole === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
         </div>`).join('')}<button type="button" class="btn sm" data-act="add-person" style="align-self:flex-start">Add someone</button></div>
-        <label class="field">What they are worried about<textarea name="c_pains" rows="3" placeholder="In their words: tool sprawl, false positives, AI-generated code, audit pressure…">${esc(c.pains)}</textarea></label>
+        <label class="field">What they are worried about<textarea name="c_pains" rows="3" placeholder="💬 In their words">${esc(c.pains)}</textarea></label>${ideas(forFirstCall.pains, 'c_pains')}
         <div class="row"><label class="field">Languages<input name="c_languages" value="${esc(c.languages)}" placeholder="e.g. Java, C#, Python"></label><label class="field">Teams and applications<input name="c_teamSize" value="${esc(c.teamSize)}" placeholder="e.g. 400 developers, 120 applications"></label></div>
         <label class="field">Timeline and buying process<input name="c_timeline" value="${esc(c.timeline)}" placeholder="e.g. decision by end of Q1, renewal of the current tool in March"></label>
-        <div class="row"><label class="field">Agreed next step<input name="c_nextTitle" value="${esc(c.nextTitle)}" placeholder="e.g. Technical deep-dive with the AppSec team"></label><label class="field">By<input type="date" name="c_nextDue" value="${esc(c.nextDue)}"></label></div>`;
+        <div class="row"><label class="field">Agreed next step<input name="c_nextTitle" value="${esc(c.nextTitle)}" placeholder="e.g. Technical deep-dive with the AppSec team"></label><label class="field">By<input type="date" name="c_nextDue" value="${esc(c.nextDue)}"></label></div>${ideas(forFirstCall.next, 'c_nextTitle')}`;
     },
     tools: () => `<p class="muted wz-lead">The customer’s toolchain, touch point by touch point. It fills the DevSecOps and environment slides of the WIP deck; tools Checkmarx One integrates with also become success criteria.</p>
       ${TC().map((t) => `<div class="field"><span>${esc(t.label)} <span class="muted small">· access needed</span> <input name="acc_${t.key}" value="${esc(w.access[t.key] ?? t.access)}" aria-label="Access needed for ${esc(t.label)}" style="display:inline-block;width:auto;min-width:170px;padding:2px 8px;font-size:13px"></span>

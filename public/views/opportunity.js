@@ -13,19 +13,20 @@ import { sfdcTab, mountSfdc } from './sfdc-tab.js';
 import { guardTab, mountGuard } from './guard-tab.js';
 import { updatesPanel, wireUpdates, focusUpdates } from './updates.js';
 import { helpButton, TAB_HELP } from '../help.js';
+import { ideas, forBlocker, forSession, forShown, forMissed, forFelt, forRemoved, forOutcome, forTest, forBenefit, forDiscovery, capOf as capFor } from '../suggest.js';
 import { getCatalog, capabilityPicker } from './new-opportunity.js';
 
 const TABS = [
-  ['overview', 'Overview'],
-  ['criteria', 'Criteria'],
-  ['tenant', 'Tenant'],
-  ['lmz', 'MZ'],
-  ['guard', 'CG'],
-  ['sfdc', 'SFDC data'],
-  ['ai', 'AI & value'],
-  ['notes', 'Sessions'],
-  ['email', 'Customer'],
-  ['report', 'Results'],
+  ['overview', 'Overview', '🏠'],
+  ['criteria', 'Criteria', '🎯'],
+  ['tenant', 'Tenant', '📡'],
+  ['lmz', 'MZ', '🧹'],
+  ['guard', 'CG', '🛡️'],
+  ['sfdc', 'SFDC data', '☁️'],
+  ['ai', 'AI & value', '✨'],
+  ['notes', 'Sessions', '🤝'],
+  ['email', 'Customer', '👥'],
+  ['report', 'Results', '📊'],
 ];
 /** The tabs in the order an Admin set for everyone (Arrange tabs); any tab not in it keeps its place at the end. */
 const tabsInOrder = () => {
@@ -70,7 +71,7 @@ export async function renderOpportunity(main, id, tab, { crumbs, drawer = null }
       </div>
       <div class="actions">${next ? `<button class="btn primary" data-next="${next.key}">${esc(next.label)}</button>` : ''}${d.canEdit && o.stage !== 'cancelled' && !['won', 'lost'].includes(o.stage) && (o.tenant || ['pov', 'completed', 'on_hold'].includes(o.stage)) ? '<button class="btn" data-act="cancel-pov">Cancel POV</button>' : ''}${d.canEdit ? '<button class="btn" data-act="edit">Edit</button><button class="btn ghost" data-act="opp-menu" aria-label="More">•••</button>' : '<span class="badge">View only</span>'}</div>
     </div>
-    <div class="tabs" role="tablist">${tabsInOrder().map(([k, label]) => `<button role="tab" aria-selected="${k === active}" data-tab="${k}">${label}${k === 'criteria' && r.progress.total ? ` <span class="muted">${r.progress.met}/${r.progress.total}</span>` : ''}${k === 'tenant' && r.live ? ` <span class="dot ${r.live.health}"></span>` : ''}</button>`).join('')}${TAB_HELP[active] ? helpButton(...TAB_HELP[active]) : ''}${state.session.user.role === 'admin' && !state.session.viewing ? '<button type="button" class="btn ghost small tabs-arrange" data-act="arrange-tabs" title="Arrange the tabs for everyone (Admin)" aria-label="Arrange tabs">⇄</button>' : ''}</div>
+    <div class="tabs" role="tablist">${tabsInOrder().map(([k, label, icon]) => `<button role="tab" aria-selected="${k === active}" data-tab="${k}"><span class="tab-i" aria-hidden="true">${icon}</span>${label}${k === 'criteria' && r.progress.total ? ` <span class="muted">${r.progress.met}/${r.progress.total}</span>` : ''}${k === 'tenant' && r.live ? ` <span class="dot ${r.live.health}"></span>` : ''}</button>`).join('')}${TAB_HELP[active] ? helpButton(...TAB_HELP[active]) : ''}${state.session.user.role === 'admin' && !state.session.viewing ? '<button type="button" class="btn ghost small tabs-arrange" data-act="arrange-tabs" title="Arrange the tabs for everyone (Admin)" aria-label="Arrange tabs">⇄</button>' : ''}</div>
     <div id="tabBody">${VIEWS[active](d)}</div>`;
 
   for (const b of $$('[data-tab]', main)) b.addEventListener('click', () => (location.hash = tabHref(b.dataset.tab)));
@@ -91,7 +92,7 @@ export async function renderOpportunity(main, id, tab, { crumbs, drawer = null }
     if (o.stage === 'cancelled') return revivePov(to);
     let outcomeReason;
     if (['won', 'lost', 'cancelled'].includes(to)) {
-      outcomeReason = await ask(`Why was it ${to}?`, { input: '', placeholder: 'Optional: a line for the record', ok: 'Save' });
+      outcomeReason = await ask(`Why was it ${to}?`, { input: '', placeholder: 'Optional', ok: 'Save', suggest: ideas(forOutcome(to, current), 'answer') });
       if (outcomeReason === null) return;
     }
     await save({ stage: to, outcomeReason }, `Stage: ${state.meta.stages[to]}`);
@@ -112,7 +113,7 @@ function sfPanel(o) {
   const sf = o.salesforce;
   const rows = sf ? [['Stage', sf.stage], ['ACV (USD)', money(usdAcv(sf))], ['Close date', sf.closeDate ? day(sf.closeDate) : ''], ['Probability', sf.probability !== undefined ? `${sf.probability}%` : ''], ['Forecast', sf.forecast], ['Next step', sf.nextStep], ['Owner', sf.owner]].filter(([, v]) => v) : [];
   return `<section class="panel"><div class="head"><h3>Salesforce</h3>${o.salesforceUrl ? `<a class="small" href="${esc(o.salesforceUrl)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : ''}</div><div class="body stack" style="gap:8px">
-    ${rows.length ? `<dl class="sf-fields">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl><div class="small muted">From the report of ${esc(when(sf.reportAt))}${sf.source === 'mailbox' ? ' (read from the report mailbox)' : ''}</div>` : '<span class="muted small">No Salesforce figures yet: they come with the next Get Salesforce data (an Admin reads the POV and MEDDIC reports for every POV). If the last read did not find this POV, the report in Salesforce has no row for its opportunity.</span>'}
+    ${rows.length ? `<dl class="sf-fields">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl><div class="small muted">From the report of ${esc(when(sf.reportAt))}${sf.source === 'mailbox' ? ' (read from the report mailbox)' : ''}</div>` : '<span class="muted small">Nothing yet: it comes with the next Salesforce read.</span>'}
   </div></section>`;
 }
 
@@ -132,7 +133,7 @@ async function removeItem(kind, itemId, what) {
   // A must-have of a running POV was agreed at its start: removing it needs the reason, kept on the POV.
   const must = kind === 'criteria' && current.opportunity?.stage === 'pov' && current.opportunity.criteria?.find((c) => c.id === itemId)?.priority === 'must';
   if (must) {
-    const why = await ask(`Remove ${what}? It is a must-have agreed when the POV started.`, { title: 'Why is it removed?', ok: 'Remove', danger: true, input: '', placeholder: 'e.g. The customer agreed it is out of scope (call of 12 Dec)' });
+    const why = await ask(`Remove ${what}? It is a must-have agreed when the POV started.`, { title: 'Why is it removed?', ok: 'Remove', danger: true, input: '', suggest: ideas(forRemoved(current), 'answer') });
     if (why === null) return;
     if (await attempt(() => api(`/opportunities/${oid()}/${kind}/${itemId}?reason=${encodeURIComponent(why)}`, { method: 'DELETE' }), 'Removed')) rerender();
     return;
@@ -150,16 +151,22 @@ const FIX = {
   overdue: 'edit', end: 'edit', salesforce: 'edit', sharepoint: 'edit', people: 'go-tenant', quiet: 'go-tenant', pool: 'go-tenant',
   stakeholders: 'add-person', tasks: 'go-notes', result: 'result', 'sf-lost': 'open-sf', 'sf-close': 'open-sf', 'sf-past': 'open-sf', 'sf-won': 'won',
 };
+const TODO_ICON = { connect: '🔌', 'add-caps': '🎯', 'go-criteria': '🎯', edit: '📅', 'go-tenant': '📡', 'add-person': '👥', 'go-notes': '🤝', result: '🏁', 'open-sf': '☁️', won: '🏆' };
 const FIX_LABEL = { connect: 'Connect', 'add-caps': 'Add', 'go-criteria': 'Open', edit: 'Edit', 'go-tenant': 'Open', 'add-person': 'Add', 'go-notes': 'Open', result: 'Record', 'open-sf': 'Salesforce ↗', won: 'Mark won' };
 /** Notes from the SE's manager: what they asked the SE to do on this POV, the SE's reply, and done or not. */
 /** What a running POV waits on, and on whom (the customer or Checkmarx): it is Blocked while this is set. */
+let bankRead = null;
+/** The success criteria bank, read once a page: what suggests a test and a benefit. Without it, there are fewer ideas. */
+const getBank = () => (bankRead ??= api('/bank').then((b) => b.entries ?? []).catch(() => ((bankRead = null), [])));
+
 function blockerPanel(d) {
   const o = d.opportunity;
   if (o.stage !== 'pov' || (!o.blocker && !current.canEdit)) return '';
   const b = o.blocker;
   if (b?.text)
-    return `<section class="panel bk-panel"><div class="body row center"><span class="dot bad"></span><div style="flex:1;min-width:200px"><b>Waiting on ${b.owner === 'customer' ? 'the customer' : 'Checkmarx'}</b> <span class="small muted">since ${esc(day(b.since))}${b.by ? ` · recorded by ${esc(person(b.by))}` : ''}</span><div>${esc(b.text)}</div></div>${current.canEdit ? '<button class="btn primary" data-act="unblock">It is unblocked</button>' : ''}</div></section>`;
-  return `<details class="panel bk-panel"><summary class="body small">Stuck, waiting on someone? Say who, so nobody thinks it is you</summary><form id="bkForm" class="body row center" style="gap:8px;flex-wrap:wrap"><select name="owner" aria-label="Waiting on"><option value="customer">The customer</option><option value="checkmarx">Checkmarx</option></select><input name="text" required placeholder="e.g. Waiting for the repository access from their IT" style="flex:1;min-width:220px" aria-label="What it waits on"><input type="date" name="since" value="${new Date().toISOString().slice(0, 10)}" aria-label="Since"><button class="btn">Record</button></form></details>`;
+    return `<section class="panel bk-panel"><div class="body row center"><span class="dot bad"></span><div style="flex:1;min-width:200px"><b>⏳ Waiting on ${b.owner === 'customer' ? 'the customer' : 'Checkmarx'}</b> <span class="small muted">since ${esc(day(b.since))}${b.by ? ` · recorded by ${esc(person(b.by))}` : ''}</span><div>${esc(b.text)}</div></div>${current.canEdit ? '<button class="btn primary" data-act="unblock">It is unblocked</button>' : ''}</div></section>`;
+  if (!d.canDirect) return ''; // the SE says it in Updates: 🔴 Stuck
+  return `<details class="panel bk-panel"><summary class="body small">⏳ Waiting on someone?</summary><form id="bkForm" class="body row center" style="gap:8px;flex-wrap:wrap"><select name="owner" aria-label="Waiting on"><option value="customer">The customer</option><option value="checkmarx">Checkmarx</option></select><input name="text" required placeholder="e.g. Waiting for the repository access from their IT" style="flex:1;min-width:220px" aria-label="What it waits on"><input type="date" name="since" value="${new Date().toISOString().slice(0, 10)}" aria-label="Since"><button class="btn">Record</button></form></details>`;
 }
 
 /** The one thing to do now, for the button beside the name. */
@@ -216,7 +223,7 @@ async function cancelPov() {
   await openDialog(
     `<form id="cancelPov" class="dbody stack" style="gap:10px"><h2>Cancel the POV</h2>
       <p class="muted" style="margin:0">${esc(o.customer)} moves to <b>POV cancelled</b>. Everything recorded so far is kept, and it can be revived later on new dates.</p>
-      <label style="display:block">Why was it cancelled?<textarea name="reason" rows="3" style="display:block;width:100%;margin-top:4px" maxlength="1000" placeholder="Optional: a line for the record (the customer paused it, chose not to go on…)"></textarea></label>
+      <label style="display:block">Why was it cancelled?<textarea name="reason" rows="3" style="display:block;width:100%;margin-top:4px" maxlength="1000" placeholder="Optional"></textarea></label>${ideas(forOutcome('cancelled', current), 'reason')}
       ${o.tenant ? `<label class="row" style="gap:8px;align-items:flex-start"><input type="checkbox" name="disconnect" style="margin-top:3px"><span>Also disconnect the tenant "${esc(o.tenant.tenant)}" and delete its stored API key<br><small class="muted">Kept otherwise: its last read stays on the page and it is read every 6 hours. Nothing changes in Checkmarx One.</small></span></label>` : ''}
       <div class="dialog-actions"><button type="button" class="btn ghost" data-close>Keep it running</button><button class="btn danger-fill">Cancel the POV</button></div></form>`,
     {
@@ -324,14 +331,14 @@ function overview(d) {
   const success = o.povResult === 'successful';
   // The same thing is said once: the line with a button to put it right stays.
   const has = (k) => (r.gaps ?? []).some((g) => g.key === k);
-  const saidTwice = (a) => (/^No success criteria/.test(a.what) && has('criteria')) || (/^POV end date passed/.test(a.what) && has('overdue'));
+  const saidTwice = (a) => (/^No success criteria/.test(a.what) && has('criteria')) || (/^POV end date passed/.test(a.what) && has('overdue')) || (/^No scan activity/.test(a.what) && has('quiet'));
   const todo = [
     ...r.alerts.filter((a) => !r.muted && !saidTwice(a)).map((a) => ({ level: a.level, text: a.what, fix: '', key: a.what.includes('failed') ? 'go-tenant' : '' })),
     ...(r.gaps ?? []).filter((g) => !(g.key === 'result' && o.stage === 'completed')).map((g) => ({ level: g.level, text: g.text, fix: g.fix, key: FIX[g.key] ?? '' })),
   ];
   const shown = todo.filter((t) => t.level !== 'info');
   const later = todo.filter((t) => t.level === 'info');
-  const line = (t) => `<div><span class="dot ${t.level === 'info' ? '' : t.level}"></span><span class="t">${esc(t.text)}${t.fix ? `<small>${esc(t.fix)}</small>` : ''}</span>${t.key && current.canEdit ? `<button class="btn sm" data-fix="${t.key}">${FIX_LABEL[t.key] ?? 'Open'}</button>` : ''}</div>`;
+  const line = (t) => `<div><span class="dot ${t.level === 'info' ? '' : t.level}"></span><span class="t" title="${esc(t.fix)}"><span aria-hidden="true">${TODO_ICON[t.key] ?? '⚠️'}</span> ${esc(t.text)}${t.fix && !(t.key && current.canEdit) ? `<small>${esc(t.fix)}</small>` : ''}</span>${t.key && current.canEdit ? `<button class="btn sm" data-fix="${t.key}">${FIX_LABEL[t.key] ?? 'Open'}</button>` : ''}</div>`;
   return `${success ? `<section class="panel success-banner"><div class="body row center"><div style="flex:1;min-width:220px"><b>The POV was successful</b><div class="small muted">${p.met} of ${p.total} criteria completed successfully. Share the final presentation with the stakeholders.</div></div><button class="btn" data-act="deck">Presentation</button>${current.canEdit ? '<button class="btn primary" data-act="share-deck">Email it</button>' : ''}</div></section>` : ''}
   ${o.stage === 'completed' && !o.povResult && current.canEdit ? '<section class="panel"><div class="body row center"><span style="flex:1">The POV is complete. Was it successful?</span><button class="btn primary" data-result="successful">Successful</button><button class="btn" data-result="unsuccessful">Not successful</button></div></section>' : ''}
   <div class="layout"><div class="stack">
@@ -340,8 +347,8 @@ function overview(d) {
     ${blockerPanel(d)}
     ${updatesPanel(d, { person, canEdit: current.canEdit })}
     <section class="panel"><div class="head"><h3>To do</h3><span class="small muted">${shown.length ? `${shown.length} thing${shown.length > 1 ? 's' : ''}` : ''}</span></div>
-      <div class="todo">${shown.map(line).join('') || '<div class="all-good">✓ Nothing needs you on this one.</div>'}</div>
-      ${later.length ? `<details class="todo-later"><summary class="small muted">${later.length} small thing${later.length > 1 ? 's' : ''} for later</summary><div class="todo">${later.map(line).join('')}</div></details>` : ''}
+      <div class="todo">${shown.map(line).join('') || '<div class="all-good">🎉 All done</div>'}</div>
+      ${later.length ? `<details class="todo-later"><summary class="small muted">🌱 ${later.length} for later</summary><div class="todo">${later.map(line).join('')}</div></details>` : ''}
     </section>
     <section class="panel"><div class="head"><h3>Success criteria</h3><a href="${tabHref('criteria')}" class="small">Open</a></div><div class="body">
       ${p.total ? `<div class="crit-sum">${ring(p, { size: 64 })}<div><b>${p.met} of ${p.total} completed</b>${p.must ? `<div class="small muted">Must-haves ${p.mustMet} of ${p.must}</div>` : ''}${r.forecast?.criteria?.label ? `<div class="small ${r.forecast.criteria.state === 'late' ? 'bad-t' : r.forecast.criteria.state === 'at-risk' ? 'warn-t' : 'muted'}">${esc(r.forecast.criteria.label)}</div>` : ''}</div></div>` : `<p class="muted" style="margin:0 0 10px">None yet. A template picks them in two clicks.</p>${current.canEdit ? '<button class="btn primary" data-fix="add-caps">Add success criteria</button>' : ''}`}
@@ -434,7 +441,7 @@ function devAssistPanel(a) {
 
 function tenant(d) {
   const o = d.opportunity;
-  if (!o.tenant) return `<div class="hero-empty"><h2>No Checkmarx One tenant yet</h2><p>Paste the POV tenant's API key. Its scans, failures, Fusion and LAST scans, credits and the integrations used are then read every ${state.overview?.intervalMinutes ?? 10} minutes, and the success criteria pick up the evidence.</p>${current.canEdit ? '<button class="btn primary" data-act="connect">Connect a tenant</button>' : ''}</div>`;
+  if (!o.tenant) return `<div class="hero-empty"><h2>No Checkmarx One tenant yet</h2><p>🔑 Paste its API key once. Kendra does the rest.</p>${current.canEdit ? '<button class="btn primary" data-act="connect">Connect a tenant</button>' : ''}</div>`;
   const r = d.row;
   const s = r.live?.summary;
   const range = tenantRange();
@@ -562,7 +569,7 @@ async function completePov() {
 }
 
 async function closeOutDialog(open) {
-  const cat = await getCatalog().catch(() => null);
+  const [cat, bank] = await Promise.all([getCatalog().catch(() => null), getBank()]);
   const capOf = (c) => (cat?.catalog ?? []).find((x) => x.id === (c.capabilityId || c.capRef));
   let ok = false;
   const card = (c) => {
@@ -573,12 +580,12 @@ async function closeOutDialog(open) {
       <div class="seg st-seg"><label><input type="radio" name="w-${esc(c.id)}" value="met" checked><span>It was shown</span></label><label><input type="radio" name="w-${esc(c.id)}" value="not_met"><span>Not completed</span></label></div>
       <div class="co-met stack" style="gap:6px;margin-top:8px">
         ${what ? `<p class="small muted" style="margin:0"><b>What to capture in Checkmarx One:</b> ${esc(what)} Take the screenshot from the customer’s tenant.</p>` : ''}
-        <label class="field">How it was shown<textarea name="note" rows="2" placeholder="e.g. Shown in the Jira integration: tickets created from SAST findings">${esc(c.confirmNote ?? '')}</textarea></label>
+        <label class="field">How it was shown<textarea name="note" rows="2" placeholder="💬 In a line">${esc(c.confirmNote ?? '')}</textarea></label>${ideas(forShown(current, c, { bank, catalog: cat?.catalog }), 'note')}
         <div class="row"><label class="field grow">Evidence link <span class="muted small">optional</span><input name="link" type="url" value="${esc(c.evidenceLink ?? '')}" placeholder="https://"></label>
         <label class="field">Screenshots <span class="muted small">up to 4 a slide</span><input name="shots" type="file" accept="image/png,image/jpeg" multiple></label></div>
       </div>
       <div class="co-miss stack" style="gap:6px;margin-top:8px" hidden>
-        <label class="field">Why it was not completed<textarea name="reason" rows="2" placeholder="e.g. The customer’s Jira was not ready in time"></textarea></label>
+        <label class="field">Why it was not completed<textarea name="reason" rows="2" placeholder="💬 In a line"></textarea></label>${ideas(forMissed(), 'reason')}
         <label class="field">What was shown instead <span class="muted small">optional</span><textarea name="shown" rows="2"></textarea></label>
         <label class="field">An alternative, or feedback to the product teams <span class="muted small">optional</span><textarea name="alternative" rows="2"></textarea></label>
         <label class="field">Salesforce support case <span class="muted small">optional</span><input name="caseUrl" type="url" placeholder="https://…salesforce.com/500…"></label>
@@ -687,12 +694,12 @@ function critNote(c, ev) {
 function trackBanner(d, all, isDone) {
   const open = all.filter((c) => !isDone(c) && d.tracking?.[c.id] && !d.tracking[c.id].manual);
   if (!current.canEdit || !open.length) return '';
-  return `<div class="track-banner"><span><b>${open.length} criteri${open.length === 1 ? 'on' : 'a'} Kendra can track by itself.</b> <span class="small muted">Read from their words: accept each one to have the tenant prove it, or keep it manual and mark it completed yourself.</span></span>${open.length > 1 ? `<button class="btn sm" data-track-all>Track all ${open.length} automatically</button>` : ''}</div>`;
+  return `<div class="track-banner"><span><b>${open.length} criteri${open.length === 1 ? 'on' : 'a'} Kendra can track by itself.</b> <span class="small muted">🤖 Say yes and the tenant proves it.</span></span>${open.length > 1 ? `<button class="btn sm" data-track-all>Track all ${open.length} automatically</button>` : ''}</div>`;
 }
 /** Under a criterion Kendra could track: the capability its words point to, accept or keep manual. */
 function trackOffer(c, t, done) {
   if (!t || t.manual || done || !current.canEdit) return '';
-  return `<div class="track-offer" data-offer="${esc(c.id)}"><span class="small">Track automatically from <b>${esc(t.name)}</b>? <span class="muted">Its words say “${t.matched.map(esc).join('”, “')}”. ${esc(t.sentence)}${t.condition ? ` It asks for “${esc(t.condition)}”: you check that before it is completed.` : ''}</span></span>
+  return `<div class="track-offer" data-offer="${esc(c.id)}"><span class="small">Track automatically from <b>${esc(t.name)}</b>? <span class="muted">${esc(t.sentence)}${t.condition ? ` It asks for “${esc(t.condition)}”: you check that before it is completed.` : ''}</span></span>
     <span class="track-btns">${(t.others ?? []).filter((x) => x.provable).length ? `<select data-track-cap="${esc(c.id)}" aria-label="Capability that proves it">${[t, ...t.others.filter((x) => x.provable)].map((x) => `<option value="${esc(x.capabilityId)}">${esc(x.name)}</option>`).join('')}</select>` : ''}<button class="btn sm primary" data-track-auto="${esc(c.id)}">Track automatically</button><button class="btn sm" data-track-manual="${esc(c.id)}">Keep manual</button></span></div>`;
 }
 /** In a criterion's sheet: how it is tracked, and the way to change it (custom and imported criteria only). */
@@ -997,7 +1004,6 @@ function namePicker(box, people, picked, onChange = () => {}) {
 }
 /** The picker's markup: chips, a box to type in, the list. */
 const namePickHtml = (placeholder = 'Type a name: pick from the list, or add a new one') => `<div class="name-pick" data-names><span class="name-chips"></span><input type="text" autocomplete="off" aria-label="Add a name" placeholder="${esc(placeholder)}" maxlength="120"><ul class="name-suggest" role="listbox" hidden></ul></div>`;
-const peopleHint = (people) => (people.length ? `${people.length} people from this POV’s stakeholders and team${current.tenant?.people?.users?.length ? ' and the customer’s Checkmarx One' : ''}, or type a new name.` : 'Add the stakeholders on the Customer tab to pick them here, or type a name.');
 /** Names kept as text ("A, B and C" or "A, B, C"): back to a list. */
 const namesOf = (t) => String(t ?? '').split(/\s*(?:,|;|\band\b)\s*/).map((x) => x.trim()).filter(Boolean);
 
@@ -1005,13 +1011,13 @@ const namesOf = (t) => String(t ?? '').split(/\s*(?:,|;|\band\b)\s*/).map((x) =>
  * Completed by hand: how it was shown, and to whom. Names come from the POV's people and the tenant's, picked from a
  * list that narrows as one types; a name not in it is added as typed (Enter or comma).
  */
-function confirmShown(c) {
+async function confirmShown(c) {
+  const bank = await getBank();
   const people = knownPeople();
   const picked = [...(c.shownTo ?? [])];
   openDialog(
     `<form class="dbody stack" id="shownForm"><h2>Completed: “${esc(c.title)}”</h2>
-      <p class="small muted" style="margin:0">The tenant did not prove it: say how it was shown and to whom. Both go in the reports, as confirmed by you.</p>
-      <label class="field">How was it shown?<textarea name="note" rows="2" required maxlength="300" placeholder="e.g. Jira ticket NW-123 created from a finding; walked through in the readout">${esc(c.confirmNote ?? '')}</textarea></label>
+      <label class="field">How was it shown?<textarea name="note" rows="2" required maxlength="300" placeholder="💬 In a line: it goes in the reports">${esc(c.confirmNote ?? '')}</textarea></label>${ideas(forShown(current, c, { bank, catalog: catalog.catalog }), 'note')}
       <div class="field">Shown to
         <div class="name-pick" data-names>
           <span class="name-chips"></span>
@@ -1168,7 +1174,7 @@ function openCriterion(c) {
       ${cap?.proof ? `<details class="small"><summary>How to show it</summary><p>${esc(cap.proof)}</p>${cap.tech ? `<p class="muted">How Kendra checks: ${esc(cap.tech)}</p>` : ''}</details>` : ''}
       <div>${demoLine(c) || (current.canEdit ? `<button class="btn sm" data-demo="${esc(c.id)}">Record a demo</button> <span class="small muted">If you showed it yourself instead of in their tenant</span>` : '')}</div>
       <details class="crit-timeline" data-timeline><summary>Timeline</summary><ol class="tl-list"><li class="muted small">Reading…</li></ol></details>
-      <label class="field">Notes<textarea id="critNotes" rows="3" ${ro()} placeholder="What the customer saw, what they said">${esc(c.notes ?? '')}</textarea></label>
+      <label class="field">What the customer said<textarea id="critNotes" name="critNotes" rows="2" ${ro()} placeholder="💬">${esc(c.notes ?? '')}</textarea></label>${current.canEdit ? ideas(forFelt(), 'critNotes') : ''}
       ${current.canEdit ? `<div class="dialog-actions"><button type="button" class="btn ghost danger" data-del>Remove</button><span class="spacer"></span>${c.status !== 'met' && c.status !== 'na' && ev?.level !== 'detected' && LINKABLE.has(capId) && current.opportunity.tenant ? '<button type="button" class="btn" data-link-scan title="A scan from the build or the IDE: Kendra reads it from the tenant and checks it">Link a scan…</button>' : ''}${c.status !== 'met' && c.status !== 'na' && ev?.level !== 'detected' ? '<button type="button" class="btn" data-confirm title="Shown to the customer, but the tenant cannot prove it (or not yet): say how it was shown">Confirm it was shown…</button>' : ''}<button type="button" class="btn ghost" data-adv>More settings</button></div>` : ''}
     </div>`,
     {
@@ -1221,23 +1227,23 @@ function openCriterion(c) {
 // ——— Discovery ———
 function discovery(d) {
   const x = d.opportunity.discovery ?? {};
-  const area = (k, label, rows = 3, ph = '') => `<label class="field">${label}<textarea name="${k}" rows="${rows}" ${ro()} placeholder="${esc(ph)}">${esc(x[k] ?? '')}</textarea></label>`;
+  const area = (k, label, rows = 3) => `<div class="field"><label class="field">${label}<textarea name="${k}" rows="${rows}" ${ro()}>${esc(x[k] ?? '')}</textarea></label>${current.canEdit && !x[k] ? ideas(forDiscovery(k, d), k) : ''}</div>`;
   const picks = (k, cat, label) => `<fieldset class="item"><legend class="small muted">${label}</legend><div class="row">${catalog.catalog.filter((c) => c.category === cat).map((c) => `<label class="check"><input type="checkbox" data-list="1" name="${k}" value="${esc(c.id)}" ${(x[k] ?? []).includes(c.id) ? 'checked' : ''} ${ro()}>${esc(c.name.split(' (')[0].split(' — ')[0])}</label>`).join('')}</div></fieldset>`;
   return `<form id="discForm" class="stack">
-    <div class="toolbar"><span class="muted small">Everything heard in discovery. Keywords here count as hints for the success criteria.</span><span class="spacer"></span>
+    <div class="toolbar"><span class="muted small">👂 What you heard. Fill in what you know.</span><span class="spacer"></span>
       <button type="button" class="btn" data-act="copy-disc">Copy as text</button>
       <button type="button" class="btn" data-act="draft-disc">Draft recap email</button>
       ${current.canEdit ? '<button class="btn primary">Save discovery</button>' : ''}</div>
     <div class="grid2">
-      ${area('goals', 'What they want to achieve', 4, 'Business drivers, compliance, the problem behind the project')}
-      ${area('painPoints', 'Challenges today', 4, 'False positives, slow scans, developer adoption…')}
-      ${area('currentTools', 'Tools in place today', 3, 'Current SAST/SCA vendors, contract dates')}
-      ${area('environment', 'Environment', 3, 'Cloud / on-prem, network restrictions, SSO')}
-      ${area('languages', 'Languages & frameworks', 2)}
-      ${area('teamSize', 'Teams, developers, applications', 2)}
-      ${area('timeline', 'Timeline & budget', 2)}
-      ${area('decisionProcess', 'Decision process & people', 2)}
-      ${area('competition', 'Competition', 2)}
+      ${area('goals', '🎯 What they want to achieve', 2)}
+      ${area('painPoints', '😖 Challenges today', 2)}
+      ${area('currentTools', '🧰 Tools in place today', 2)}
+      ${area('environment', '☁️ Environment', 2)}
+      ${area('languages', '💻 Languages & frameworks', 2)}
+      ${area('teamSize', '👩‍💻 Teams, developers, applications', 2)}
+      ${area('timeline', '📅 Timeline & budget', 2)}
+      ${area('decisionProcess', '🧑‍⚖️ Decision process & people', 2)}
+      ${area('competition', '🏁 Competition', 2)}
     </div>
     ${picks('scm', 'scm', 'Source code management')}
     ${picks('ci', 'ci', 'CI/CD & build')}
@@ -1245,7 +1251,7 @@ function discovery(d) {
     ${picks('ide', 'ide', 'IDEs')}
     <fieldset class="item"><legend class="small muted">Capabilities they asked to see</legend>${capabilityPicker(catalog, { chosen: x.requested ?? [] }).replaceAll('name="capabilities"', 'name="requested"')}
       ${current.canEdit ? '<button type="button" class="btn sm" data-act="req-to-crit">Make these success criteria</button>' : ''}</fieldset>
-    <div class="grid2">${x.notes ? area('notes', 'Other notes', 5) : ''}${area('nextSteps', 'What was agreed next', 3)}</div>
+    <div class="grid2">${x.notes ? area('notes', 'Other notes', 5) : ''}${area('nextSteps', '👉 What was agreed next', 2)}</div>
   </form>`;
 }
 
@@ -1263,18 +1269,19 @@ const unsentNotes = (x) => hasNotes(x) && !x.notesSentAt && x.status !== 'planne
 /** Meetings held whose notes are not sent yet: first on the Notes tab, each with its drafted email. */
 function unsentBanner(d) {
   const list = current.canEdit ? [...(d.opportunity.sessions ?? [])].filter(unsentNotes).sort((a, b) => b.date.localeCompare(a.date)) : [];
-  return list.map((x) => `<div class="panel body row center" style="margin-bottom:12px;gap:12px;justify-content:space-between"><div><b>Send the notes of “${esc(x.title)}”</b><div class="small muted">Held ${day(x.date)}. The email is drafted for you, with the notes as a PDF attached.</div></div><button class="btn primary" data-mail-notes="${esc(x.id)}">Email the notes</button></div>`).join('');
+  return list.map((x) => `<div class="panel body row center" style="margin-bottom:12px;gap:12px;justify-content:space-between"><div><b>✉️ Send the notes of “${esc(x.title)}”</b><div class="small muted">${day(x.date)} · the email is ready</div></div><button class="btn primary" data-mail-notes="${esc(x.id)}">Email the notes</button></div>`).join('');
 }
 /** The main technical contact is a partner: meetings and follow-ups are with them. */
 const viaPartner = (o) => o.techContact?.lead === 'partner';
 const withWhom = (o, x) => (viaPartner(o) && x.status !== 'done' && x.date >= new Date().toISOString().slice(0, 10) ? ` <span class="badge">With ${esc(o.techContact.partner || 'the partner')}</span>` : '');
+const SESSION_ICON = { first_call: '👋', discovery: '🔍', pre_pov: '📞', technical: '🛠️', workshop: '🎓', launch: '🚀', checkpoint: '🔁', followup_email: '✉️', gate: '🚦', wrapup: '👏', readout: '🏁' };
 function sessions(d) {
   const list = [...(d.opportunity.sessions ?? [])].sort((a, b) => b.date.localeCompare(a.date));
-  return `<div class="toolbar"><span class="muted small">Discovery calls, technical sessions, workshops, follow-ups (a meeting or an email: log whichever you did) and the readout.</span><span id="splitSlot"></span><span class="spacer"></span>${(d.opportunity.sessions ?? []).some((x) => x.status !== 'done' && x.date >= new Date().toISOString().slice(0, 10)) ? '<button class="btn" data-act="invites">Calendar invites</button>' : ''}${current.canEdit ? '<button class="btn primary" data-act="add-session">Add session</button>' : ''}</div>
-    <div class="list">${list.map((x) => `<div class="item"><div class="top"><div><b>${esc(x.title)}</b> <span class="badge">${esc(state.meta.sessionTypes[x.type] ?? x.type)}</span>${withWhom(d.opportunity, x)} ${(x.status || (x.date <= new Date().toISOString().slice(0, 10) ? 'done' : 'planned')) === 'done' ? '<span class="badge ok">Completed</span>' : '<span class="badge warn">Planned</span>'}</div><span class="small muted">${day(x.date)}</span></div>
+  return `<div class="toolbar"><span id="splitSlot"></span><span class="spacer"></span>${(d.opportunity.sessions ?? []).some((x) => x.status !== 'done' && x.date >= new Date().toISOString().slice(0, 10)) ? '<button class="btn" data-act="invites">Calendar invites</button>' : ''}${current.canEdit ? '<button class="btn primary" data-act="add-session">Add session</button>' : ''}</div>
+    <div class="list">${list.map((x) => `<div class="item"><div class="top"><div><b>${esc(x.title)}</b> <span class="badge">${SESSION_ICON[x.type] ?? '🤝'} ${esc(state.meta.sessionTypes[x.type] ?? x.type)}</span>${withWhom(d.opportunity, x)} ${(x.status || (x.date <= new Date().toISOString().slice(0, 10) ? 'done' : 'planned')) === 'done' ? '<span class="badge ok">Completed</span>' : '<span class="badge warn">Planned</span>'}</div><span class="small muted">${day(x.date)}</span></div>
       ${x.attendees ? `<div class="small muted">${esc(x.attendees)}</div>` : ''}
-      ${x.did ? `<div style="margin-top:6px"><b class="small">What we did</b><div class="notes-box small">${esc(x.did)}</div></div>` : ''}
-      ${x.theirNext || x.ourNext ? `<div class="row small" style="margin-top:6px;align-items:flex-start">${x.theirNext ? `<div class="grow"><b>Next from ${viaPartner(d.opportunity) ? 'the partner and the customer' : 'the customer'}</b><div class="notes-box">${esc(x.theirNext)}</div></div>` : ''}${x.ourNext ? `<div class="grow"><b>From our side</b><div class="notes-box">${esc(x.ourNext)}</div></div>` : ''}</div>` : ''}
+      ${x.did ? `<div style="margin-top:6px"><b class="small">✅ What we did</b><div class="notes-box small">${esc(x.did)}</div></div>` : ''}
+      ${x.theirNext || x.ourNext ? `<div class="row small" style="margin-top:6px;align-items:flex-start">${x.theirNext ? `<div class="grow"><b>👉 Next from ${viaPartner(d.opportunity) ? 'the partner and the customer' : 'the customer'}</b><div class="notes-box">${esc(x.theirNext)}</div></div>` : ''}${x.ourNext ? `<div class="grow"><b>👉 From our side</b><div class="notes-box">${esc(x.ourNext)}</div></div>` : ''}</div>` : ''}
       ${x.notes ? `<div class="notes-box" style="margin-top:6px">${esc(x.notes)}</div>` : ''}
       ${x.followUps ? `<div style="margin-top:6px"><b class="small">Follow-ups</b><div class="notes-box small">${esc(x.followUps)}</div></div>` : ''}
       <div class="row" style="margin-top:8px">${hasNotes(x) ? `${current.canEdit && !x.notesSentAt && x.type !== 'followup_email' ? `<button class="btn sm${unsentNotes(x) ? ' primary' : ''}" data-mail-notes="${esc(x.id)}">Email the notes</button>` : ''}<a class="btn sm" href="/api/opportunities/${esc(oid())}/sessions/${esc(x.id)}/pdf" target="_blank" rel="noopener">Notes PDF</a>${x.notesSentAt ? `<span class="badge ok" title="${esc(when(x.notesSentAt))}">Notes sent ${ago(x.notesSentAt)}</span>${current.canEdit ? `<button class="btn sm ghost" data-mail-notes="${esc(x.id)}">Email again</button>` : ''}` : ''}` : ''}${x.type === 'followup_email' && current.canEdit ? `<a class="btn sm${hasNotes(x) ? '' : ' primary'}" href="${esc(tabHref('email', 'weekly'))}">Write the follow-up email</a>` : ''}<button class="btn sm" data-copy-session="${esc(x.id)}">Copy</button>${x.type !== 'followup_email' && x.status !== 'done' && x.date >= new Date().toISOString().slice(0, 10) ? `<button class="btn sm" data-ics-session="${esc(x.id)}">Invite (.ics)</button>` : ''}${current.canEdit ? `<button class="btn sm" data-edit-session="${esc(x.id)}">Edit</button><button class="btn sm ghost danger" data-del-session="${esc(x.id)}">Remove</button>` : ''}</div></div>`).join('') || '<div class="empty panel">No sessions yet.</div>'}</div>`;
@@ -1300,9 +1307,9 @@ function email(d) {
   ];
   const lo = d.opportunity;
   const logo = `<section class="panel" style="margin-bottom:16px"><div class="head"><h3>Customer logo</h3>${current.canEdit ? `<span class="row"><button class="btn sm" data-act="logo-add">${lo.logo ? 'Change' : 'Upload'}</button>${lo.logo ? '<button class="btn sm ghost danger" data-act="logo-rm">Remove</button>' : ''}<input type="file" id="logoFile" accept="image/png,image/jpeg,image/svg+xml,.svg" hidden></span>` : ''}</div>
-    <div class="row" style="align-items:center;gap:16px">${lo.logo ? `<img src="/api/opportunities/${esc(lo.id)}/logo?v=${encodeURIComponent(lo.logo.at)}" alt="${esc(lo.customer)} logo" style="max-height:48px;max-width:200px">` : ''}<span class="small muted">${lo.logo ? 'On the cover of every presentation of this POV, next to the Checkmarx logo.' : 'A PNG, JPEG or SVG (an SVG or a transparent PNG shows no box behind it): it goes on the cover of every presentation of this POV, next to the Checkmarx logo (Settings → Branding).'}</span></div></section>`;
+    <div class="row" style="align-items:center;gap:16px">${lo.logo ? `<img src="/api/opportunities/${esc(lo.id)}/logo?v=${encodeURIComponent(lo.logo.at)}" alt="${esc(lo.customer)} logo" style="max-height:48px;max-width:200px">` : ''}<span class="small muted">${lo.logo ? '✅ On the cover of every deck' : '🖼️ PNG, JPEG or SVG, for the cover of every deck'}</span></div></section>`;
   return `${logo}<section class="panel" style="margin-bottom:16px"><div class="head"><h3>Stakeholders &amp; POV team</h3>${current.canEdit ? `<span class="row"><button class="btn sm" data-team="am">Add AM</button><button class="btn sm" data-team="se">Add SE</button>${d.tenant?.people?.users?.length ? '<button class="btn sm" data-act="add-from-tenant">Add from Checkmarx One</button>' : ''}<button class="btn sm" data-act="add-person">Add stakeholder</button><button class="btn sm" data-act="add-extra" title="A manager or anyone else who should be on the meeting invites and notes, without being named in the slide deck">Add other person</button></span>` : ''}</div>${table('people', cols, rows, { empty: 'Add the customer’s champion, decision makers and your account team.' })}</section>
-  <div class="layout"><section class="panel"><div class="head"><h3>Write an email</h3></div><div class="body"><p class="small muted" style="margin:0 0 8px">Pick one: Kendra writes it from the POV, with the stakeholders filled in.</p><div class="row center">${Object.entries(state.meta.templates).map(([k, l]) => `<button class="btn sm" data-template="${k}">${esc(l)}</button>`).join('')}</div></div>
+  <div class="layout"><section class="panel"><div class="head"><h3>Write an email</h3></div><div class="body"><p class="small muted" style="margin:0 0 8px">👇 Pick one, it is written for you</p><div class="row center">${Object.entries(state.meta.templates).map(([k, l]) => `<button class="btn sm" data-template="${k}">${esc(l)}</button>`).join('')}</div></div>
     <form id="mailForm" class="body stack" style="gap:8px" ${wants('completion') ? '' : 'hidden'}>
       <input type="hidden" name="template">
       <label class="field">To<input name="to" placeholder="name@customer.com, …"></label>
@@ -1317,7 +1324,7 @@ function email(d) {
         <button class="btn ghost sm" type="button" data-mail="copy">Copy</button>
         ${can('mail.send') && current.canEdit && d.mailConfigured ? `<button class="btn ghost sm" data-mail="send" hidden title="Only for emails within the team">${d.mailFromOwn ? 'Send from my mailbox' : 'Send'}</button>` : ''}
       </div>
-      <p class="small muted" style="margin:0">Emails to customers are sent from your own mail: download the .eml (or open it in Outlook), check it and press Send there. Kendra sends only within the team.</p>
+      <p class="small muted" style="margin:0">✉️ You send it from your own mail: download, check, send.</p>
     </form></section>
     <section class="panel"><div class="head"><h3>Outbox</h3></div><ul class="feed">${d.outbox.map((m) => `<li data-outbox="${esc(m.id)}" style="cursor:pointer"><span class="icon">${m.status === 'sent' ? '✉' : m.status === 'draft' ? '✎' : '⇩'}</span><div><div class="t">${esc(m.subject)}</div><div class="m">${esc(m.status)} · ${esc((m.to ?? []).join(', '))}${m.by ? ` · ${esc(person(m.by))}` : ' · scheduled draft'}</div></div><span class="when">${ago(m.at)}</span></li>`).join('') || '<li class="empty" style="display:block">Nothing yet.</li>'}</ul></section></div>`;
 }
@@ -1337,17 +1344,17 @@ function report(d) {
   const doc = (name, when, what, actions, extra = '') => `<div class="rdoc"><div class="rdoc-t"><b>${name}</b><span class="rdoc-when">${when}</span><span class="small muted">${what}</span>${extra}</div><div class="rdoc-a">${actions}</div></div>`;
   const link = (href, label, cls = 'btn sm') => `<a class="${cls}" href="${href}" target="_blank" rel="noopener">${label}</a>`;
   const docs = [
-    doc('Work-in-progress deck', 'During the POV', 'Overview, platform, toolchain, plan, test plan per goal with today’s status, meeting notes.',
+    doc('🚧 Work-in-progress deck', 'During the POV', 'The plan and where it stands today.',
       `<button class="btn sm primary" data-act="wip">Download .pptx</button>${edit && o.sharepointUrl ? '<button class="btn sm" data-act="sp-publish">To SharePoint</button>' : ''}`,
       empty.length && edit ? `<span class="small warn-t">Still empty: ${empty.join(', ')}</span>` : ''),
-    doc('Results page', 'At the end', 'The platform slide with this POV’s engines; each engine opens its proof. Prints to PDF.',
+    doc('🌐 Results page', 'At the end', 'Click an engine, see its proof.',
       `${link(`/api/opportunities/${id}/results`, 'Open', 'btn sm primary')}<button class="btn sm" data-act="dl-results">HTML</button>${o.stage === 'completed' ? '<button class="btn sm" data-act="deck">.pptx</button>' : `<button class="btn sm" disabled title="The final presentation is made once the POV is marked completed">.pptx</button>${edit ? '<button class="btn sm" data-act="close-out">Complete the POV</button>' : ''}`}`,
-      `<span class="small muted">${final ? `Final copy kept ${esc(day(final.at))}: ${link(`/api/opportunities/${id}/results?final=1`, 'open', 'link')} · <button type="button" class="link" data-act="dl-final">download</button>${edit ? ' · <button type="button" class="link" data-act="freeze">keep a new one</button>' : ''}` : `A final copy is kept when the POV is marked successful${edit ? ` · <button type="button" class="link" data-act="freeze">keep one now</button>` : ''}`}</span>`),
-    doc('Success-criteria report', 'At the end', 'The answer first, then every criterion with its status and evidence.',
+      `<span class="small muted">${final ? `Final copy kept ${esc(day(final.at))}: ${link(`/api/opportunities/${id}/results?final=1`, 'open', 'link')} · <button type="button" class="link" data-act="dl-final">download</button>${edit ? ' · <button type="button" class="link" data-act="freeze">keep a new one</button>' : ''}` : `🏁 Kept for good once successful${edit ? ` · <button type="button" class="link" data-act="freeze">keep one now</button>` : ''}`}</span>`),
+    doc('📋 Success-criteria report', 'At the end', 'The answer, then the evidence.',
       `${link(`/api/opportunities/${id}/report`, 'Open')}<button class="btn sm" data-act="dl-report">HTML</button>${o.sharepointUrl ? link(esc(o.sharepointUrl), 'SharePoint ↗') : ''}`),
-    doc('Evidence pack', 'For the customer', 'Each criterion: how it was proven, the scans behind it, who it was shown to and its timeline; screenshots at the end.',
+    doc('🗂️ Evidence pack', 'For the customer', 'Every proof, with screenshots.',
       `${link(`/api/opportunities/${id}/evidence-pack`, 'Open')}<button class="btn sm" data-act="dl-pack">HTML</button>`),
-    doc('RW report', 'Anytime', 'The POV guide on one page: goals, success criteria, scope and plan.',
+    doc('📄 RW report', 'Anytime', 'The POV on one page.',
       `${link(`/api/opportunities/${id}/rw`, 'Open')}<button class="btn sm" data-act="dl-rw">HTML</button>`),
   ];
   const apmaLine = a
@@ -1996,7 +2003,7 @@ document.addEventListener('click', async (e) => {
     info.workText ? `${info.owner || 'Its SE'} wrote on it: ${info.workText}. All of it is kept and comes back, as it is, if it is added to Kendra again.` : 'Nothing was written on it yet; it comes back as it is if it is added to Kendra again.',
     'It leaves the Portfolio, its to-dos and reminders until then.',
   ].filter(Boolean);
-  const why = await ask(lines[0], { title: 'Back to Trials not in Kendra', detail: lines.slice(1).join(' '), ok: 'Move back', input: '', placeholder: 'Why (optional; its SE is told)' });
+  const why = await ask(lines[0], { title: 'Back to Trials not in Kendra', detail: lines.slice(1).join(' '), ok: 'Move back', input: '', placeholder: 'Why (optional; its SE is told)', suggest: ideas(forOutcome('cancelled', current).slice(0, 4), 'answer') });
   if (why === null) return;
   if (await attempt(() => api(`/opportunities/${oid()}/to-backlog`, { method: 'POST', body: { why: typeof why === 'string' ? why : '' } }), 'Moved back to Trials not in Kendra')) {
     closeDialog();
@@ -2076,17 +2083,17 @@ function demoLine(c) {
   </div>`;
 }
 
-function recordDemo(c) {
+async function recordDemo(c) {
+  const bank = await getBank();
   const dm = c.demo ?? {};
   return openDialog(
     `<form id="demoForm"><h2>Demonstrated by the SE</h2>
-      <p class="muted" style="margin:0">For <b>${esc(c.title)}</b>, shown by you (in your own demo environment, or on a screen share) instead of in the customer’s tenant. Reports show it as <b>Demonstrated by the SE</b>, apart from what was completed in the tenant.</p>
+      <p class="muted" style="margin:0">For <b>${esc(c.title)}</b>, shown by you, not in the customer’s tenant.</p>
       <div class="row"><label class="field">Date<input type="date" name="date" value="${esc(dm.date ?? new Date().toISOString().slice(0, 10))}" required></label><label class="field">Where it was shown<input name="environment" value="${esc(dm.environment ?? '')}" placeholder="e.g. SE demo tenant, screen share"></label></div>
       <label class="field">Who saw it<input name="attendees" value="${esc(dm.attendees ?? '')}" placeholder="e.g. Priya Rao (AppSec lead), Tom Lee"></label>
-      <label class="field">What was shown<textarea name="notes" rows="3">${esc(dm.notes ?? '')}</textarea></label>
+      <label class="field">What was shown<textarea name="notes" rows="3">${esc(dm.notes ?? '')}</textarea></label>${ideas(forTest(c, bank, catalog.catalog), 'notes')}
       <label class="field">Session recording link (Teams, Zoom, SharePoint)<input type="url" name="recordingUrl" value="${esc(dm.recordingUrl ?? '')}"></label>
       <label class="field">A short demo video (MP4 or WebM, up to 25 MB)${dm.video ? ` — replaces ${esc(dm.video.name)}` : ''}<input type="file" name="video" accept="video/mp4,video/webm,video/quicktime"></label>
-      <p class="small muted" style="margin:0">The video plays inside the results page (also when it is downloaded or shared); it is not offered as a file to download.</p>
       <label class="check"><input type="checkbox" name="markCompleted" ${c.status === 'met' && c.proofType !== 'demo' ? '' : 'checked'}> Count it as completed successfully (demonstrated)</label>
       <p class="form-error" id="demoErr" role="alert"></p>
       <div class="dialog-actions"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn primary">Save</button></div>
@@ -2123,7 +2130,9 @@ function recordDemo(c) {
   );
 }
 
-function editCriterion(c) {
+async function editCriterion(c) {
+  const bank = await getBank();
+  const about = (title) => ({ ...(c ?? {}), title });
   return dialogForm(
     'critForm',
     c ? 'Edit success criterion' : 'Custom success criterion',
@@ -2131,15 +2140,30 @@ function editCriterion(c) {
      <div class="row"><label class="field">Priority<select name="priority"><option value="must">Must have</option><option value="nice" ${c?.priority === 'nice' ? 'selected' : ''}>Nice to have</option></select></label>
      <label class="field">Status<select name="status">${Object.entries(state.meta.criterionStatus).map(([k, l]) => `<option value="${k}" ${c?.status === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
      <label class="field">Due<input type="date" name="due" value="${esc(c?.due ?? '')}"></label></div>
+     <label class="field">🧪 How we test it<textarea name="test" rows="2">${esc(c?.test ?? '')}</textarea></label><div data-ideas="test">${ideas(forTest(about(c?.title), bank, catalog.catalog), 'test')}</div>
+     <label class="field">🎁 What the customer gains<textarea name="benefit" rows="2">${esc(c?.benefit ?? '')}</textarea></label><div data-ideas="benefit">${ideas(forBenefit(about(c?.title), bank, catalog.catalog), 'benefit')}</div>
+     ${c?.priority === 'must' && current.opportunity?.stage === 'pov' ? '<label class="field">If you make it nice to have: why <span class="muted small">it was a must-have when the POV started; the reason is kept on the POV</span><input name="reason" placeholder="e.g. The customer agreed it is out of scope"></label>' : ''}
+     <details class="more"><summary>⚙️ More</summary>
      <div class="row"><label class="field">Engine names that prove it (comma separated)<input name="engines" value="${esc((c?.engines ?? []).join(', '))}" placeholder="e.g. llm-scanner, aibom"></label><label class="field">Scan origins that prove it<input name="origins" value="${esc((c?.origins ?? []).join(', '))}" placeholder="e.g. jenkins, cursor"></label></div>
      <label class="field">Keywords that count as evidence (comma separated)<input name="keywords" value="${esc((c?.keywords ?? []).join(', '))}" placeholder="jira, ticket"></label>
-     <label class="field">Test item <span class="muted small">what is done in the POV</span><textarea name="test" rows="2">${esc(c?.test ?? '')}</textarea></label>
-     <label class="field">Benefit <span class="muted small">what the customer gains</span><textarea name="benefit" rows="2">${esc(c?.benefit ?? '')}</textarea></label>
      <div class="row"><label class="field">Milestone<select name="milestone"><option value="">—</option>${['M1', 'M2', 'M3', 'M1 / M2'].map((m) => `<option ${c?.milestone === m ? 'selected' : ''}>${m}</option>`).join('')}</select></label><label class="field">Customer tracker references <span class="muted small">e.g. 2, 8, 12</span><input name="refs" value="${esc(c?.refs ?? '')}"></label></div>
-     ${c?.priority === 'must' && current.opportunity?.stage === 'pov' ? '<label class="field">If you make it nice to have: why <span class="muted small">it was a must-have when the POV started; the reason is kept on the POV</span><input name="reason" placeholder="e.g. The customer agreed it is out of scope"></label>' : ''}
      <label class="field">Notes<textarea name="notes" rows="4">${esc(c?.notes ?? '')}</textarea></label>
-     <label class="field">Evidence link (screenshot, document)<input name="evidenceLink" type="url" value="${esc(c?.evidenceLink ?? '')}"></label>`,
+     <label class="field">Evidence link (screenshot, document)<input name="evidenceLink" type="url" value="${esc(c?.evidenceLink ?? '')}"></label></details>`,
     (b) => api(`/opportunities/${oid()}/criteria${c ? `/${c.id}` : ''}`, { method: 'POST', body: { ...(c ?? { category: 'custom' }), ...b } }),
+    {
+      // The test and the benefit follow the title as it is typed.
+      onOpen(dl) {
+        let now = capFor(about(c?.title), catalog.catalog)?.id;
+        dl.querySelector('[name="title"]').addEventListener('input', (e) => {
+          const next = about(e.target.value);
+          const id = capFor(next, catalog.catalog)?.id;
+          if (id === now) return;
+          now = id;
+          dl.querySelector('[data-ideas="test"]').innerHTML = ideas(forTest(next, bank, catalog.catalog), 'test');
+          dl.querySelector('[data-ideas="benefit"]').innerHTML = ideas(forBenefit(next, bank, catalog.catalog), 'benefit');
+        });
+      },
+    },
   );
 }
 
@@ -2244,20 +2268,24 @@ async function mailNotes(sessionId) {
   );
 }
 
-function editSession(x) {
+async function editSession(x) {
+  const today = new Date().toISOString().slice(0, 10);
+  const say = forSession(current, x, { bank: await getBank(), catalog: catalog.catalog });
   return dialogForm(
     'sessForm',
     x ? 'Edit session' : 'New session',
-    `<div class="row"><label class="field">Date<input type="date" name="date" value="${esc(x?.date ?? new Date().toISOString().slice(0, 10))}" required></label><label class="field">Type<select name="type">${Object.entries(state.meta.sessionTypes).map(([k, l]) => `<option value="${k}" ${x?.type === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label></div>
-     <label class="field">Title<input name="title" value="${esc(x?.title ?? '')}" placeholder="e.g. Jenkins and GitHub integration session"></label>
-     <div class="row"><label class="field">Starts at <span class="muted small">your time</span><input type="time" name="time" value="${esc(x?.time ?? '')}"></label><label class="field">Length<select name="minutes">${[30, 45, 60, 90, 120].map((m) => `<option value="${m}" ${Number(x?.minutes || 60) === m ? 'selected' : ''}>${m < 60 ? `${m} minutes` : `${m / 60} hour${m > 60 ? 's' : ''}`}</option>`).join('')}</select></label></div>
-     <div class="field">Attendees${namePickHtml()}<input type="hidden" name="attendees" value="${esc(x?.attendees ?? '')}"><span class="small muted">${esc(peopleHint(knownPeople()))}</span></div>
-     <label class="field">Status<select name="status"><option value="">By its date (Completed once it has passed)</option><option value="done" ${x?.status === 'done' ? 'selected' : ''}>Completed</option><option value="planned" ${x?.status === 'planned' ? 'selected' : ''}>Planned</option></select></label>
-     <label class="field">What we did <span class="muted small">one point per line</span><textarea name="did" rows="5">${esc(x?.did ?? '')}</textarea></label>
-     <div class="row"><label class="field">Next, for the customer<textarea name="theirNext" rows="3">${esc(x?.theirNext ?? '')}</textarea></label><label class="field">Next, for us<textarea name="ourNext" rows="3">${esc(x?.ourNext ?? '')}</textarea></label></div>
+    `<div class="row"><label class="field">Date<input type="date" name="date" value="${esc(x?.date ?? new Date().toISOString().slice(0, 10))}" required></label><label class="field">Type<select name="type">${Object.entries(state.meta.sessionTypes).map(([k, l]) => `<option value="${k}" ${(x?.type ?? say.type) === k ? 'selected' : ''}>${SESSION_ICON[k] ?? '🤝'} ${esc(l)}</option>`).join('')}</select></label></div>
+     <label class="field">Title<input name="title" value="${esc(x?.title ?? '')}" placeholder="💬"></label>${x?.title ? '' : ideas(say.title, 'title')}
+     <label class="field">✅ What we did<textarea name="did" placeholder="One point per line" rows="4">${esc(x?.did ?? '')}</textarea></label>${ideas(say.did, 'did')}
+     <div class="row" style="align-items:flex-start"><div class="field"><label class="field">👉 Next, for the customer<textarea name="theirNext" rows="2">${esc(x?.theirNext ?? '')}</textarea></label>${ideas(say.theirNext, 'theirNext')}</div><div class="field"><label class="field">👉 Next, for us<textarea name="ourNext" rows="2">${esc(x?.ourNext ?? '')}</textarea></label>${ideas(say.ourNext, 'ourNext')}</div></div>
      ${x?.notes ? `<label class="field">Other notes<textarea name="notes" rows="4">${esc(x.notes)}</textarea></label>` : ''}
      ${x?.followUps ? `<label class="field">Follow-ups<textarea name="followUps" rows="2">${esc(x.followUps)}</textarea></label>` : ''}
-     <p class="small muted" style="margin:0">These go in the notes you email and in the deck. Something only for your manager goes in Updates on the Overview.</p>`,
+     <div class="field">👥 Who joined${namePickHtml()}<input type="hidden" name="attendees" value="${esc(x?.attendees ?? '')}"></div>
+     <details class="more" ${x?.date > today ? 'open' : ''}><summary>⚙️ Time and status</summary>
+     <div class="row"><label class="field">Starts at <span class="muted small">your time</span><input type="time" name="time" value="${esc(x?.time ?? '')}"></label><label class="field">Length<select name="minutes">${[30, 45, 60, 90, 120].map((m) => `<option value="${m}" ${Number(x?.minutes || 60) === m ? 'selected' : ''}>${m < 60 ? `${m} minutes` : `${m / 60} hour${m > 60 ? 's' : ''}`}</option>`).join('')}</select></label></div>
+     <label class="field">Status<select name="status"><option value="">By its date</option><option value="done" ${x?.status === 'done' ? 'selected' : ''}>Completed</option><option value="planned" ${x?.status === 'planned' ? 'selected' : ''}>Planned</option></select></label>
+     </details>
+     <p class="small muted" style="margin:0">👀 The customer gets these notes. Private words go in 💬 Updates.</p>`,
     (b) => api(`/opportunities/${oid()}/sessions${x ? `/${x.id}` : ''}`, { method: 'POST', body: b }),
     {
       wide: true,
