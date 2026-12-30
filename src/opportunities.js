@@ -7,6 +7,7 @@
  * discovery, sessions, notes, tasks, success criteria) lives on the same record, so the dashboard, the emails and the
  * report all read one place. Every change is written to the record's history (who, when, what).
  */
+import { todoKey } from './todo-exclude.js';
 import { cleanToolchain, cleanPlan, toolchainFromSalesforce, catalogIdsOf } from './toolchain.js';
 import { cleanApma } from './apma.js';
 import { setContact } from './partner.js';
@@ -316,6 +317,27 @@ export class Opportunities {
     return this.mutate({ ...actor, role: 'admin' }, id, settings, (o) => {
       o.todoDone = { ...(o.todoDone ?? {}), [k]: { at: new Date().toISOString(), by: actor.id, kind } };
       log(o, actor, `Marked done ${kind === 'sf' ? 'in Salesforce (checked again at the next Salesforce read)' : '(support case raised to disable the tenant)'}: ${text(what, 200) || k}`, this.onHistory);
+    });
+  }
+  /** A manager takes a to-do off the POV, saying why (it stays off until put back), or puts it back. */
+  excludeTodo(actor, id, { key, reason, text: what = '' }, settings, { back = false } = {}) {
+    const opp = this.get(id);
+    if (!opp || !this.canView(actor, opp)) throw fail(404, 'No such opportunity.');
+    if (!this.canDirect(actor, opp)) throw fail(403, 'Only the SE’s manager (or someone above them) excludes a to-do.');
+    const k = todoKey(text(key, 120));
+    if (!/^[\w:. -]+$/.test(k) || ['__proto__', 'constructor', 'prototype'].includes(k)) throw fail(400, 'Which to-do?');
+    const was = opp.todoExcluded?.[k];
+    if (back && !was) return opp;
+    const why = text(reason, 500);
+    if (!back && !why) throw fail(400, 'Give a reason: the SE sees it.');
+    return this.mutate({ ...actor, role: 'admin' }, id, settings, (o) => {
+      const all = { ...(o.todoExcluded ?? {}) };
+      if (back) delete all[k];
+      else all[k] = { at: new Date().toISOString(), by: actor.id, byName: actor.name ?? '', reason: why, text: text(what, 300) || k };
+      if (Object.keys(all).length) o.todoExcluded = all;
+      else delete o.todoExcluded;
+      log(o, actor, back ? `Put the to-do back: ${was.text}` : `Excluded the to-do “${all[k].text}”: ${why}`, this.onHistory);
+      return o;
     });
   }
   /** The one reason a closed POV's tenant goes on: it becomes the customer's production tenant. */

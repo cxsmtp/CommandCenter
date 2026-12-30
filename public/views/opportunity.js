@@ -2,7 +2,7 @@
 import { contactFields, wireContact, takeContact } from './contact.js';
 import { cancelPanel, wireCancel } from './pov-cancel.js';
 import { latePanel, wireLate } from './late-pov.js';
-import { oppTitle, oppSub, $, $$, esc, fmt, api, pngFromSvg, state, can, ago, when, day, tc, toast, attempt, download, copy, openDialog, closeDialog, formData, HEALTH, sevBar, sevLegend, progressBar, ring, scanTypeBadge, stageBadge, daysBadge, alertList, table, peopleOptions, reloadPeople, ask, quarterSelect, quarterLabel, acvText, acvInput, typeahead } from '../core.js';
+import { oppTitle, oppSub, $, $$, esc, fmt, api, pngFromSvg, state, can, ago, when, day, tc, toast, attempt, excludeTodo, excludedHtml, download, copy, openDialog, closeDialog, formData, HEALTH, sevBar, sevLegend, progressBar, ring, scanTypeBadge, stageBadge, daysBadge, alertList, table, peopleOptions, reloadPeople, ask, quarterSelect, quarterLabel, acvText, acvInput, typeahead } from '../core.js';
 
 const AM_ROLES = ['Account manager', 'Checkmarx sponsor'];
 const SE_ROLES = ['Solution engineer', 'Checkmarx technical lead'];
@@ -13,7 +13,7 @@ import { sfdcTab, mountSfdc } from './sfdc-tab.js';
 import { guardTab, mountGuard } from './guard-tab.js';
 import { updatesPanel, wireUpdates, focusUpdates } from './updates.js';
 import { helpButton, TAB_HELP } from '../help.js';
-import { ideas, forBlocker, forSession, forShown, forMissed, forFelt, forRemoved, forOutcome, forTest, forBenefit, forDiscovery, capOf as capFor } from '../suggest.js';
+import { ideas, forBlocker, forSession, forShown, forMissed, forFelt, forRemoved, forOutcome, forExcluded, forTest, forBenefit, forDiscovery, capOf as capFor } from '../suggest.js';
 import { getCatalog, capabilityPicker } from './new-opportunity.js';
 
 const TABS = [
@@ -329,16 +329,17 @@ function overview(d) {
   const s = r.live?.summary;
   const p = r.progress;
   const success = o.povResult === 'successful';
-  // The same thing is said once: the line with a button to put it right stays.
-  const has = (k) => (r.gaps ?? []).some((g) => g.key === k);
-  const saidTwice = (a) => (/^No success criteria/.test(a.what) && has('criteria')) || (/^POV end date passed/.test(a.what) && has('overdue')) || (/^No scan activity/.test(a.what) && has('quiet'));
+  // The same thing is said once: the line with a button to put it right stays. What a manager excluded is not said.
+  const off = o.todoExcluded ?? {};
+  const alertKey = (a) => (/^No success criteria/.test(a.what) ? 'criteria' : /^POV end date passed/.test(a.what) ? 'overdue' : /^No scan activity/.test(a.what) ? 'quiet' : `alert-${a.what.toLowerCase().replace(/[^a-z]+/g, '-').slice(0, 80)}`);
+  const said = (k) => k in off || (r.gaps ?? []).some((g) => g.key === k);
   const todo = [
-    ...r.alerts.filter((a) => !r.muted && !saidTwice(a)).map((a) => ({ level: a.level, text: a.what, fix: '', key: a.what.includes('failed') ? 'go-tenant' : '' })),
-    ...(r.gaps ?? []).filter((g) => !(g.key === 'result' && o.stage === 'completed')).map((g) => ({ level: g.level, text: g.text, fix: g.fix, key: FIX[g.key] ?? '' })),
+    ...r.alerts.filter((a) => !r.muted && !said(alertKey(a))).map((a) => ({ level: a.level, id: alertKey(a), text: a.what, fix: '', key: a.what.includes('failed') ? 'go-tenant' : '' })),
+    ...(r.gaps ?? []).filter((g) => !(g.key === 'result' && o.stage === 'completed')).map((g) => ({ level: g.level, id: g.key, text: g.text, fix: g.fix, key: FIX[g.key] ?? '' })),
   ];
   const shown = todo.filter((t) => t.level !== 'info');
   const later = todo.filter((t) => t.level === 'info');
-  const line = (t) => `<div><span class="dot ${t.level === 'info' ? '' : t.level}"></span><span class="t" title="${esc(t.fix)}"><span aria-hidden="true">${TODO_ICON[t.key] ?? '⚠️'}</span> ${esc(t.text)}${t.fix && !(t.key && current.canEdit) ? `<small>${esc(t.fix)}</small>` : ''}</span>${t.key && current.canEdit ? `<button class="btn sm" data-fix="${t.key}">${FIX_LABEL[t.key] ?? 'Open'}</button>` : ''}</div>`;
+  const line = (t) => `<div><span class="dot ${t.level === 'info' ? '' : t.level}"></span><span class="t" title="${esc(t.fix)}"><span aria-hidden="true">${TODO_ICON[t.key] ?? '⚠️'}</span> ${esc(t.text)}${t.fix && !(t.key && current.canEdit) ? `<small>${esc(t.fix)}</small>` : ''}</span>${t.key && current.canEdit ? `<button class="btn sm" data-fix="${t.key}">${FIX_LABEL[t.key] ?? 'Open'}</button>` : ''}${d.canDirect ? `<button type="button" class="btn sm ghost" data-exclude="${esc(t.id)}" data-text="${esc(t.text)}" title="Exclude, with a reason" aria-label="Exclude: ${esc(t.text)}">🚫</button>` : ''}</div>`;
   return `${success ? `<section class="panel success-banner"><div class="body row center"><div style="flex:1;min-width:220px"><b>The POV was successful</b><div class="small muted">${p.met} of ${p.total} criteria completed successfully. Share the final presentation with the stakeholders.</div></div><button class="btn" data-act="deck">Presentation</button>${current.canEdit ? '<button class="btn primary" data-act="share-deck">Email it</button>' : ''}</div></section>` : ''}
   ${o.stage === 'completed' && !o.povResult && current.canEdit ? '<section class="panel"><div class="body row center"><span style="flex:1">The POV is complete. Was it successful?</span><button class="btn primary" data-result="successful">Successful</button><button class="btn" data-result="unsuccessful">Not successful</button></div></section>' : ''}
   <div class="layout"><div class="stack">
@@ -349,6 +350,7 @@ function overview(d) {
     <section class="panel"><div class="head"><h3>To do</h3><span class="small muted">${shown.length ? `${shown.length} thing${shown.length > 1 ? 's' : ''}` : ''}</span></div>
       <div class="todo">${shown.map(line).join('') || '<div class="all-good">🎉 All done</div>'}</div>
       ${later.length ? `<details class="todo-later"><summary class="small muted">🌱 ${later.length} for later</summary><div class="todo">${later.map(line).join('')}</div></details>` : ''}
+      ${excludedHtml(Object.entries(off).map(([key, x]) => ({ key, text: x.text, reason: x.reason, by: x.byName, at: x.at })), o.id, d.canDirect)}
     </section>
     <section class="panel"><div class="head"><h3>Success criteria</h3><a href="${tabHref('criteria')}" class="small">Open</a></div><div class="body">
       ${p.total ? `<div class="crit-sum">${ring(p, { size: 64 })}<div><b>${p.met} of ${p.total} completed</b>${p.must ? `<div class="small muted">Must-haves ${p.mustMet} of ${p.must}</div>` : ''}${r.forecast?.criteria?.label ? `<div class="small ${r.forecast.criteria.state === 'late' ? 'bad-t' : r.forecast.criteria.state === 'at-risk' ? 'warn-t' : 'muted'}">${esc(r.forecast.criteria.label)}</div>` : ''}</div></div>` : `<p class="muted" style="margin:0 0 10px">None yet. A template picks them in two clicks.</p>${current.canEdit ? '<button class="btn primary" data-fix="add-caps">Add success criteria</button>' : ''}`}
@@ -1480,6 +1482,10 @@ const WIRES = {
       editDetails();
     }
     wireUpdates(main, d, rerender);
+    on(main, '[data-exclude],[data-unexclude]', async (b) => {
+      const back = 'unexclude' in b.dataset;
+      if (await excludeTodo(d.opportunity.id, back ? b.dataset.unexclude : b.dataset.exclude, b.dataset.text, { back, suggest: ideas(forExcluded(), 'answer') })) rerender();
+    });
     if (wants('write')) {
       window.history.replaceState(null, '', location.hash.replace(/([?&])(x=)?write&?/, '$1').replace(/[?&]$/, ''));
       focusUpdates();

@@ -17,7 +17,7 @@ const FIELD = {
   closeDate: 'Close date', sfTaskUrl: 'SFDC task link', salesforceUrl: 'Salesforce opportunity', ownerId: 'Owner', managerId: 'Manager', role: 'Role',
   email: 'Email', region: 'Region', title: 'Title', status: 'Status', priority: 'Priority', povResult: 'POV result', notes: 'Notes', text: 'Text',
   criteria: 'Success criteria', sessions: 'Meetings', stakeholders: 'Contacts', tasks: 'Tasks', managerNotes: 'Manager’s notes', active: 'Active',
-  due: 'Due', done: 'Done', doneAt: 'Done on', tenant: 'Tenant', insightsOff: 'Left out of Insights', reply: 'Reply', date: 'Date', mute: 'Muted',
+  due: 'Due', done: 'Done', doneAt: 'Done on', tenant: 'Tenant', insightsOff: 'Left out of Insights', todoExcluded: 'Excluded to-dos', reply: 'Reply', date: 'Date', mute: 'Muted',
   password: 'Password', mustChangePassword: 'Must change password', prefs: 'Preferences', roles: 'Roles', orgName: 'Organisation name',
   salesRegions: 'Sales regions', portfolioColumns: 'Portfolio column order', refreshMinutes: 'Tenant read interval (minutes)', did: 'What was done',
   ourNext: 'Our next step', theirNext: 'Their next step', side: 'Side', engine: 'Engine', category: 'Category', description: 'Description',

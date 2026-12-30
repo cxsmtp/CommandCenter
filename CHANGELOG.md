@@ -2,6 +2,12 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.264 · 2026-12-30
+
+- **A manager can exclude a to-do, with a reason** (🚫 on Team to do and in a POV's To do). It leaves the SE's list, the
+  counts, the emails and the figures until the manager puts it back. The SE is told why; what was excluded, by whom and
+  the reason stay on the POV, in its history and in the audit log. An SE cannot exclude their own.
+
 ## 1.0.263 · 2026-12-30
 
 - **Tap instead of type.** Under the boxes on a POV there are now ready words to tap, then change or send as they are.

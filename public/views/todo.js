@@ -2,7 +2,8 @@
 // thing with one button that opens the very place it is done. The same checks as the daily email (GET /todo), so
 // what is done here is gone from the list (and from the email) as soon as it is saved.
 import { reviewsHtml } from './updates.js';
-import { oppTitle, esc, api, state, stageBadge, download, toast, attempt, ask, local } from '../core.js';
+import { oppTitle, esc, api, state, stageBadge, download, toast, attempt, ask, local, excludeTodo, excludedHtml } from '../core.js';
+import { ideas, forExcluded } from '../suggest.js';
 
 let step = '';
 
@@ -28,10 +29,10 @@ const split = (action) => {
   return m ? [m[1], m[2]] : [action, ''];
 };
 
-function itemHtml(i, first, oppId, other = false) {
+function itemHtml(i, first, oppId, other = false, canExclude = false) {
   const [what, where] = split(i.action);
   // Someone else's: what is to be done and a way to the place; the SE does it (no notes sent for them).
-  if (other) return `<li class="td-item ${i.level}"><span class="td-dot" aria-hidden="true"></span><div class="td-text"><b>${esc(i.text)}</b><span class="small muted">${esc(i.step)} · ${esc(what)}${where ? ` (${esc(where)})` : ''}</span></div><a class="btn ghost td-go" href="${esc(i.href)}">Open ${ARROW}</a></li>`;
+  if (other) return `<li class="td-item ${i.level}"><span class="td-dot" aria-hidden="true"></span><div class="td-text"><b>${esc(i.text)}</b><span class="small muted">${esc(i.step)} · ${esc(what)}${where ? ` (${esc(where)})` : ''}</span></div><span class="td-acts"><a class="btn ghost td-go" href="${esc(i.href)}">Open ${ARROW}</a>${canExclude ? `<button type="button" class="btn ghost td-go" data-exclude="${esc(i.key)}" data-opp="${esc(oppId)}" data-text="${esc(i.text)}">🚫 Exclude</button>` : ''}</span></li>`;
   // Meeting notes not sent yet: the email is downloaded as a draft (the PDF attached) and sent from the SE's own mail —
   // Kendra never emails a customer itself — or marked as sent another way.
   const notes = i.key.startsWith('send-notes-') ? i.key.slice('send-notes-'.length) : '';
@@ -79,8 +80,8 @@ const toDo = (p) => p.items.filter((i) => i.level !== 'info').length;
 function povCard(p, items, where) {
   const bad = p.items.filter((i) => i.level === 'bad').length;
   return `<details class="panel td-pov" ${fold(`${where}:${p.id ?? p.external}`)}>
-        <summary>${p.external ? `<a href="${esc(p.external)}" target="_blank" rel="noopener noreferrer" class="td-name">${esc(oppTitle(p))} ↗</a><span class="badge">Not in Kendra</span>` : `<a href="#/opp/${encodeURIComponent(p.id)}" class="td-name">${esc(oppTitle(p))}</a>`}${stageBadge(p.stage)}${p.via ? `<span class="badge" title="The main technical contact is the partner">Via ${esc(p.via.replace(/^the partner$/, 'a partner'))}</span>` : ''}${p.late ? '<span class="badge bad">Past its end date</span>' : ''}<span class="spacer"></span>${bad ? `<span class="badge bad">${bad} urgent</span>` : ''}${toDo(p) ? `<span class="td-n">${toDo(p)}</span>` : '<span class="small muted">a question</span>'}</summary>
-        <ul class="td-list">${items.join('')}</ul>
+        <summary>${p.external ? `<a href="${esc(p.external)}" target="_blank" rel="noopener noreferrer" class="td-name">${esc(oppTitle(p))} ↗</a><span class="badge">Not in Kendra</span>` : `<a href="#/opp/${encodeURIComponent(p.id)}" class="td-name">${esc(oppTitle(p))}</a>`}${stageBadge(p.stage)}${p.via ? `<span class="badge" title="The main technical contact is the partner">Via ${esc(p.via.replace(/^the partner$/, 'a partner'))}</span>` : ''}${p.late ? '<span class="badge bad">Past its end date</span>' : ''}<span class="spacer"></span>${bad ? `<span class="badge bad">${bad} urgent</span>` : ''}${toDo(p) ? `<span class="td-n">${toDo(p)}</span>` : p.items.length ? '<span class="small muted">a question</span>' : '<span class="small ok-t">✓</span>'}</summary>
+        ${items.length ? `<ul class="td-list">${items.join('')}</ul>` : ''}${excludedHtml(p.excluded, p.id, p.canExclude)}
       </details>`;
 }
 
@@ -95,7 +96,7 @@ function teamHtml(team) {
       .map(
         (s) => `<details class="panel td-se" ${fold(`se:${s.id ?? s.name}`)}>
       <summary><b>${esc(s.name)}</b>${s.team && s.team !== s.name ? `<span class="small muted">${esc(s.team)}’s team</span>` : ''}<span class="spacer"></span>${s.bad ? `<span class="badge bad">${s.bad} urgent</span>` : ''}${s.items ? `<span class="td-n">${s.items}</span>` : '<span class="small ok-t">✓ Up to date</span>'}<span class="muted small">${s.open} open POV${s.open === 1 ? '' : 's'}</span></summary>
-      <div class="td-se-body">${s.povs.length ? s.povs.map((p) => povCard(p, p.items.map((i) => itemHtml(i, false, p.id, true)), 'team')).join('') : '<p class="small muted" style="margin:0">Nothing waiting on them.</p>'}</div>
+      <div class="td-se-body">${s.povs.length ? s.povs.map((p) => povCard(p, p.items.map((i) => itemHtml(i, false, p.id, true, p.canExclude)), 'team')).join('') : '<p class="small muted" style="margin:0">Nothing waiting on them.</p>'}</div>
     </details>`,
       )
       .join('')}
@@ -112,11 +113,10 @@ function teamLink(team) {
 /** Team to do: a manager's page, a bucket per SE under them. */
 function teamPageHtml(d) {
   if (!d) return '<p class="muted">Reading your team’s POVs…</p>';
-  const name = (d.name || state.session?.user?.name || '').split(' ')[0];
   const n = (d.team ?? []).reduce((t, x) => t + x.items, 0);
   const head = `<div class="td-head">
     <div><h1>Team to do</h1>
-    <p class="muted">${d.team?.length ? (n ? `What your SEs${name ? ` (${esc(name)})` : ''} still have to do, urgent first` : '🎉 Everyone on your team is up to date') : 'Nobody under you carries an open POV.'}</p></div>
+    <p class="muted">${d.team?.length ? (n ? '📌 What your SEs still have to do, urgent first' : '🎉 Everyone on your team is up to date') : 'Nobody under you carries an open POV.'}</p></div>
     <div class="td-links"><a class="btn" href="#/todo">My to do</a><a class="btn ghost" href="#/dashboard">Go to the Portfolio</a></div>
   </div>`;
   return `${head}${teamHtml(d.team)}`;
@@ -178,6 +178,16 @@ export async function renderTodo(main, { crumbs, team = false }) {
     if (s && main.querySelector('.td')) {
       step = s.dataset.step;
       main.tdDraw();
+      return;
+    }
+    const x = e.target.closest('[data-exclude],[data-unexclude]');
+    if (x && main.querySelector('.td')) {
+      const back = 'unexclude' in x.dataset;
+      if (await excludeTodo(x.dataset.opp, back ? x.dataset.unexclude : x.dataset.exclude, x.dataset.text, { back, suggest: ideas(forExcluded(), 'answer') })) {
+        last = await api('/todo');
+        main.tdDraw();
+        document.dispatchEvent(new CustomEvent('cc:rerender'));
+      }
       return;
     }
     const q = e.target.closest('[data-done],[data-mdone],[data-prod],[data-read]');

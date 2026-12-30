@@ -652,3 +652,19 @@ export function typeahead(input, items, { onPick, min = 2, max = 8 } = {}) {
   input.addEventListener('blur', () => setTimeout(() => ((shown = []), draw()), 120));
   return { refresh: find };
 }
+
+/** A manager takes a to-do off a POV (the reason is asked for) or puts it back. True once it is saved. */
+export async function excludeTodo(oppId, key, text, { back = false, suggest = '' } = {}) {
+  let reason = '';
+  if (!back) {
+    reason = await ask(text, { title: '🚫 Exclude this to-do', ok: 'Exclude', input: '', placeholder: '💬 Why? The SE sees it', detail: 'It leaves every list and email until you put it back.', suggest });
+    if (reason === null) return false;
+    if (!reason.trim()) return toast('Give a reason, or tap one', { bad: true }), false;
+  }
+  return Boolean(await attempt(async () => (await api(`/opportunities/${encodeURIComponent(oppId)}/todo-exclude`, { method: 'POST', body: { key, text, reason: reason.trim(), back } }), true), back ? 'Back on the list' : 'Excluded: the SE is told why'));
+}
+/** The to-dos taken off a POV, folded: what, why and by whom, with the way back for a manager. */
+export const excludedHtml = (list, oppId, canPutBack) =>
+  list?.length
+    ? `<details class="todo-later"><summary class="small muted">🚫 ${list.length} excluded</summary><div class="todo">${list.map((x) => `<div><span class="t">${esc(x.text)}<small>💬 ${esc(x.reason)} · ${esc(x.by)}, ${esc(day(x.at.slice(0, 10)))}</small></span>${canPutBack ? `<button type="button" class="btn sm" data-unexclude="${esc(x.key)}" data-opp="${esc(oppId)}" data-text="${esc(x.text)}">↩️ Put back</button>` : ''}</div>`).join('')}</div></details>`
+    : '';

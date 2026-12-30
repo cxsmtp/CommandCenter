@@ -186,6 +186,9 @@ export const forFirstCall = {
   next: [{ i: '🛠️', t: 'Technical deep-dive with the AppSec team' }, { i: '🎯', t: 'Agree the success criteria' }, { i: '🖥️', t: 'Demo of Checkmarx One' }],
 };
 
+/** Why a manager takes a to-do off. */
+export const forExcluded = () => [{ i: '🙅', t: 'Not needed for this POV' }, { i: '🤝', t: 'Agreed with the customer' }, { i: '✅', t: 'Already done outside Kendra' }, { i: '⏸️', t: 'The POV is waiting' }];
+
 /** The row of ideas under a box: `into` is the name of the field they go in. */
 export function ideas(list, into) {
   if (!list?.length) return '';

@@ -7,6 +7,7 @@
  *                          date, records up to date. No total and no weights.
  *   streak(state, ok, day) days in a row with every POV up to date, and the badges reached on the way
  */
+import { stillAsked, isExcluded } from './todo-exclude.js';
 import { lateDone, lateItem, lateOpen } from './late-pov.js';
 import { STAGES, sfLockedKeys } from './opportunities.js';
 import { opportunityIdOf } from './salesforce.js';
@@ -63,7 +64,7 @@ export function compliance(opp, row = {}, { now = Date.now(), sharedWith = [] } 
   if (!OPEN.includes(opp.stage) || opp.insightsOff) return [];
   // Added to Kendra too late to follow (src/late-pov.js): only what happened, and what the manager asked.
   const late = lateOpen(opp);
-  if (late || lateDone(opp)) return [...(late ? [lateItem(opp)] : []), ...managerItems(opp, dayOf(now))];
+  if (late || lateDone(opp)) return stillAsked(opp, [...(late ? [lateItem(opp)] : []), ...managerItems(opp, dayOf(now))]);
   const out = [];
   const add = (level, key, text, action, tab = 'overview') => out.push({ level, key, text, action, tab });
   const today = dayOf(now);
@@ -112,7 +113,7 @@ export function compliance(opp, row = {}, { now = Date.now(), sharedWith = [] } 
   out.push(...managerItems(opp, today));
   if (opp.stage === 'completed' && !opp.povResult) add('bad', 'result', 'The POV is complete but its result is not recorded', 'Record whether the POV was successful', 'report');
   const order = { bad: 0, warn: 1 };
-  return out.sort((a, b) => order[a.level] - order[b.level]);
+  return stillAsked(opp, out).sort((a, b) => order[a.level] - order[b.level]);
 }
 
 /** The end date agreed when the POV started (or as first seen on one that ran before it was kept), else the current one. */
@@ -162,10 +163,11 @@ export function effectiveness(list, { now = Date.now() } = {}) {
       const recent = sessions.filter((s) => held(s, today) && daysBetween(s.date, today) <= 14).map((s) => s.date).sort().pop();
       line('held', opp, recent, recent ? `Held on ${recent}` : 'None held in 14 days');
       const ahead = sessions.filter((s) => s.date >= today && s.status !== 'done').map((s) => s.date).sort()[0];
-      line('next', opp, ahead, ahead ? `Next on ${ahead}` : 'None planned');
+      // What their manager took off the POV is not counted against the SE.
+      if (!isExcluded(opp, 'next-meeting')) line('next', opp, ahead, ahead ? `Next on ${ahead}` : 'None planned');
       const last = lastWritten(opp);
       const since = last ? daysBetween(last, today) : null;
-      line('notes', opp, since !== null && since <= 7, since === null ? 'Nothing written yet' : since === 0 ? 'Written today' : `Last written ${since} day${since === 1 ? '' : 's'} ago`);
+      if (!isExcluded(opp, 'notes')) line('notes', opp, since !== null && since <= 7, since === null ? 'Nothing written yet' : since === 0 ? 'Written today' : `Last written ${since} day${since === 1 ? '' : 's'} ago`);
     }
     if (['completed', 'won', 'lost'].includes(opp.stage) && opp.endDate && !late) {
       const at = closedAt(opp);

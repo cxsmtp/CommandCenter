@@ -5,7 +5,7 @@
 export const HELP = {
   // A POV: Overview
   'Updates': 'The one place to write how the POV is going. The SE writes a line or two and their manager gets it to read. The manager writes what they need and it lands on the SE’s to-do. The customer never sees any of it.',
-  'To do': 'What this POV still needs, the most important first. Each button opens the very place it is done, and the line goes as soon as it is saved.',
+  'To do': 'What this POV still needs, the most important first. Each button opens the very place it is done, and the line goes as soon as it is saved. A manager can exclude a line (🚫) with a reason.',
   'Success criteria': 'What the customer wants to see before they say yes. The must-haves decide whether the POV succeeded. Kendra ticks off what it can see in the tenant; you confirm the rest.',
   'Tenant': 'What is happening in the customer’s Checkmarx One: is it being used, and is anything failing? Open it for the details.',
   'Salesforce': 'What Salesforce says about this deal, from the latest report. It cannot be changed here: change it in Salesforce, and it follows at the next read.',

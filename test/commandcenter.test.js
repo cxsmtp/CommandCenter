@@ -210,6 +210,41 @@ test('updates: what the SE writes is on their manager’s to-do until read; noth
   await call('tl', `${at}/manager-notes/${ask.id}`, { method: 'DELETE' });
 });
 
+test('a manager excludes a to-do with a reason: gone from every list and count until it is put back', async () => {
+  const mine = async (who) => (await call(who, '/api/todo')).body;
+  const povOf = (t) => t.povs.find((p) => p.id === ids.alpha);
+  const teamPov = (t) => t.team.find((x) => x.id === ids.se1).povs.find((p) => p.id === ids.alpha);
+  const before = await mine('se1');
+  const item = povOf(before).items.find((i) => i.level !== 'info');
+  const at = `/api/opportunities/${ids.alpha}/todo-exclude`;
+  const send = (who, body) => call(who, at, { method: 'POST', body: { key: item.key, text: item.text, ...body } });
+  assert.equal((await send('se1', { reason: 'I do not want it' })).status, 403, 'not the SE');
+  assert.equal((await send('tl', { reason: ' ' })).status, 400, 'a reason is needed');
+  assert.equal((await send('tl', { key: '__proto__', reason: 'x' })).status, 400);
+  assert.equal(teamPov(await mine('tl')).canExclude, true);
+  const count = (await call('tl', '/api/guide')).body.team;
+  assert.equal((await send('tl', { reason: 'Not needed for this POV' })).status, 200);
+  const after = await mine('se1');
+  assert.ok(!(povOf(after)?.items ?? []).some((i) => i.key === item.key));
+  assert.equal(after.items, before.items - 1);
+  assert.equal((await call('tl', '/api/guide')).body.team, count - 1, 'the menu’s count too');
+  const [x] = teamPov(await mine('tl')).excluded;
+  assert.deepEqual([x.key, x.text, x.reason], [item.key, item.text, 'Not needed for this POV']);
+  assert.ok((await call('se1', '/api/notices')).body.items.some((n) => n.kind === 'todo' && /Not needed/.test(n.text)), 'the SE is told');
+  const opp = (await call('se1', `/api/opportunities/${ids.alpha}`)).body.opportunity;
+  assert.ok(opp.history.some((h) => /Excluded the to-do/.test(h.what) && /Not needed/.test(h.what)));
+  assert.equal((await send('se1', { back: true })).status, 403);
+  assert.equal((await send('tl', { back: true })).status, 200);
+  assert.equal((await mine('se1')).items, before.items);
+  assert.equal((await call('se1', `/api/opportunities/${ids.alpha}`)).body.opportunity.todoExcluded, undefined);
+  // The POV's page names a missing contact differently: excluded there, it is gone from the to-do list too.
+  const { compliance } = await import('../src/effectiveness.js');
+  const { todoKey, stillAsked } = await import('../src/todo-exclude.js');
+  const o = { stage: 'pov', todoExcluded: { [todoKey('stakeholders')]: { at: '', reason: 'x' } } };
+  assert.ok(!compliance(o).some((i) => i.key === 'stakeholder'));
+  assert.deepEqual(stillAsked(o, [{ key: 'stakeholders' }, { key: 'tenant' }]).map((i) => i.key), ['tenant']);
+});
+
 test('ACV: typed in US dollars as 120K, $1.2M or 120,000, kept in dollars, on the Portfolio and in Insights', async () => {
   const at = `/api/opportunities/${ids.alpha}`;
   assert.equal((await call('se1', at, { method: 'PATCH', body: { acv: '120K' } })).body.opportunity.acv, 120000);

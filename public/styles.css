@@ -764,3 +764,4 @@ a.btn.disabled { pointer-events: none; opacity: .5; }
 .more { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
 .more > summary { cursor: pointer; font-size: 13px; color: var(--muted); }
 .more[open] > summary { margin-bottom: 10px; }
+.td-pov .todo-later { padding: 8px 14px; }

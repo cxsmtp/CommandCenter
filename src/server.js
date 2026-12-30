@@ -3,6 +3,7 @@
  *
  * One dependency (nodemailer). Everything it keeps lives in the data folder (CC_DATA_DIR, /data in the container).
  */
+import { stillAsked, excludedOf, isExcluded } from './todo-exclude.js';
 import http from 'node:http';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { diff as dataDiff, summary as diffSummary, SKIP as UNRECORDED } from './changes.js';
@@ -1265,7 +1266,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     };
     const snap = opp.tenant ? monitor.snapshot(opp.id) : null;
     base.status = povStatus(opp, base, { now });
-    base.gaps = gaps(placed(opp), base, { facts: snap ? tenantFacts(snap, monitor.proof(opp.id)) : null, people: snap ? peopleActivity(snap, now) : null, catalog, now });
+    base.gaps = stillAsked(opp, gaps(placed(opp), base, { facts: snap ? tenantFacts(snap, monitor.proof(opp.id)) : null, people: snap ? peopleActivity(snap, now) : null, catalog, now }));
     return base;
   }
 
@@ -3062,6 +3063,18 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       notify({ id: opp.id });
       return send(res, 200, { ok: true });
     }
+    // ——— A manager takes a to-do off a POV, with the reason, or puts it back ———
+    if (route === 'POST /opportunities/:id/todo-exclude') {
+      const b = await readBody(req);
+      const back = b.back === true;
+      const before = opps.get(parts[1])?.todoExcluded?.[String(b.key)];
+      const opp = opps.excludeTodo(user, parts[1], b, fullSettings(), { back });
+      const what = String((back ? before?.text : b.text) || b.key).slice(0, 200);
+      audit.record(user, 'opportunity', back ? `Put a to-do back on ${opp.customer}: ${what}` : `Excluded a to-do on ${opp.customer}: ${what}. Reason: ${String(b.reason).slice(0, 300)}`, { oppId: opp.id });
+      notices.add(opp.ownerId, { oppId: opp.id, kind: 'todo', text: back ? `${user.name} put a to-do back on ${opp.customer}: ${what}` : `${user.name} took a to-do off ${opp.customer}: ${what} (${String(b.reason).slice(0, 120)})`, key: `todo|${b.key}|${Date.now()}` });
+      notify({ id: opp.id });
+      return send(res, 200, { ok: true });
+    }
     if (route === 'POST /opportunities/:id/tenant-production') {
       const b = await readBody(req);
       const opp = opps.setTenantProduction(user, parts[1], b.keep !== false, fullSettings());
@@ -3190,18 +3203,18 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     if (route === 'GET /todo') {
       const t = seToday(user);
       const title = Object.fromEntries(GUIDE.map((g) => [g.key, g.title]));
-      const shape = (list) =>
+      const shape = (list, forManager = false) =>
         list
           .map((p) => (p.questions?.length ? { ...p, items: [...p.items, ...p.questions] } : p))
-          .filter((p) => p.items.length)
-          .map((p) => ({ id: p.id, customer: p.customer, name: p.name ?? '', stage: p.stage, late: p.late, external: p.external ?? '', via: p.via ?? '', items: p.items.map(({ level, key, text, action, tab, how, done, production, href: out }) => ({ level, key, text, action, how: how ?? '', done: done ?? '', production: Boolean(production), step: title[guideStepOf(key)] ?? 'Other', stepKey: guideStepOf(key), href: out || `#/opp/${encodeURIComponent(p.id)}/${tab}${/\(Edit details\)\s*$/.test(action) ? '?edit=1' : ''}` })) }))
+          .filter((p) => p.items.length || (forManager && p.excluded?.length))
+          .map((p) => ({ ...(forManager && !p.external ? { canExclude: opps.canDirect(user, opps.get(p.id)), excluded: p.excluded ?? [] } : {}), id: p.id, customer: p.customer, name: p.name ?? '', stage: p.stage, late: p.late, external: p.external ?? '', via: p.via ?? '', items: p.items.map(({ level, key, text, action, tab, how, done, production, href: out }) => ({ level, key, text, action, how: how ?? '', done: done ?? '', production: Boolean(production), step: title[guideStepOf(key)] ?? 'Other', stepKey: guideStepOf(key), href: out || `#/opp/${encodeURIComponent(p.id)}/${tab}${/\(Edit details\)\s*$/.test(action) ? '?edit=1' : ''}` })) }))
           .sort((a, b) => b.items.filter((i) => i.level === 'bad').length - a.items.filter((i) => i.level === 'bad').length || b.items.length - a.items.length || String(a.customer).localeCompare(String(b.customer)));
       const povs = shape(t.povs);
       // A manager also sees what each SE under them has to put right: one bucket per SE, most to do first.
       const team = teamBelow(user)
         .map((u) => {
           const st = seToday(u);
-          const list = shape(st.povs);
+          const list = shape(st.povs, true);
           return { id: u.id, name: u.name, team: teamOf(u.id), open: st.povs.length, items: st.items, bad: list.reduce((n, p) => n + p.items.filter((i) => i.level === 'bad').length, 0), povs: list };
         })
         .filter((x) => x.open)
@@ -4750,13 +4763,14 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       link: linkTo(`opp/${opp.id}`),
       late: Boolean(opp.stage === 'pov' && opp.endDate && r.daysLeft !== null && r.daysLeft < 0),
       // A question for the SE, not something to put right: on the To do page only, never counted, emailed or against the streak.
-      questions: [cancelOpen(opp) ? cancelItemOf(opp)?.waiting : lateOpen(opp) ? null : contactQuestion(opp, signsOf(opp))].filter(Boolean),
+      questions: [cancelOpen(opp) ? cancelItemOf(opp)?.waiting : lateOpen(opp) ? null : contactQuestion(opp, signsOf(opp))].filter((q) => q && !isExcluded(opp, q.key)),
       via: isVia(opp) ? viaName(opp) : '',
       // Its task cancelled in Salesforce: nothing is asked of it but that (and what the manager asked).
       items: (cancelOpen(opp) ? [cancelItemOf(opp)?.todo, ...complianceOf(opp, r, { now }).filter((i) => i.key.startsWith('manager-'))].filter(Boolean) : lateOpen(opp) || lateDone(opp) ? complianceOf(opp, r, { now }) : [...(closing.has(opp.id) ? [closing.get(opp.id)] : []), ...(() => {
         const u = opp.stage === 'cancelled' || sfStageClosed(opp.salesforce?.stage) ? [] : sfUpdatesOf(opp, { ownerName: se.name, now });
         return u.length ? [{ level: 'warn', key: 'sf-update', text: `Update Salesforce: ${u.map((x) => x.field).join(', ')}`, action: 'Kendra has the values ready to copy (SFDC data → Update in Salesforce)', tab: 'sfdc' }] : [];
-      })(), ...stageTodos(opp, se), ...trialTodos(opp), ...sfTodos(opp, se, now), ...complianceOf(opp, r, { now, sharedWith: sharedSfOf(opp) })]).map((i) => ({ ...i, link: linkTo(`opp/${opp.id}/${i.tab}`) })).flatMap((i) => todoMarked(opp, i, now)),
+      })(), ...stageTodos(opp, se), ...trialTodos(opp), ...sfTodos(opp, se, now), ...complianceOf(opp, r, { now, sharedWith: sharedSfOf(opp) })]).map((i) => ({ ...i, link: linkTo(`opp/${opp.id}/${i.tab}`) })).filter((i) => !isExcluded(opp, i.key)).flatMap((i) => todoMarked(opp, i, now)),
+      excluded: excludedOf(opp),
     }));
     // Trials not in Kendra, won or lost in Salesforce, whose manager asked this SE to have the trial tenant disabled
     // (Trials not in Kendra tab): a card of its own, opening the opportunity in Salesforce, until the trial stops.
