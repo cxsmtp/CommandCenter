@@ -18,7 +18,7 @@ function spark(values, tone = '') {
 }
 /** The change in a count since the reading a week ago. */
 function delta(now, before, { upGood = true } = {}) {
-  if (before === null || before === undefined) return '<span class="kd muted">no week to compare yet</span>';
+  if (before === null || before === undefined) return '<span class="kd muted" title="No reading from a week ago to compare with yet">&nbsp;</span>';
   const d = now - before;
   if (!d) return '<span class="kd muted">same as a week ago</span>';
   return `<span class="kd ${d > 0 === upGood ? 'ok-t' : 'bad-t'}">${d > 0 ? '▲' : '▼'} ${Math.abs(d)} since a week ago</span>`;
@@ -121,7 +121,7 @@ export async function renderInsights(main, { crumbs }) {
         <div class="ibody">${{ attention: attentionHtml, movers: moversHtml, gaps: gapsHtml }[leftTab]}</div></section>
       <section class="panel ipanel"><div class="head"><h3>Where the running POVs stand</h3><span class="small muted">${runN} running</span></div>
         ${runN ? sbar(t.status).replace('class="obar"', 'class="fbar"') : ''}
-        <div class="cats">${RUN.map(([k, l, tn]) => `<div class="cat"><span class="cl"><i class="${tn === 'mid' ? '' : tn}"></i>${l}</span><b>${t.status[k] ?? 0}</b></div>`).join('')}</div>
+        <div class="cats">${RUN.map(([k, l, tn]) => `<div class="cat"><span class="cl"><i class="${tn}"></i>${l}</span><b>${t.status[k] ?? 0}</b></div>`).join('')}</div>
         <div class="itabs" role="tablist">${[['ending', `Ending ≤30 d <span>${m.ending.length}</span>`], ['closing', `Closing ≤30 d <span>${(m.closing ?? []).length}</span>`], ['quarter', 'By quarter']].map(([k, l]) => `<button role="tab" data-mid="${k}" aria-selected="${midTab === k}">${l}</button>`).join('')}</div>
         <div class="ibody">${{ closing: closingHtml, quarter: quarterHtml, ending: endingHtml }[midTab]}</div></section>
       <section class="panel ipanel"><div class="head"><h3>Team</h3></div>
@@ -156,7 +156,7 @@ function regionNote(d) {
   const out = (d.regionsSeen ?? []).filter((g) => !g.inSales);
   if (!out.length) return '';
   const n = out.reduce((t, g) => t + g.povs, 0);
-  return `<div class="notice-box small" style="margin:0 0 12px"><b>${n} open POV${n === 1 ? '' : 's'} ${n === 1 ? 'is' : 'are'} in no sales region</b>, so ${n === 1 ? 'it shows' : 'they show'} only under Every sales region. A POV is in the sales region of its SE’s team: ${out.map((g) => `${g.region ? `“${esc(g.region)}”` : 'no sales region'} (${g.povs}: ${esc(g.people.join(', '))})`).join(' · ')}. Give their FTR command center team one of ${esc((d.regions ?? []).join(', '))} in Settings → Linked apps (Teams and their sales regions), set the person’s region on People, or add the sales region in Settings → General.</div>`;
+  return `<details class="notice-box small fold-note"><summary><b>${n} open POV${n === 1 ? '' : 's'} ${n === 1 ? 'is' : 'are'} in no sales region</b>, so ${n === 1 ? 'it shows' : 'they show'} only under Every sales region</summary><p>A POV is in the sales region of its SE’s team: ${out.map((g) => `${g.region ? `“${esc(g.region)}”` : 'no sales region'} (${g.povs}: ${esc(g.people.join(', '))})`).join(' · ')}. Give their FTR command center team one of ${esc((d.regions ?? []).join(', '))} in Settings → Linked apps (Teams and their sales regions), set the person’s region on People, or add the sales region in Settings → General.</p></details>`;
 }
 
 /** How each status and figure is counted. */

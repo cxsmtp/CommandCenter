@@ -10,7 +10,7 @@ import { renderPresentations } from './presentations.js';
 import { meddicPage } from './meddic-page.js';
 
 const LOOKS = {
-  orbit: ['Orbit — launch control', ['#03050b', '#5ce1ff', '#8b7cff']],
+  orbit: ['Orbit — Kendra’s own', ['#f5f5f3', '#1c2027', '#0f6689']],
   maison: ['Maison — the leather atelier', ['#f2ebdf', '#2a1c13', '#b08d57']],
   calibre: ['Calibre — fine watchmaking', ['#f3f1ec', '#0f1a31', '#a98f5f']],
   joaillier: ['Joaillier — high jewellery', ['#f6efe9', '#5a0f1c', '#b8923e']],
@@ -87,8 +87,11 @@ export function autosave(form, save, status, { delay = 700, manual = false } = {
   // Settings that change how people sign in or how mail goes out wait for Save: a stray keystroke changes nothing.
   if (manual) {
     const btn = Object.assign(document.createElement('button'), { type: 'button', className: 'btn primary sm', textContent: 'Save', disabled: true });
-    btn.style.marginLeft = '10px';
-    status?.after(btn);
+    if (status) {
+      status.classList.add('st-manual');
+      status.after(btn);
+      if (/save[sd]? as you/i.test(status.textContent)) say('A change here waits for Save.');
+    }
     const dirty = () => {
       btn.disabled = false;
       say('Not saved yet: press Save.');
@@ -110,8 +113,8 @@ export function autosave(form, save, status, { delay = 700, manual = false } = {
   form.addEventListener('change', (e) => e.target.type !== 'file' && run());
   return { run };
 }
-export const SAVES = '<div class="st-banner">✓ Changes save as you type.</div>';
-export const SAVE_BUTTON = '<div class="st-banner">Changes take effect when you press Save.</div>';
+export const SAVES = '<p class="st-banner">✓ Changes save as you type</p>';
+export const SAVE_BUTTON = '<p class="st-banner">Changes take effect when you press Save</p>';
 
 export async function renderSettings(main, tab, { crumbs, applyLook }) {
   crumbs('<h2 style="font-size:16px">Settings</h2>');
@@ -740,11 +743,11 @@ async function httpsPanels(el) {
       <p class="st-note">${h.mode === 'https' ? `Kendra answers HTTPS itself on port ${h.port} (HTTPS=on, the container image’s default). Plain http to the same port is sent to https.` : `Kendra answers plain http on port ${h.port}: right behind a reverse proxy or load balancer that does HTTPS. Without one, start it with HTTPS=on (the container image does) so passwords never cross the network in clear.`} You are viewing this page over <b>${esc(h.viewedOver)}</b>.${h.publicUrl ? ` People use <span class="mono">${esc(h.publicUrl)}</span>.` : ' <span class="warn-t">CC_PUBLIC_URL is not set</span>: links in emails need it.'}</p></section>
     <section class="panel st-panel"><div class="st-ph"><h2>Certificate in use</h2>${c ? `<span class="st-aside"><span class="status ${c.selfSigned ? 'warn' : 'on'}"><i></i>${c.selfSigned ? 'Self-signed' : 'Trusted chain'}</span></span>` : ''}</div>
       ${c ? `<dl class="st-kv"><dt>For</dt><dd>${esc(c.subject)}</dd>${c.issuer ? `<dt>Issued by</dt><dd>${esc(c.issuer)}</dd>` : ''}${c.validTo ? `<dt>Valid until</dt><dd class="${days < 30 ? 'warn-t' : ''}">${esc(day(c.validTo))} · ${days} days</dd>` : ''}${c.names ? `<dt>Names</dt><dd class="small">${esc(c.names)}</dd>` : ''}</dl>` : `<p class="st-note">${h.mode === 'https' ? 'The certificate could not be read.' : 'No certificate in use (HTTP only).'}</p>`}
-      ${h.envCert ? '<p class="st-note">From TLS_CERT_FILE / TLS_PFX_FILE: renewed by replacing those files (taken within a minute, no restart).</p>' : `<form id="certForm" class="st-form"><b>Upload your certificate</b>
+      ${h.envCert ? '<p class="st-note">From TLS_CERT_FILE / TLS_PFX_FILE: renewed by replacing those files (taken within a minute, no restart).</p>' : `<details class="st-fold"><summary>Upload your certificate</summary><form id="certForm" class="st-form">
         <label class="field">Certificate <span class="small muted">PEM, with its chain after it</span><textarea name="cert" rows="3" placeholder="-----BEGIN CERTIFICATE-----" spellcheck="false"></textarea></label>
         <label class="field">Private key <span class="small muted">PEM</span><textarea name="key" rows="3" placeholder="-----BEGIN PRIVATE KEY-----" spellcheck="false"></textarea></label>
         <label class="field">Key passphrase <span class="small muted">if any</span><input type="password" name="passphrase" autocomplete="off"></label>
-        <div class="row"><button class="btn primary">Check and put to use</button>${h.uploaded ? '<button type="button" class="btn ghost" data-act="cert-rm">Use the self-signed one again</button>' : ''}</div></form>`}
+        <div class="row"><button class="btn primary">Check and put to use</button>${h.uploaded ? '<button type="button" class="btn ghost" data-act="cert-rm">Use the self-signed one again</button>' : ''}</div></form></details>`}
       <div style="height:8px"></div></section></div>`;
   el.querySelector('#certForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -831,7 +834,7 @@ async function updates(body) {
         <div class="st-stat"><span>Running</span><b class="mono">${esc(u.current)}</b><small>${installed.has(u.current) ? 'Installed by the launcher' : 'Built into this server'}${u.signed ? ' · releases must be signed' : ''}</small></div>
         <div class="st-stat"><span>Latest published</span><b class="mono">${esc(u.available?.[0]?.version ?? '—')}</b><small>${u.updateAvailable ? `<span class="accent-t">Newer than this one</span>` : u.checkError ? `<span class="warn-t">Could not check: ${esc(u.checkError)}</span>` : 'Up to date'} · ${u.lastCheck ? `checked ${esc(ago(u.lastCheck))}` : 'not checked yet'}</small></div>
         <div class="st-stat"><span>Auto-update</span><b class="${u.auto.enabled ? 'ok-t' : 'muted'}" style="font-size:17px">${u.auto.enabled ? 'Always on the newest' : 'Off: install by hand'}</b>
-          <label class="small"><input type="checkbox" id="autoOn" ${u.auto.enabled ? 'checked' : ''}> On, checking every <select id="autoEvery" style="width:auto;padding:2px 6px">${[5, 10, 15, 30, 60, 240, 1440].map((m) => `<option value="${m}" ${u.auto.everyMinutes === m ? 'selected' : ''}>${m < 60 ? `${m} min` : m === 60 ? 'hour' : m === 1440 ? 'day' : `${m / 60} h`}</option>`).join('')}</select></label>
+          <label class="small"><input type="checkbox" id="autoOn" ${u.auto.enabled ? 'checked' : ''}> On, checking every <select id="autoEvery" style="width:auto;padding:2px 30px 2px 8px">${[5, 10, 15, 30, 60, 240, 1440].map((m) => `<option value="${m}" ${u.auto.everyMinutes === m ? 'selected' : ''}>${m < 60 ? `${m} min` : m === 60 ? 'hour' : m === 1440 ? 'day' : `${m / 60} h`}</option>`).join('')}</select></label>
           <small>A checked backup first; a version that fails to start is rolled back and never installed again by itself.</small></div>
       </div>
       <div class="st-box"><div class="row center" style="gap:14px;flex-wrap:wrap"><b>This installation is</b>

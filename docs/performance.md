@@ -10,7 +10,7 @@ center at the same time, 10 rounds (400 requests).
 | | Result |
 | --- | --- |
 | All 300 tenants read (mock, 10 at a time) | 2.6 s |
-| Server memory with 300 tenants' snapshots | about 330 MB |
+| Server memory with 300 tenants’ snapshots | 350–600 MB; it also holds with the heap limited to 500 MB |
 | Command center, 40 people at once | p50 **45 ms**, p95 407 ms (the first round, every scope new), 0 errors |
 | What a VP sees | all 300 POVs, 1.1 MB of JSON, sent compressed (about a tenth) |
 
@@ -26,6 +26,10 @@ What makes it hold:
   tenants back off (up to an hour), a refused key waits until it is replaced.
 - **Serving:** each POV's row worked out once per change; the portfolio's answer worked out once per scope and
   filter and kept 3 seconds, compressed once; responses over 8 KB gzipped.
+- **Page files:** asked for under `/a/<version>/`, where the version is worked out from the files, so a browser keeps
+  them for good and asks again only after an update (`src/static-files.js`). The page names one stylesheet and every
+  module it needs, so they load side by side. At 80 ms from the server, opening Kendra again went from 1.4 s and 56
+  requests to 0.3 s.
 - **Browsers:** a tenant read tells the open pages; the Portfolio fetches its list and draws again only when
   something it shows changed (most reads change nothing on screen), at most every 30 seconds, only while it is on
   screen, and never under someone's typing, an open dialog, or a mouse that is moving. A new version never reloads a

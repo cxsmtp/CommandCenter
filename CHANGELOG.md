@@ -2,6 +2,19 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.276 · 2026-12-30
+
+- **Opens about five times faster.** Your browser keeps Kendra's files until an update changes them. Opening it again over a normal connection takes about 0.3 seconds instead of 1.4.
+- **A calmer look on every page.** One typeface, no capital-letter headings, glow or gradients, softer colours in light and dark, and the same space around everything. The look and mode people chose stay as they are.
+- **Text you can read in every look.** Small and coloured text was too faint in most looks, light and dark. All of it now meets the usual reading standard, and a test keeps it so.
+- **Portfolio:** Status and Needs come right after the name, so they no longer slide out of view. Columns with nothing in them (NA, No) step aside.
+- **POV page:** a shorter top, without the name repeated; links and Opportunity ID on one line.
+- **Insights:** the team table has the full width, and the note on sales regions folds away.
+- **The menu shows where you are again**; the highlight had gone missing.
+- **Settings:** the buttons on People are no longer cut off, long hints wrap inside their panel, and pages with a Save button no longer say they save as you type.
+- **Long forms** keep Cancel and Save in view.
+- **On a phone:** Insights, Results, the customer page and the edit form fit the screen.
+
 ## 1.0.275 · 2026-12-30
 
 - **A warmer Portfolio.** It opens with a hello by name and the quarter in a sentence: what was won and by whom, what can still close, how many days are left.

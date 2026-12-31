@@ -6,41 +6,40 @@
      Hypercar   — the French hypercar: racing blue on carbon, brushed aluminium, a wide machined face
    app.js sets data-lux on <html> for these, so the shared craft rules below apply to all four.
    ———————————————————————————————————————————————————————————————————————————————— */
-@import url('/fonts/fonts.css');
 
 /* ——— Tokens ——— */
 :root[data-look="maison"] {
-  --bg: #f2ebdf; --panel: #fbf7f0; --panel-2: #f3eadc; --ink: #2a1c13; --muted: #7d6754; --line: #dccab2;
+  --bg: #f2ebdf; --panel: #fbf7f0; --panel-2: #f3eadc; --ink: #2a1c13; --muted: #776250; --line: #dccab2;
   --accent: #6b4423; --accent-ink: #fbf5ea; --metal: #b08d57; --metal-soft: #d8c19a;
   --nav-bg: #2a1c13; --nav-ink: #f1e6d2; --nav-muted: #a99178; --nav-active: rgba(176, 141, 87, 0.14);
-  --ok: #4f6b3a; --warn: #a8742a; --bad: #8c2a1e; --fresh: #f6ead2; --fusion: #a8742a; --last: #8c2a4a;
+  --ok: #4b6536; --warn: #805620; --bad: #8c2a1e; --fresh: #f6ead2; --fusion: #a8742a; --last: #8c2a4a;
   --sev-critical: #5e1a1a; --sev-high: #9c4a2c; --sev-medium: #c9a062; --sev-low: #8f9a8a;
   --font: 'Jost', 'Futura', 'Avenir Next', system-ui, sans-serif; --font-head: 'Cormorant Garamond', 'Didot', Georgia, serif; --font-num: var(--font-head);
 }
 :root[data-look="maison"][data-theme="dark"] {
   --bg: #150e09; --panel: #1e150e; --panel-2: #271b12; --ink: #f1e6d2; --muted: #a99178; --line: #3b2a1d;
   --accent: #c89a5e; --accent-ink: #1a110a; --metal: #c8a56a; --metal-soft: #6b5434;
-  --nav-bg: #0e0906; --fresh: #2c2013; --bad: #d0634f; --ok: #8fae6f; --warn: #d6a35a;
+  --nav-bg: #0e0906; --fresh: #2c2013; --bad: #d4735f; --ok: #8fae6f; --warn: #d6a35a;
   --sev-critical: #b3434a; --sev-high: #d0784a; --sev-medium: #d9b46e; --sev-low: #9aa794;
 }
 :root[data-look="calibre"] {
-  --bg: #f3f1ec; --panel: #fdfcf9; --panel-2: #f4f2ec; --ink: #13203a; --muted: #67708a; --line: #d8dbe2;
+  --bg: #f3f1ec; --panel: #fdfcf9; --panel-2: #f4f2ec; --ink: #13203a; --muted: #616a81; --line: #d8dbe2;
   --accent: #1c3360; --accent-ink: #f7f5ef; --metal: #a98f5f; --metal-soft: #d9ccb0;
   --nav-bg: #0f1a31; --nav-ink: #e9ecf3; --nav-muted: #8d97ad; --nav-active: rgba(233, 236, 243, 0.08);
-  --ok: #3f6b55; --warn: #9a7a35; --bad: #8d2a35; --fresh: #f1ecdd; --fusion: #9a7a35; --last: #7a3a6a;
+  --ok: #3d6852; --warn: #765f2c; --bad: #8d2a35; --fresh: #f1ecdd; --fusion: #9a7a35; --last: #7a3a6a;
   --sev-critical: #4a1830; --sev-high: #8d3a3a; --sev-medium: #b89a5a; --sev-low: #7c8aa6;
   --font: 'Jost', 'Avenir Next', system-ui, sans-serif; --font-head: 'Cormorant Garamond', 'Bodoni 72', Georgia, serif; --font-num: var(--font-head);
 }
 :root[data-look="calibre"][data-theme="dark"] {
   --bg: #080f1f; --panel: #0e1730; --panel-2: #142040; --ink: #e9ecf3; --muted: #8d97ad; --line: #21304f;
   --accent: #c9b07a; --accent-ink: #0b1224; --metal: #c9b07a; --metal-soft: #4a4532; --nav-bg: #050a16; --fresh: #1c2236;
-  --bad: #d36a72; --ok: #7fb59a; --warn: #d4b36a; --sev-critical: #b0456a; --sev-high: #cf6a5a; --sev-medium: #d4b878; --sev-low: #8fa2c6;
+  --bad: #d5727a; --ok: #7fb59a; --warn: #d4b36a; --sev-critical: #b0456a; --sev-high: #cf6a5a; --sev-medium: #d4b878; --sev-low: #8fa2c6;
 }
 :root[data-look="joaillier"] {
   --bg: #f6efe9; --panel: #fffaf5; --panel-2: #f7eee6; --ink: #2b0c12; --muted: #80595e; --line: #e5d0c8;
   --accent: #861b2c; --accent-ink: #fff6ee; --metal: #b8923e; --metal-soft: #e3cd98;
   --nav-bg: #5a0f1c; --nav-ink: #f8e9dc; --nav-muted: #d1a99a; --nav-active: rgba(227, 205, 152, 0.14);
-  --ok: #4a6b45; --warn: #a67a24; --bad: #861b2c; --fresh: #f8ead6; --fusion: #a67a24; --last: #6a2a6a;
+  --ok: #486843; --warn: #7a5919; --bad: #861b2c; --fresh: #f8ead6; --fusion: #a67a24; --last: #6a2a6a;
   --sev-critical: #4f0a16; --sev-high: #a3283a; --sev-medium: #c9a04a; --sev-low: #a3929a;
   --font: 'Jost', 'Avenir Next', system-ui, sans-serif; --font-head: 'Cormorant Garamond', 'Didot', Georgia, serif; --font-num: var(--font-head);
 }
@@ -53,7 +52,7 @@
   --bg: #eceff3; --panel: #ffffff; --panel-2: #f2f4f7; --ink: #0a0f1d; --muted: #5a6376; --line: #d2d8e1;
   --accent: #0b3a8c; --accent-ink: #ffffff; --metal: #8b95a7; --metal-soft: #c6ccd6;
   --nav-bg: #070a12; --nav-ink: #e9edf5; --nav-muted: #8892a6; --nav-active: rgba(61, 123, 255, 0.14);
-  --ok: #1f7a4d; --warn: #b07a12; --bad: #c0262f; --fresh: #e6eefc; --fusion: #b07a12; --last: #a3266a;
+  --ok: #1c6e44; --warn: #79590d; --bad: #b8242d; --fresh: #e6eefc; --fusion: #b07a12; --last: #a3266a;
   --sev-critical: #6d0f22; --sev-high: #c0262f; --sev-medium: #d9a21b; --sev-low: #6f86b0;
   --font: 'Jost', 'Avenir Next', system-ui, sans-serif; --font-head: 'Syncopate', 'Eurostile', 'Avenir Next', sans-serif; --font-num: 'Syncopate', var(--font);
 }
@@ -77,11 +76,11 @@
 [data-lux] .nav .ico, [data-lux] .brand-dot { display: none; }
 [data-lux] .brand { flex-direction: column; align-items: flex-start; gap: 8px; padding: 0 10px 26px; font-family: var(--font-head); font-size: 19px; font-weight: 500; letter-spacing: 0.32em; text-transform: uppercase; line-height: 1.25; }
 [data-lux] .brand::after { content: ''; width: 36px; height: 1px; background: var(--metal); }
-[data-lux] .nav-group { font-size: 10px; letter-spacing: 0.24em; padding: 22px 10px 8px; color: var(--metal); opacity: 0.85; }
+[data-lux] .nav-group { font-size: 11px; letter-spacing: 0.24em; padding: 22px 10px 8px; color: var(--metal); opacity: 0.85; }
 [data-lux] .nav a { font-size: 12px; text-transform: uppercase; letter-spacing: 0.16em; padding: 10px 10px; border-radius: 0; color: var(--nav-muted); }
 [data-lux] .nav a:hover { background: transparent; color: var(--nav-ink); }
 [data-lux] .nav a[aria-current="page"] { background: var(--nav-active); color: var(--nav-ink); font-weight: 500; box-shadow: inset 1px 0 0 var(--metal); }
-[data-lux] .nav .badge-n { background: transparent; color: var(--metal); border: 1px solid var(--metal); font-size: 10px; letter-spacing: 0.05em; }
+[data-lux] .nav .badge-n { background: transparent; color: var(--metal); border: 1px solid var(--metal); font-size: 11px; letter-spacing: 0.05em; }
 [data-lux] .nav-foot { border-top: 1px solid color-mix(in srgb, var(--metal) 35%, transparent); padding-top: 16px; letter-spacing: 0.04em; }
 [data-lux] .nav-foot b { font-family: var(--font-head); font-size: 16px; font-weight: 500; letter-spacing: 0.02em; }
 
@@ -96,17 +95,17 @@
 [data-lux] .btn:hover { border-color: var(--metal); color: var(--ink); }
 [data-lux] .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 [data-lux] .btn.primary:hover { background: color-mix(in srgb, var(--accent) 88%, var(--ink)); color: var(--accent-ink); }
-[data-lux] .btn.sm { padding: 5px 10px; font-size: 10px; }
+[data-lux] .btn.sm { padding: 5px 10px; font-size: 11px; }
 [data-lux] input, [data-lux] select, [data-lux] textarea { border-radius: 0; background: var(--panel); border-color: var(--line); font-family: var(--font); }
 [data-lux] input:focus, [data-lux] select:focus, [data-lux] textarea:focus { outline: none; border-color: var(--metal); box-shadow: 0 0 0 1px var(--metal); }
-[data-lux] .field { font-size: 10px; text-transform: uppercase; letter-spacing: 0.16em; }
+[data-lux] .field { font-size: 11px; text-transform: uppercase; letter-spacing: 0.16em; }
 [data-lux] .field > input, [data-lux] .field > select, [data-lux] .field > textarea { text-transform: none; letter-spacing: 0.01em; }
 [data-lux] .seg { border-radius: 0; border-color: var(--line); }
-[data-lux] .seg button { font-size: 10px; text-transform: uppercase; letter-spacing: 0.16em; padding: 7px 14px; background: transparent; }
+[data-lux] .seg button { font-size: 11px; text-transform: uppercase; letter-spacing: 0.16em; padding: 7px 14px; background: transparent; }
 [data-lux] .seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
-[data-lux] .filter { border-radius: 0; font-size: 10px; text-transform: uppercase; letter-spacing: 0.14em; }
+[data-lux] .filter { border-radius: 0; font-size: 11px; text-transform: uppercase; letter-spacing: 0.14em; }
 [data-lux] .filter[aria-pressed="true"] { background: transparent; color: var(--ink); border-color: var(--metal); box-shadow: inset 0 -2px 0 var(--metal); }
-[data-lux] .badge { border-radius: 0; background: transparent; font-size: 10px; text-transform: uppercase; letter-spacing: 0.12em; padding: 2px 8px; }
+[data-lux] .badge { border-radius: 0; background: transparent; font-size: 11px; text-transform: uppercase; letter-spacing: 0.12em; padding: 2px 8px; }
 [data-lux] .chip { border-radius: 50%; width: 8px; height: 8px; }
 
 /* The pipeline: an index of stages, not a row of buttons */
@@ -115,13 +114,13 @@
 [data-lux] .pipeline button:last-child { border-right: 0; }
 [data-lux] .pipeline button[aria-pressed="true"] { box-shadow: inset 0 -2px 0 var(--metal); background: color-mix(in srgb, var(--metal) 7%, transparent); }
 [data-lux] .pipeline b { font-family: var(--font-num); font-weight: 500; font-size: 30px; line-height: 1; margin-bottom: 6px; }
-[data-lux] .pipeline span { font-size: 10px; text-transform: uppercase; letter-spacing: 0.16em; }
+[data-lux] .pipeline span { font-size: 11px; text-transform: uppercase; letter-spacing: 0.16em; }
 
 /* The figures: one engraved band */
 [data-lux] .kpis { gap: 0; background: var(--panel); border: 1px solid var(--line); border-top: 0; margin-bottom: 36px; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
 [data-lux] .kpi { border: 0; border-right: 1px solid var(--line); border-radius: 0; padding: 18px 20px 16px; background: transparent; }
 [data-lux] .kpi:last-child { border-right: 0; }
-[data-lux] .kpi .label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.18em; }
+[data-lux] .kpi .label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.18em; }
 [data-lux] .kpi .value { font-family: var(--font-num); font-weight: 500; font-size: 32px; line-height: 1.15; margin-top: 4px; }
 [data-lux] .kpi .sub { letter-spacing: 0.04em; }
 
@@ -135,7 +134,7 @@
 [data-lux] .card-title { font-family: var(--font-head); font-size: 25px; font-weight: 500; line-height: 1.1; letter-spacing: 0.01em; }
 [data-lux] .card-sub { font-size: 11px; letter-spacing: 0.06em; margin-top: 4px; }
 [data-lux] .stat .v { font-family: var(--font-num); font-weight: 500; font-size: 26px; }
-[data-lux] .stat .l, [data-lux] .prog-line { font-size: 10px; text-transform: uppercase; letter-spacing: 0.14em; }
+[data-lux] .stat .l, [data-lux] .prog-line { font-size: 11px; text-transform: uppercase; letter-spacing: 0.14em; }
 [data-lux] .prog-line b { font-family: var(--font-num); font-size: 16px; letter-spacing: 0.02em; color: var(--ink); font-weight: 500; }
 [data-lux] .progress { height: 3px; border: 0; border-radius: 0; background: var(--line); }
 [data-lux] .progress span { background: var(--metal); }
@@ -149,17 +148,17 @@
 [data-lux] .bucket-head { border-bottom: 0; gap: 14px; padding: 0; }
 [data-lux] .bucket-head h2 { font-size: 26px; white-space: nowrap; }
 [data-lux] .bucket-head::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, var(--metal), transparent); order: 9; }
-[data-lux] .bucket-head .small { order: 10; font-size: 10px; text-transform: uppercase; letter-spacing: 0.16em; }
-[data-lux] .bucket-head .fold { font-size: 10px; color: var(--metal); }
+[data-lux] .bucket-head .small { order: 10; font-size: 11px; text-transform: uppercase; letter-spacing: 0.16em; }
+[data-lux] .bucket-head .fold { font-size: 11px; color: var(--metal); }
 [data-lux] .bucket-pov .bucket-head { border: 0; }
 
 /* Tables: a ledger */
-[data-lux] th { font-size: 10px; text-transform: uppercase; letter-spacing: 0.16em; font-weight: 500; padding: 12px 12px; border-bottom: 1px solid var(--metal-soft); }
+[data-lux] th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.16em; font-weight: 500; padding: 12px 12px; border-bottom: 1px solid var(--metal-soft); }
 [data-lux] td { padding: 12px 12px; }
 [data-lux] td b { font-weight: 500; }
 [data-lux] table[data-table="dash"] td:first-child b { font-family: var(--font-head); font-size: 18px; font-weight: 500; }
 [data-lux] tr.click:hover td { background: color-mix(in srgb, var(--metal) 6%, transparent); }
-[data-lux] .status { font-weight: 500; text-transform: uppercase; font-size: 10px; letter-spacing: 0.12em; }
+[data-lux] .status { font-weight: 500; text-transform: uppercase; font-size: 11px; letter-spacing: 0.12em; }
 
 /* Feed */
 [data-lux] .feed li { padding: 12px 18px; }
@@ -170,7 +169,7 @@
 [data-lux] .opp-head h1 { font-size: 40px; }
 [data-lux] .meta { font-size: 12px; letter-spacing: 0.04em; }
 [data-lux] .stagebar { border-radius: 0; border-color: var(--line); }
-[data-lux] .stagebar button { font-size: 10px; text-transform: uppercase; letter-spacing: 0.16em; padding: 11px 6px; background: transparent; }
+[data-lux] .stagebar button { font-size: 11px; text-transform: uppercase; letter-spacing: 0.16em; padding: 11px 6px; background: transparent; }
 [data-lux] .stagebar button.done { background: color-mix(in srgb, var(--metal) 10%, transparent); }
 [data-lux] .stagebar button.current { background: var(--ink); color: var(--bg); }
 [data-lux] .tabs { gap: 6px; }
@@ -257,3 +256,7 @@
 .proof summary { cursor: pointer; color: var(--muted); }
 .proof > div { margin-top: 4px; }
 .success-banner { margin-bottom: 16px; border-color: var(--metal) !important; }
+
+/* The links under the menu are one quiet line here too. */
+[data-lux] .nav .nav-links a, [data-lux] .nav a.nav-version { padding: 0; text-transform: none; letter-spacing: 0; font-size: 12px; }
+[data-lux] .nav a.nav-version { padding: 2px 12px; }

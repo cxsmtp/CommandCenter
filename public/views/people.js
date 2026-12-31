@@ -39,12 +39,12 @@ export async function renderPeople(body, { linked = null } = {}) {
     { label: 'Person', key: (u) => u.name, html: (u) => `<div class="person">${avatar(u.name)}<div><div class="pn"><b>${esc(u.name)}</b>${u.id === me.id ? '<span class="pill">You</span>' : ''}</div><div class="small muted">${esc(u.email)}</div></div></div>` },
     { label: 'Role', key: (u) => u.roleLabel, html: (u) => `<span class="pill">${esc(u.roleLabel)}</span>${u.title ? `<div class="small muted">${esc(u.title)}</div>` : ''}` },
     { label: 'Reports to', key: (u) => byId.get(u.managerId)?.name ?? '', html: (u) => esc(byId.get(u.managerId)?.name ?? '—') },
-    { label: 'Region', key: (u) => u.region ?? '', html: (u) => esc(u.region || '—') },
+    regions.length && { label: 'Region', key: (u) => u.region ?? '', html: (u) => esc(u.region || '—') },
     { label: 'POVs', n: true, key: (u) => stats.get(u.id)?.povs ?? 0, html: (u) => String(stats.get(u.id)?.povs ?? 0) },
     { label: 'Status', key: (u) => (u.active === false ? 1 : 0), html: (u) => (u.active === false ? '<span class="status off"><i></i>Off</span>' : u.joined && !u.joined.reviewedAt ? `<span class="status warn"><i></i>Joined · to review</span>${can('users.manage') ? ` <button class="btn sm" data-approve="${esc(u.id)}">Approve</button>` : ''}` : '<span class="status on"><i></i>Active</span>') },
     { label: 'Last sign-in', key: (u) => u.lastSignInAt ?? '', html: (u) => (u.lastSignInAt ? `<span title="${esc(u.lastSignInMethod === 'linked' ? 'through the FTR command center' : 'with a password')}">${esc(ago(u.lastSignInAt))}</span>` : '<span class="muted">—</span>') },
     { label: '', html: (u) => `<span class="row-actions"><button class="btn sm link" data-work="${esc(u.id)}">Portfolio</button>${state.session.canViewAs && u.id !== me.id && u.active !== false ? `<button class="btn sm" data-viewas="${esc(u.id)}" title="See Kendra exactly as ${esc(u.name)} sees it, read-only">View as</button>` : ''}${edit(u) ? `<button class="btn sm" data-manage="${esc(u.id)}">Manage</button>` : ''}</span>` },
-  ];
+  ].filter(Boolean);
   body.innerHTML = `<section class="panel st-panel">
     ${syncBad ? `<div class="st-warn">Teams from the FTR command center did not update (${esc(new Date(syncBad.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }))}): ${esc(syncBad.error)} <a href="#/settings/linked">Linked apps</a></div>` : ''}
     <div class="st-ph"><h2>People</h2><span class="st-aside">${linked ? 'kept in step with the FTR command center every hour' : 'everyone who can sign in, and what they may do'}</span>

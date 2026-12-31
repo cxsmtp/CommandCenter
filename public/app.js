@@ -212,15 +212,28 @@ export function render() {
   rendering = (leaving ? go() : rendering.then(go)).catch((e) => toast(e.message, { bad: true }));
   return rendering;
 }
+/** The menu shows where we are: the entry with this very address, else the one its page belongs to. */
+function markPlace(r) {
+  const here = `#/${location.hash.replace(/^#\/?/, '').split('?')[0]}`;
+  for (const menu of document.querySelectorAll('.nav, .tabbar')) {
+    const links = [...menu.querySelectorAll('a[href^="#/"]:not(.nav-links a, .nav-version)')];
+    const at = (h) => links.find((a) => a.getAttribute('href') === h);
+    const phone = menu.classList.contains('tabbar');
+    const on = at(here) ?? (here === '#/todo/emails' ? at('#/todo/team') : null) ?? (r.view === 'opp' ? at('#/dashboard') : phone && r.view === 'settings' && ['people', 'teams'].includes(r.id) ? at('#/settings/people') : at(`#/${r.view}`));
+    const more = menu.querySelector('[data-action="more"]');
+    for (const a of [...links, ...(more ? [more] : [])]) {
+      if (a === (on ?? more)) a.setAttribute('aria-current', 'page');
+      else a.removeAttribute('aria-current');
+    }
+  }
+}
 async function renderNow() {
   if (!state.session?.user) return;
   if (!$('#main')) shell();
   refreshGuide();
   const r = route();
   const startHash = location.hash;
-  for (const a of document.querySelectorAll('.nav a[href^="#/"]')) a.toggleAttribute('aria-current', a.getAttribute('href') === `#/${r.view}` || (r.view === 'opp' && a.getAttribute('href') === '#/dashboard'));
-  for (const a of document.querySelectorAll('.tabbar a[href^="#/"]')) a.toggleAttribute('aria-current', a.getAttribute('href') === `#/${r.view}` || (r.view === 'opp' && a.getAttribute('href') === '#/dashboard') || (r.view === 'settings' && ['people', 'teams'].includes(r.id) && a.getAttribute('href') === '#/settings/people'));
-  document.querySelector('.tabbar [data-action="more"]')?.toggleAttribute('aria-current', r.view === 'settings' && !['people', 'teams'].includes(r.id));
+  markPlace(r);
   // A redraw of the same page keeps what was open (sections, folds) and where the page was.
   const same = lastHash === location.hash;
   const folds = same ? foldsOf(document) : null;
@@ -769,14 +782,18 @@ function mustChangePassword() {
 
 let streaming = false;
 async function start() {
+  // Signed in here before: what every page needs is asked for beside the session, not after it.
+  const ask = (p) => fetch(`/api${p}`, { headers: { 'X-Requested-With': 'Kendra' } }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const early = !streaming && local.get('cc.in') ? { meta: ask('/meta'), users: ask('/users') } : null;
   state.session = await api('/session');
+  local.set('cc.in', Boolean(state.session.user));
   purgeDrafts();
   loadedVersion = loadedVersion ?? state.session.version ?? null;
   applyLook(state.session.user?.prefs);
   applyIcon();
   if (!state.session.user) return showLogin();
   if (state.session.user.mustChangePassword) return mustChangePassword();
-  const [meta, people] = await Promise.all([api('/meta'), api('/users')]);
+  const [meta, people] = await Promise.all([early?.meta.then((v) => v ?? api('/meta')) ?? api('/meta'), early?.users.then((v) => v ?? api('/users')) ?? api('/users')]);
   state.meta = meta;
   state.users = people.users;
   state.tree = people.tree;
@@ -784,6 +801,8 @@ async function start() {
   await render();
   askPlace();
   urgentAtSignIn();
+  // What opens on a button is fetched while nothing else happens, so the button answers at once.
+  (window.requestIdleCallback ?? ((f) => setTimeout(f, 3000)))(() => Promise.all([import('./views/criteria-wizard.js'), import('./views/quick-pov.js')]).catch(() => {}), { timeout: 8000 });
   if (!streaming) {
     streaming = true;
     connectStream();

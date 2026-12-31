@@ -74,6 +74,7 @@ import { flowView } from './flow.js';
 import { Updater, RESTART_CODE } from './updates.js';
 import { Audit } from './audit.js';
 import { zip } from './zip.js';
+import { createStatic } from './static-files.js';
 import { gzipSync } from 'node:zlib';
 import { AiActions } from './ai-actions.js';
 import { LightMissionZero } from './light-mz.js';
@@ -127,7 +128,6 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
   const opps = new Opportunities(db, { users, catalog, bank });
   const mailer = new Mailer(db);
   const PREVIEWS = path.join(dataDir, 'previews');
-  const staticCache = new Map();
   /** "Read every POV tenant now", per person: how far it got and what it found. */
   const refreshJobs = new Map();
   const links = new Links(db);
@@ -5177,39 +5177,9 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     } catch {}
   }, 4 * 60_000).unref();
 
-  function serveStatic(req, res, url) {
-    let target = path.normalize(path.join(PUBLIC, decodeURIComponent(url.pathname)));
-    if (!target.startsWith(PUBLIC)) return send(res, 404, { error: 'Not found.' });
-    if (url.pathname === '/' || !path.extname(target)) target = path.join(PUBLIC, 'index.html');
-    // Each file once from disk (again when it changes), compressed once, and not sent at all when the browser has it.
-    let st;
-    try {
-      st = fs.statSync(target);
-    } catch {
-      return send(res, 404, { error: 'Not found.' });
-    }
-    let hit = staticCache.get(target);
-    if (!hit || hit.mtime !== st.mtimeMs || hit.size !== st.size) {
-      const raw = fs.readFileSync(target);
-      const textual = /\.(html|js|css|svg|json)$/.test(target);
-      hit = { mtime: st.mtimeMs, size: st.size, raw, gz: textual && raw.length > 1024 ? gzipSync(raw, { level: 6 }) : null, etag: `"${createHash('sha256').update(raw).digest('base64url').slice(0, 20)}"` };
-      staticCache.set(target, hit);
-    }
-    const common = {
-      'Content-Type': TYPES[path.extname(target)] ?? 'application/octet-stream',
-      'Cache-Control': 'no-cache',
-      ETag: hit.etag,
-      Vary: 'Accept-Encoding',
-      'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'",
-      'X-Content-Type-Options': 'nosniff',
-      'Referrer-Policy': 'no-referrer',
-      'X-Frame-Options': 'DENY',
-    };
-    if (req.headers['if-none-match'] === hit.etag) return void res.writeHead(304, common).end();
-    const gz = hit.gz && /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''));
-    res.writeHead(200, { ...common, ...(gz ? { 'Content-Encoding': 'gzip' } : {}) });
-    return void res.end(gz ? hit.gz : hit.raw);
-  }
+  // The page and its files (src/static-files.js): kept by the browser until a version changes them.
+  const pageFiles = createStatic(PUBLIC, TYPES);
+  const serveStatic = (req, res, url) => pageFiles(req, res, url, () => send(res, 404, { error: 'Not found.' }));
 
   // ——— Single sign-on (SAML 2.0): the identity provider signs people in ———
   async function samlRoute(req, res, url) {

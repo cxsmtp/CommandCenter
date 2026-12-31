@@ -36,6 +36,8 @@ for (let i = 0; i < N; i += 1) {
   const se = ses[i % ses.length];
   const o = opps.create({ ...users.get(se.id) }, { customer: `Customer ${i}`, capabilities: ['sast', 'sca', 'fusion', 'jenkins', 'jira'], endDate: new Date(Date.now() + ((i % 40) - 5) * 86400e3).toISOString().slice(0, 10) }, {});
   opps.setTenant({ ...users.get(se.id) }, o.id, { apiKey: apiKeyFor(mock.origin, `t${i}`) }, {});
+  // As in real use, one at a time: 300 created without a pause queue up and count as the server's memory.
+  await new Promise((r) => setImmediate(r));
 }
 await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${app.server.address().port}`;

@@ -406,6 +406,11 @@ document.addEventListener('keydown', (e) => {
 });
 const COLS = [
   { key: 'pov', label: 'POV', on: true, filter: 'text', v: (r) => `${r.customer} ${r.owner.name} ${r.accountManager?.name ?? ''} ${r.tenant?.tenant ?? ''}`, sortV: (r) => r.customer, html: (r) => `<div class="pt-name">${oppName(r)}${pen(r, 'name', 'the customer and Salesforce link')}</div><div class="small muted pt-sub">${nameChip(r.owner.name, { note: 'SE', first: true })}${r.tenant ? ` · ${esc(r.tenant.tenant)}` : ''}${r.insightsOff ? ' · <span title="Insights does not count it">not in Insights</span>' : ''} ${taskLink(r)}</div>${r.managerOpen ? `<div class="small warn-t" title="Notes from the SE’s manager not done yet">📌 ${r.managerOpen} from the manager</div>` : ""}${lateBadge(r)}` },
+  // Where it stands and what it needs come right after its name: they are what the page is opened for.
+  { key: 'outlook', label: 'Status', on: true, filter: 'text', v: (r) => r.status?.label ?? '', sortV: (r) => STATUS_ORDER.indexOf(r.status?.key ?? ''), html: (r) => statusPill(r) },
+  { key: 'status', label: 'Needs', on: true, filter: 'text', v: (r) => `${healthOf(r)} ${why(r)[1]}`, sortV: (r) => ({ 'Needs you': 0, Watch: 1, 'On track': 2, 'Before the POV': 3, Closed: 4 })[healthOf(r)] ?? 5, html: (r) => { const h = healthOf(r); const [t, x] = why(r); // A finished POV is not something to watch: what is left is said, without the badge.
+      const over = ['completed', 'won', 'lost', 'cancelled'].includes(r.stage) && h !== 'Needs you';
+      return `${over ? '' : `<span class="badge ${h === 'Needs you' ? 'bad' : h === 'Watch' ? 'warn' : h === 'On track' ? 'ok' : ''}">${h}</span>`}<div class="small ${over ? 'muted' : t ? `${t}-t` : 'muted'} pt-why" title="${esc(x)}">${r.stage === 'won' && !t ? '<span aria-hidden="true">🏆</span> ' : ''}${esc(x)}</div>`; } },
   { key: 'timeline', label: 'POV dates', short: 'Dates', on: true, filter: 'text', v: (r) => `${r.startDate || ''} ${r.endDate || ''}`.trim(), sortV: (r) => r.endDate || null, html: (r) => `${datesCell(r)}${pen(r, 'dates', 'the POV dates')}` },
   { key: 'povdays', label: 'Days', tip: 'Days left (or over) of the POV; planned POVs show the days to their start', on: true, num: true, filter: 'num', v: (r) => (['pov', 'technical', 'discovery', 'first_call', 'on_hold'].includes(r.stage) ? r.daysLeft : null), html: daysCell },
   { key: 'progress', label: 'Criteria', on: true, num: true, filter: 'num', v: (r) => (r.progress.total ? Math.round((100 * r.progress.met) / r.progress.total) : null), html: progressCell },
@@ -439,11 +444,7 @@ const COLS = [
   { key: 'apma', label: 'APMA', tip: 'APMA report: Yes when one is attached to the POV (Customer tab)', on: true, filter: 'select', v: (r) => (r.apma ? 'Yes' : 'No'), html: (r) => (r.apma ? `<span class="badge ok" title="${esc(`APMA report${r.apma.name ? `: ${r.apma.name}` : ''}${r.apma.at ? `, added ${new Date(r.apma.at).toLocaleDateString()}` : ''}`)}">Yes</span>` : '<span class="muted">No</span>') },
   { key: 'devAssist', label: 'Dev Assist', short: 'Dev', tip: 'Developer Assist on the POV tenant: developers in the last 30 days / seats, and their fixes', on: true, num: true, filter: 'num', v: (r) => (r.devAssist ? r.devAssist.users30d ?? 0 : null), html: devAssistCell },
   { key: 'ftrCredits', label: 'Projection', short: 'Proj.', tip: 'Credit projection read from the FTR command center (its report for the POV’s Salesforce opportunity)', on: true, num: true, filter: 'num', v: (r) => r.projection?.total ?? null, html: projectionCell },
-  { key: 'outlook', label: 'Status', on: true, filter: 'text', v: (r) => r.status?.label ?? '', sortV: (r) => STATUS_ORDER.indexOf(r.status?.key ?? ''), html: (r) => statusPill(r) },
   { key: 'health', label: 'Health', on: false, filter: 'select', v: (r) => healthOf(r), html: (r) => { const h = healthOf(r); return `<span class="badge ${h === 'Needs you' ? 'bad' : h === 'Watch' ? 'warn' : h === 'On track' ? 'ok' : ''}">${h}</span>`; } },
-  { key: 'status', label: 'Needs', on: true, filter: 'text', v: (r) => `${healthOf(r)} ${why(r)[1]}`, sortV: (r) => ({ 'Needs you': 0, Watch: 1, 'On track': 2, 'Before the POV': 3, Closed: 4 })[healthOf(r)] ?? 5, html: (r) => { const h = healthOf(r); const [t, x] = why(r); // A finished POV is not something to watch: what is left is said, without the badge.
-      const over = ['completed', 'won', 'lost', 'cancelled'].includes(r.stage) && h !== 'Needs you';
-      return `${over ? '' : `<span class="badge ${h === 'Needs you' ? 'bad' : h === 'Watch' ? 'warn' : h === 'On track' ? 'ok' : ''}">${h}</span>`}<div class="small ${over ? 'muted' : t ? `${t}-t` : 'muted'} pt-why" title="${esc(x)}">${r.stage === 'won' && !t ? '<span aria-hidden="true">🏆</span> ' : ''}${esc(x)}</div>`; } },
   { key: 'next', label: 'Next step', short: 'Next', tip: 'From the notes of the latest session', on: false, filter: 'text', v: (r) => r.next || '' },
   { key: 'task', label: 'SFDC task link', short: 'Task', tip: 'The POV task in Salesforce, or that none is given yet', on: false, filter: 'select', v: (r) => (r.sfTaskUrl ? 'Given' : 'None'), html: (r) => taskLink(r) || '—' },
   { key: 'sfStage', label: 'Salesforce stage', short: 'SF stage', on: false, filter: 'select', v: (r) => r.sf?.stage ?? '' },
@@ -537,12 +538,12 @@ const STAGE_GROUPS = [
 ];
 function tableHtml(rows, everything = rows.length) {
   // A column empty in every row says nothing: left out (it comes back when it has something).
-  // The projection column stays while a POV has a Salesforce opportunity, to say why it has none.
+  // The same for a column of nothing but NA (FTR), No (APMA) or no projection.
   // A column that can be filled in place stays, empty or not, for someone who can change those rows.
   const fillable = (c) => ['acv', 'quarter', 'am'].includes(c.key) && rows.some((r) => state.editable?.has(r.id));
   // A column empty in every row is left out of the default set; one a person picked under Columns is always shown.
   const picked = (c) => ui.cols?.includes(c.key) && !COLS.find((x) => x.key === c.key)?.on;
-  const cols = shownCols().filter((c) => c.key === 'pov' || picked(c) || c.key === 'customer' || fillable(c) || (c.key === 'ftrCredits' && rows.some((r) => r.sfId || r.projection)) || rows.some((r) => { const v = c.v(r); return v !== null && v !== undefined && v !== '' && v !== 'none'; }));
+  const cols = shownCols().filter((c) => c.key === 'pov' || picked(c) || c.key === 'customer' || fillable(c) || rows.some((r) => { const v = c.v(r); return v !== null && v !== undefined && v !== '' && v !== 'none' && !(v === 'NA' && c.key === 'ftr') && !(v === 'No' && c.key === 'apma'); }));
   const f = ui.colFilter ?? {};
   const list = tableRows(rows);
   const opts = (c) => [...new Set(rows.map((r) => String(c.v(r) ?? '')).filter(Boolean))].sort();
