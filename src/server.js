@@ -70,6 +70,7 @@ import { readable as auditReadable, merged as auditMerged } from './audit-view.j
 import { reportCard, targetOf, cleanTarget, quarterSpan } from './report-card.js';
 import { compliance as complianceOf, tenantCloseItem, GUIDE, guideStepOf, effectiveness as effectivenessOf, streak as streakStep, streakDays, badgesHeld, BADGES, EFFECTIVENESS_PARTS } from './effectiveness.js';
 import { seMail, summaryMail } from './daily-mail.js';
+import { behindStep, behindText, waitedOf } from './behind.js';
 import { cleanDays, cleanMin, daysWords, mailPlan } from './mail-days.js';
 import { flowView } from './flow.js';
 import { Updater, RESTART_CODE } from './updates.js';
@@ -3273,11 +3274,12 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
           .sort((a, b) => b.items.filter((i) => i.level === 'bad').length - a.items.filter((i) => i.level === 'bad').length || b.items.length - a.items.length || String(a.customer).localeCompare(String(b.customer)));
       const povs = shape(t.povs);
       // A manager also sees what each SE under them has to put right: one bucket per SE, most to do first.
+      const waits = seStore().behind ?? {};
       const team = teamBelow(user)
         .map((u) => {
           const st = seToday(u);
           const list = shape([...st.povs, ...st.trialsOff], true);
-          return { id: u.id, name: u.name, team: teamOf(u.id), open: st.povs.length, items: st.items, bad: list.reduce((n, p) => n + p.items.filter((i) => i.level === 'bad').length, 0), povs: list };
+          return { id: u.id, name: u.name, waited: waitedOf(waits[u.id], st.povs).slice(0, 20).map(({ customer, text: what, days }) => ({ customer, text: what, days })), team: teamOf(u.id), open: st.povs.length, items: st.items, bad: list.reduce((n, p) => n + p.items.filter((i) => i.level === 'bad').length, 0), povs: list };
         })
         .filter((x) => x.open || x.povs.length)
         .sort((a, b) => b.bad - a.bad || b.items - a.items || a.name.localeCompare(b.name));
@@ -3392,7 +3394,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       const cfg = dailyCfg();
       const mine = users.list().filter((u) => u.managerId === user.id && u.active !== false);
       const st = seStore();
-      return send(res, 200, { enabled: cfg.enabled !== false, hour: cfg.hour, tz: cfg.tz, weeklyOn: cfg.weeklyOn, alsoTo: can(user, 'settings.manage') ? cfg.alsoTo : [], admin: can(user, 'settings.manage'), supervisor: mine.length > 0, teamMail: user.prefs?.teamMail !== false, teamMin: cleanMin(user.prefs?.teamMailMin ?? null) ?? 5, people: mailPeople(user), team: mine.map((u) => ({ id: u.id, name: u.name, tz: u.prefs?.tz ?? '', location: u.prefs?.location ?? '', mailHour: Number.isInteger(u.prefs?.mailHour) ? u.prefs.mailHour : null })), managers: can(user, 'settings.manage') ? users.list().filter((u) => users.list().some((x) => x.managerId === u.id)).map((u) => ({ id: u.id, name: u.name, teamMail: u.prefs?.teamMail !== false, teamMin: cleanMin(u.prefs?.teamMailMin ?? null) ?? 5 })) : [], last: st.last, lastWeek: st.lastWeek, me: { tz: user.prefs?.tz ?? '', location: user.prefs?.location ?? '', mailHour: Number.isInteger(user.prefs?.mailHour) ? user.prefs.mailHour : null }, mailReady: Boolean(mailer.configured || mailOwn().enabled), linksTo: publicUrl() || seenOrigin || '' });
+      return send(res, 200, { enabled: cfg.enabled !== false, hour: cfg.hour, tz: cfg.tz, weeklyOn: cfg.weeklyOn, alsoTo: can(user, 'settings.manage') ? cfg.alsoTo : [], admin: can(user, 'settings.manage'), supervisor: mine.length > 0, teamMail: user.prefs?.teamMail !== false, teamBehind: user.prefs?.teamBehind !== false, teamMin: cleanMin(user.prefs?.teamMailMin ?? null) ?? 5, people: mailPeople(user), team: mine.map((u) => ({ id: u.id, name: u.name, tz: u.prefs?.tz ?? '', location: u.prefs?.location ?? '', mailHour: Number.isInteger(u.prefs?.mailHour) ? u.prefs.mailHour : null })), managers: can(user, 'settings.manage') ? users.list().filter((u) => users.list().some((x) => x.managerId === u.id)).map((u) => ({ id: u.id, name: u.name, teamMail: u.prefs?.teamMail !== false, teamMin: cleanMin(u.prefs?.teamMailMin ?? null) ?? 5 })) : [], last: st.last, lastWeek: st.lastWeek, me: { tz: user.prefs?.tz ?? '', location: user.prefs?.location ?? '', mailHour: Number.isInteger(user.prefs?.mailHour) ? user.prefs.mailHour : null }, mailReady: Boolean(mailer.configured || mailOwn().enabled), linksTo: publicUrl() || seenOrigin || '' });
     }
     if (route === 'PUT /daily-mail') {
       need(user, 'settings.manage');
@@ -5119,6 +5121,15 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       if (!st.days[c.day][se.id]) {
         const step = streakStep(st.streaks[se.id], t.ok, c.day);
         st.streaks[se.id] = step.state;
+        // Something urgent standing for 5 working days: their manager is told (an Admin when they have none).
+        const b = behindStep(st.behind?.[se.id], t.povs, c.day);
+        (st.behind ??= {})[se.id] = b.state;
+        if (b.tell.length) {
+          const boss = users.get(se.managerId);
+          const to = (boss && boss.active !== false ? [boss] : users.list().filter((u) => u.role === 'admin' && u.active !== false && u.id !== se.id)).filter((u) => u.prefs?.teamBehind !== false);
+          for (const u of to) notices.add(u.id, { kind: 'behind', text: behindText(se.name, b.tell), key: `behind|${se.id}|${c.day}` }, new Date(now));
+          if (to.length) audit.record({ id: '', name: 'Kendra' }, 'notifications', `Told ${to.map((u) => u.name).join(', ')} that ${se.name} has ${b.tell.length} urgent thing${b.tell.length === 1 ? '' : 's'} waiting 5 working days or more`);
+        }
         earned = step.earned;
         for (const bd of earned) trail.change({ by: '', byName: 'Kendra', role: '', type: 'badge', what: `${se.name} earned the ${bd.label} badge (every POV up to date for ${bd.days} days)` });
       }

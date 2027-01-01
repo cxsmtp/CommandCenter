@@ -1131,7 +1131,8 @@ async function dailyMailPage(body) {
   const team = d.supervisor
     ? `<section class="panel st-panel"><div class="st-ph"><h2>Your team</h2><span class="st-aside"><span class="status ${d.teamMail && d.enabled ? 'on' : 'off'}"><i></i>${d.teamMail && d.enabled ? 'On' : 'Off'}</span></span></div>
       <p class="st-note">${d.team.length} ${d.team.length === 1 ? 'person reports' : 'people report'} to you. Each gets, on their days and at their own time (below), what to update on their POVs with a direct link and the action needed, or a thank-you when everything is up to date (with their streak and badges). The email carries your name, and replies come to you. You get the summary of their day, and of their week on ${DAYS[d.weeklyOn]}.</p>
-      <form id="dmTeam" class="st-form"><label class="opt"><input type="checkbox" name="on" ${d.teamMail ? 'checked' : ''}><span><b>Send the daily emails to my team, and the summary to me</b><small>Off: nobody in your team gets them, and you get no summary.</small></span></label></form>
+      <form id="dmTeam" class="st-form"><label class="opt"><input type="checkbox" name="on" ${d.teamMail ? 'checked' : ''}><span><b>Send the daily emails to my team, and the summary to me</b><small>Off: nobody in your team gets them, and you get no summary.</small></span></label>
+        <label class="opt"><input type="checkbox" name="behind" ${d.teamBehind ? 'checked' : ''}><span><b>Tell me when someone falls behind</b><small>Under the bell, when something urgent has waited 5 working days; again after a week if it is still there.</small></span></label></form>
       <div class="st-form dm-acts"><button type="button" class="btn" data-prev="kind=summary">Preview my daily summary</button><button type="button" class="btn" data-prev="kind=weekly">Preview my weekly summary</button>${d.team.length ? `<select id="dmSe" aria-label="Preview the email of">${d.team.map((u) => `<option value="${esc(u.id)}">${esc(u.name)}</option>`).join('')}</select><button type="button" class="btn" id="dmSePrev">Preview their email</button>` : ''}</div>
       <div class="st-foot" id="dmTeamSaved">Saved as you change it.</div></section>`
     : `<section class="panel st-panel"><div class="st-ph"><h2>Your daily email</h2></div><p class="st-note">On your days, at your time (above), you get what to update on your POVs, each with a direct link and the action needed, or a thank-you when everything is up to date. Two weeks in a row up to date earns your first badge. Your supervisor turns these on or off for the team.</p>
@@ -1215,7 +1216,15 @@ async function dailyMailPage(body) {
   }
   for (const b of body.querySelectorAll('[data-prev]')) b.addEventListener('click', () => mailPreview(b.dataset.prev));
   body.querySelector('#dmSePrev')?.addEventListener('click', () => mailPreview(`kind=se&id=${encodeURIComponent($('#dmSe').value)}`));
-  if ($('#dmTeam')) autosave($('#dmTeam'), async (f) => api('/daily-mail/team', { method: 'PUT', body: { on: f.on.checked } }), $('#dmTeamSaved'));
+  if ($('#dmTeam')) autosave($('#dmTeam'), async (f) => {
+    if (f.behind.checked !== d.teamBehind) {
+      state.session.user = (await api('/me', { method: 'PATCH', body: { prefs: { teamBehind: f.behind.checked } } })).user;
+      d.teamBehind = f.behind.checked;
+    }
+    if (f.on.checked === d.teamMail) return;
+    await api('/daily-mail/team', { method: 'PUT', body: { on: f.on.checked } });
+    d.teamMail = f.on.checked;
+  }, $('#dmTeamSaved'));
   if (!d.admin) return;
   const extras = () => [...body.querySelectorAll('#dmExtra tr')].map((tr) => ({ name: tr.querySelector('[name=xname]').value, email: tr.querySelector('[name=xemail]').value, team: tr.querySelector('[name=xteam]').value }));
   const form = $('#dmAll');

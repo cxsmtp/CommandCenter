@@ -556,9 +556,9 @@ async function openNotices(redraw = false) {
     panel.innerHTML = '<div class="np-head"><b>Notifications</b></div><p class="small muted" style="padding:12px">They could not be read just now. Close and open the bell to try again.</p>';
     return;
   }
-  const icon = { proven: '✓', quiet: '◔', end: '⏱', key: '⚿', chase: '📧' };
+  const icon = { proven: '✓', quiet: '◔', end: '⏱', key: '⚿', chase: '📧', behind: '⏰' };
   panel.innerHTML = `<div class="np-head"><b>Notifications</b>${d.unread ? '<button class="btn sm" data-np-all>Mark all read</button>' : ''}</div>
-    ${d.items.length ? `<ul class="np-list">${d.items.slice(0, 60).map((n) => `<li class="${n.read ? '' : 'unread'} np-${esc(n.kind)}" data-np="${esc(n.id)}" ${n.oppId ? `data-np-go="#/opp/${esc(n.oppId)}"` : n.kind === 'chase' ? 'data-np-go="#/todo/emails"' : ''} tabindex="0"><span class="np-i" aria-hidden="true">${icon[n.kind] ?? '•'}</span><span class="np-t">${esc(n.text)}<small class="muted">${esc(ago(n.at))}</small></span></li>`).join('')}</ul>` : '<p class="small muted" style="padding:12px 14px">Nothing yet. Kendra tells you here when a criterion is proven in the tenant, a POV goes quiet, its end date is near, or an API key is about to expire.</p>'}
+    ${d.items.length ? `<ul class="np-list">${d.items.slice(0, 60).map((n) => `<li class="${n.read ? '' : 'unread'} np-${esc(n.kind)}" data-np="${esc(n.id)}" ${n.oppId ? `data-np-go="#/opp/${esc(n.oppId)}"` : n.kind === 'chase' ? 'data-np-go="#/todo/emails"' : n.kind === 'behind' ? 'data-np-go="#/todo/team"' : ''} tabindex="0"><span class="np-i" aria-hidden="true">${icon[n.kind] ?? '•'}</span><span class="np-t">${esc(n.text)}<small class="muted">${esc(ago(n.at))}</small></span></li>`).join('')}</ul>` : '<p class="small muted" style="padding:12px 14px">Nothing yet. Kendra tells you here when a criterion is proven in the tenant, a POV goes quiet, its end date is near, or an API key is about to expire.</p>'}
     <div class="np-foot small muted">Email them to you too: <a href="#/settings/profile">Settings → Profile</a></div>`;
   panel.querySelector('[data-np-all]')?.addEventListener('click', async () => {
     const r = await api('/notices/read', { method: 'POST', body: {} }).catch(() => null);

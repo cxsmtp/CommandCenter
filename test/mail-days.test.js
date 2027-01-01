@@ -103,3 +103,40 @@ test('a supervisor with their own days still gets the week’s summary on its da
   await app.dailyMails({ now: Date.parse('2027-01-15T09:00:00Z') });
   assert.ok(!sent.some((m) => m.to[0].startsWith('tia')));
 });
+
+test('falling behind: one urgent thing standing 5 working days is told once, again a week later, and never for a long list that moves', async () => {
+  const { behindStep, waitedOf } = await import('../src/behind.js');
+  const pov = (...keys) => [{ id: 'p', customer: 'Northwind', items: keys.map((key) => ({ key, text: key, level: key === 'soft' ? 'warn' : 'bad' })) }];
+  const days = ['2027-02-01', '2027-02-02', '2027-02-03', '2027-02-04', '2027-02-05', '2027-02-08', '2027-02-09', '2027-02-10', '2027-02-11', '2027-02-12'];
+  let st;
+  const told = days.filter((d) => {
+    const r = behindStep(st, pov('end', 'soft'), d);
+    st = r.state;
+    return r.tell.length;
+  });
+  assert.deepEqual(told, ['2027-02-05', '2027-02-12']);
+  assert.deepEqual(waitedOf(st, pov('end', 'soft')).map((w) => [w.id, w.days]), [['p|end', 10]]);
+  assert.deepEqual(behindStep(st, pov('soft'), '2027-02-15').state, { items: {} }, 'done: forgotten');
+  st = undefined;
+  for (const d of days) {
+    const r = behindStep(st, pov(d, `${d}x`), d);
+    st = r.state;
+    assert.equal(r.tell.length, 0, 'new things every day are not falling behind');
+  }
+
+  // Through the daily check: Sam's own supervisor is told under the bell, and sees it on Team to do.
+  const bell = async () => (await call('tia', '/notices')).body.items.filter((n) => n.kind === 'behind' && /^Sam Engineer may need a hand/.test(n.text));
+  const before = (await bell()).length;
+  for (const d of days.slice(0, 5)) await app.dailyMails({ now: Date.parse(`${d}T09:00:00Z`) });
+  const got = await bell();
+  assert.ok(got.length > before || before > 0, 'told');
+  assert.match(got[0].text, /urgent things? waiting 5 working days or more/);
+  assert.ok((await call('tia', '/todo')).body.team.find((x) => x.name === 'Sam Engineer').waited[0].days >= 5);
+  // Turned off by the supervisor: nothing more.
+  assert.equal((await call('tia', '/me', 'PATCH', { prefs: { teamBehind: false } })).status, 200);
+  assert.equal((await call('tia', '/daily-mail')).body.teamBehind, false);
+  const n = (await bell()).length;
+  for (const d of days.slice(5)) await app.dailyMails({ now: Date.parse(`${d}T09:00:00Z`) });
+  for (const d of ['2027-02-15', '2027-02-16']) await app.dailyMails({ now: Date.parse(`${d}T09:00:00Z`) });
+  assert.equal((await bell()).length, n);
+});

@@ -590,6 +590,8 @@ function cleanPrefs(p) {
   if (p.mailApp === 'auto') out.mailApp = undefined;
   // A supervisor's switch for their team's end-of-day emails (on unless they turn it off).
   if (typeof p.teamMail === 'boolean') out.teamMail = p.teamMail;
+  // Told when someone in the team has something urgent standing for 5 working days (on unless turned off).
+  if (typeof p.teamBehind === 'boolean') out.teamBehind = p.teamBehind;
   // Where the person works: their time zone (the daily email comes at their own time), their location, and the hour
   // of their daily email (null: the organisation's).
   if (typeof p.tz === 'string' && validZone(p.tz)) out.tz = p.tz;

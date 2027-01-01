@@ -96,7 +96,7 @@ function teamHtml(team) {
     ${team
       .map(
         (s) => `<details class="panel td-se" ${fold(`se:${s.id ?? s.name}`)}>
-      <summary><b>${esc(s.name)}</b>${s.team && s.team !== s.name ? `<span class="small muted">${esc(s.team)}’s team</span>` : ''}<span class="spacer"></span>${s.bad ? `<span class="badge bad">${s.bad} urgent</span>` : ''}${s.items ? `<span class="td-n">${s.items}</span>` : '<span class="small ok-t">✓ Up to date</span>'}<span class="muted small">${s.open} open POV${s.open === 1 ? '' : 's'}</span></summary>
+      <summary><b>${esc(s.name)}</b>${s.team && s.team !== s.name ? `<span class="small muted">${esc(s.team)}’s team</span>` : ''}<span class="spacer"></span>${s.waited?.length ? `<span class="badge warn" title="${esc(s.waited.map((w) => `${w.customer}: ${w.text} (${w.days} working days)`).join('\n'))}">⏰ ${s.waited.length} waiting 5+ days</span>` : ''}${s.bad ? `<span class="badge bad">${s.bad} urgent</span>` : ''}${s.items ? `<span class="td-n">${s.items}</span>` : '<span class="small ok-t">✓ Up to date</span>'}<span class="muted small">${s.open} open POV${s.open === 1 ? '' : 's'}</span></summary>
       <div class="td-se-body">${s.povs.length ? s.povs.map((p) => povCard(p, p.items.map((i) => itemHtml(i, false, p.id, true, p.canExclude)), 'team')).join('') : '<p class="small muted" style="margin:0">Nothing waiting on them.</p>'}</div>
     </details>`,
       )

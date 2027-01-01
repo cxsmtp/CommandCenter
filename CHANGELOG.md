@@ -2,6 +2,11 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.278 · 2027-01-01
+
+- **Know when an SE falls behind.** When something urgent on an SE's list has waited 5 working days, their manager is told under the bell, with the customer and what is waiting. They hear again after a week only if it is still there. A long list that keeps moving does not count.
+- **Team to do** marks those SEs with "waiting 5+ days". Each manager can turn the alert off under Settings → Daily emails.
+
 ## 1.0.277 · 2027-01-01
 
 - **Won without a POV is flagged.** A deal won in the last 180 days with its POV task cancelled, or with no POV task in Salesforce, now shows in red on the SE's To do, Team to do and the Portfolio. The SE says in a sentence how it was won, and their manager is told. If the POV task turns up in Salesforce, the flag goes at the next read.
