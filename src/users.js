@@ -585,6 +585,9 @@ function cleanPrefs(p) {
   if (p.home === 'auto') out.home = undefined;
   // Notifications by email too (the bell in Kendra always has them).
   if (typeof p.notifyEmail === 'boolean') out.notifyEmail = p.notifyEmail;
+  // The mail app their emails open in ('auto': the organisation's).
+  if (['outlook', 'gmail'].includes(p.mailApp)) out.mailApp = p.mailApp;
+  if (p.mailApp === 'auto') out.mailApp = undefined;
   // A supervisor's switch for their team's end-of-day emails (on unless they turn it off).
   if (typeof p.teamMail === 'boolean') out.teamMail = p.teamMail;
   // Where the person works: their time zone (the daily email comes at their own time), their location, and the hour

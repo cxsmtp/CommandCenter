@@ -93,7 +93,7 @@ export function saveExplanation(opp, b, trial, actor) {
   const hadCase = c.caseUrl ?? '';
   if ('caseUrl' in b) c.caseUrl = checkCaseUrl(b.caseUrl);
   if ('timeline' in b) c.timeline = text(b.timeline, 4000);
-  if ('happened' in b) c.happened = text(b.happened, 4000);
+  if ('happened' in b) c.happened = text(b.happened, 32_000);
   const said = c.caseUrl && c.caseUrl !== hadCase ? `Support case to stop the tenant: ${c.caseUrl}` : '';
   if (!b.complete) return said || 'Saved the cancelled POV’s explanation, not completed yet';
   const missing = missingOf(c, trial);

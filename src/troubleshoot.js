@@ -107,7 +107,7 @@ export function diagnose(opp, reports, { held = false, when = (t) => t } = {}) {
       let why = '';
       if (keeps) why = `Empty in this report; Kendra keeps what ${src.file || `the ${src.kind} report`} had.`;
       if (!ok) {
-        if (held) why = 'The POV is over: Kendra read it once after it closed and leaves it as it is.';
+        if (held) why = 'The POV is over: only its name, stage, tasks, comments and extra columns are still kept up to date.';
         else if (!sf) why = 'No report row was ever put on this POV.';
         else if (empty(v)) why = 'Emptied in Salesforce since the last read.';
         else if (!src) why = 'Never read for this POV.';
@@ -116,7 +116,7 @@ export function diagnose(opp, reports, { held = false, when = (t) => t } = {}) {
       compare.push({ report: r.label, field: labelOf(k), salesforce: show(v), kendra: show(mine), same: ok, why });
     }
     const off = compare.filter((c) => c.report === r.label && !c.same).length;
-    if (off) say('warn', `${r.label}: ${off} field${off === 1 ? '' : 's'} differ from Kendra.${held ? ' The POV is over, so Kendra no longer updates it.' : ' The next Get Salesforce data should bring them in; if they still differ after it, share this file.'}`);
+    if (off) say('warn', `${r.label}: ${off} field${off === 1 ? '' : 's'} differ from Kendra.${held ? ' The POV is over: only its name, stage, tasks, comments and extra columns are still updated.' : ' The next Get Salesforce data should bring them in; if they still differ after it, share this file.'}`);
     else say('ok', `${r.label}: everything Kendra reads from it is the same in Kendra.`);
   }
   const RANK = { bad: 0, warn: 1, ok: 2 };

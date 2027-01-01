@@ -1,8 +1,9 @@
 // Weekly emails: what each SE is to complete (Salesforce, success criteria, the manager's notes) and each account manager
 // (MEDDIC, the opportunity), drafted for the manager. Kendra never sends them: download, press Send in Outlook, mark as
 // sent. What was asked is remembered, so the next one is a reminder with only what is still open.
-import { esc, api, when, day, toast, attempt, ask, download } from '../core.js';
+import { esc, api, when, day, toast, attempt, ask } from '../core.js';
 import { ideas } from '../suggest.js';
+import { getEmail, getTitle, isGmail, mailName } from '../mail-app.js';
 
 let d = null;
 let due = '';
@@ -39,7 +40,7 @@ function rowHtml(p) {
       ${p.kind === 'se' && !p.email && p.n ? '<span class="small warn-t">No email address in Kendra (Settings → People)</span>' : ''}</div>
     <div class="ch-acts">
       ${p.n ? `<button type="button" class="btn ghost sm" data-see="${k}" aria-expanded="${open === p.key}">👁 ${open === p.key ? 'Close' : 'See'}</button>` : ''}
-      ${p.n && p.email ? `<button type="button" class="btn sm" data-get="${k}" title="Opens in Outlook as a draft: check it and press Send">⬇️ Email</button>` : ''}
+      ${p.n && p.email ? `<button type="button" class="btn sm" data-get="${k}" title="${getTitle()}">${isGmail() ? '✉️ Gmail' : '⬇️ Email'}</button>` : ''}
       ${p.drafted ? `<button type="button" class="btn sm primary" data-sent="${k}">✅ I sent it</button>` : ''}
     </div>
     ${open === p.key ? '<div class="ch-view"><p class="small muted">Drafting…</p></div>' : ''}
@@ -57,13 +58,13 @@ function html() {
     return `<section class="panel"><div class="head"><h3>${title}</h3><span class="small muted">${what}</span></div>${rows.length ? `<ul class="ch-list">${rows.map(rowHtml).join('')}</ul>` : '<div class="body"><p class="muted" style="margin:0">🎉 Nothing to ask</p></div>'}</section>`;
   };
   return `<div class="td-head"><div><h1>Weekly emails</h1>
-      <p class="muted">⬇️ Download → 📤 send from Outlook → ✅ mark as sent. Next time only what is still open.</p></div>
+      <p class="muted">${isGmail() ? '✉️ Open in Gmail → 📤 send' : '⬇️ Download → 📤 send from Outlook'} → ✅ mark as sent. Next time only what is still open.</p></div>
       <div class="td-links"><a class="btn" href="#/todo/team">Team to do</a></div></div>
     <section class="panel"><div class="body ch-top">
       <label class="field">⏰ Due by<input type="date" name="due" value="${esc(due)}" min="${esc(d.today)}"></label>
       <label class="field ch-note">💬 Your own words on top (optional)<textarea name="note" rows="2">${esc(note)}</textarea></label>
       ${ideas(NOTES, 'note')}
-      <div class="ch-go">${can.length ? `<button type="button" class="btn ${drafted.length ? '' : 'primary'}" data-all>⬇️ Download ${can.length === 1 ? 'the email' : `all ${can.length}`}</button>` : list.length ? '' : '<b class="ok-t">🎉 Nothing to send now</b>'}
+      <div class="ch-go">${can.length && isGmail() ? '<span class="small">✉️ Press <b>Gmail</b> beside each</span>' : can.length ? `<button type="button" class="btn ${drafted.length ? '' : 'primary'}" data-all>⬇️ Download ${can.length === 1 ? 'the email' : `all ${can.length}`}</button>` : list.length ? '' : '<b class="ok-t">🎉 Nothing to send now</b>'}
         ${drafted.length ? `<button type="button" class="btn primary" data-allsent>✅ I sent ${drafted.length === 1 ? `${esc(drafted[0].name)}’s` : `all ${drafted.length}`}</button>` : ''}
         ${list.length > can.length ? `<span class="small warn-t">📧 ${list.length - can.length} without an email address</span>` : ''}
         <span class="small ${old ? 'warn-t' : 'muted'}">☁️ Salesforce read ${d.readAt ? esc(when(d.readAt)) : 'never'}${old ? ' · <a href="#/settings/meddic">read it first</a>' : ''}</span></div>
@@ -148,14 +149,14 @@ export async function renderChase(main, { crumbs }) {
     b.disabled = true;
     const who = 'all' in x ? d.people.filter((p) => ready(p) && p.email).map((p) => p.key) : 'allsent' in x ? d.people.filter((p) => p.drafted).map((p) => p.key) : [x.get ?? x.sent];
     const ok = await attempt(async () => {
-      if ('get' in x || 'all' in x) await download('/chase/eml', { who, due, note }, who.length > 1 ? 'Weekly emails.zip' : 'email.eml');
+      if ('get' in x || 'all' in x) await getEmail('/chase/eml', { who, due, note }, who.length > 1 ? 'Weekly emails.zip' : 'email.eml');
       else if ('unsent' in x) await api(`/chase/sent/${encodeURIComponent(x.unsent)}`, { method: 'DELETE' });
       else await api('/chase/sent', { method: 'POST', body: { who } });
       return true;
     });
     b.disabled = false;
     if (!ok) return;
-    toast('get' in x || 'all' in x ? '⬇️ Send it from Outlook, then press “I sent it”' : 'unsent' in x ? 'Taken off' : '📨 Logged: the reminder is drafted if it is not done in time');
+    toast('get' in x || 'all' in x ? `Send it from ${mailName()}, then press “I sent it”` : 'unsent' in x ? 'Taken off' : '📨 Logged: the reminder is drafted if it is not done in time');
     await load();
   });
 }

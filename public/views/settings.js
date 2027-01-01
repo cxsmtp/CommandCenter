@@ -157,12 +157,14 @@ function organisation(body, data) {
       <label class="field">Results presentation<select name="reportStyle"><option value="classic" ${s.reportStyle !== 'team' ? 'selected' : ''}>Classic (Kendra’s own design)</option><option value="team" ${s.reportStyle === 'team' ? 'selected' : ''}>Team template (the WIP design, in the uploaded template)</option></select></label>
       <label class="field">Sales regions <span class="small muted">separated by commas; Insights and the people’s regions use these</span><input name="salesRegions" value="${esc((s.salesRegions ?? []).join(', '))}" placeholder="AMA, AMS, Europe"></label>
       <label class="opt"><input type="checkbox" name="weeklyDrafts" ${s.weeklyDrafts ? 'checked' : ''}><span><b>Weekly status drafts</b><small>Every Monday, a draft for each running POV waits in its Email tab. It is never sent by itself.</small></span></label>
+      <label class="opt"><input type="checkbox" name="lateCases" ${s.lateCases ? 'checked' : ''}><span><b>Follow the trials to stop</b><small>A POV added late may be given its support case, and Team to do lists the trials still running. Turn it off once you no longer need it: nothing is deleted.</small></span></label>
+      <label class="field">Emails open in<select name="mailApp"><option value="outlook" ${s.mailApp === 'gmail' ? '' : 'selected'}>Outlook</option><option value="gmail" ${s.mailApp === 'gmail' ? 'selected' : ''}>Gmail</option></select><small class="muted">Each person can choose their own in Your profile &amp; look.</small></label>
     </form><div class="st-foot" id="orgSaved">Saved as you change it.</div></section></div><div class="stack" id="orgRight"></div></div>`;
   wipTemplate($('#orgLeft', body));
   sharePointPanel($('#orgRight', body));
   autosave($('#orgForm', body), async (f) => {
     const b = formData(f);
-    const r = await api('/settings', { method: 'PUT', body: { refreshMinutes: Number(b.refreshMinutes), reportStyle: b.reportStyle, weeklyDrafts: b.weeklyDrafts, salesRegions: b.salesRegions } });
+    const r = await api('/settings', { method: 'PUT', body: { refreshMinutes: Number(b.refreshMinutes), reportStyle: b.reportStyle, weeklyDrafts: b.weeklyDrafts, lateCases: b.lateCases, mailApp: b.mailApp, salesRegions: b.salesRegions } });
     state.session.settings = r.settings;
   }, $('#orgSaved', body));
 }
@@ -350,6 +352,7 @@ function profile(body, data, applyLook) {
       </div>
       <div class="pref-rows"><span class="small muted">Kendra opens on</span><div class="seg">${[['', 'By role'], ['todo', 'To do'], ['insights', 'Insights'], ['dashboard', 'Portfolio']].map(([v, l]) => `<button data-phome="${v}" aria-pressed="${(p.home ?? '') === v}">${l}</button>`).join('')}</div>
         <span class="small muted">Portfolio opens as</span><div class="seg">${[['', 'By role'], ['cards', 'Cards'], ['table', 'Line items']].map(([v, l]) => `<button data-pview="${v}" aria-pressed="${(p.view ?? '') === v}">${l}</button>`).join('')}</div>
+        <span class="small muted">My emails open in</span><div class="seg">${[['', `As set (${data.settings.mailApp === 'gmail' ? 'Gmail' : 'Outlook'})`], ['outlook', 'Outlook'], ['gmail', 'Gmail']].map(([v, l]) => `<button data-pmail="${v}" aria-pressed="${(p.mailApp ?? '') === v}">${l}</button>`).join('')}</div>
         <span class="small muted">Notifications</span><div class="seg">${[[false, 'In Kendra'], [true, 'In Kendra and by email']].map(([v, l]) => `<button data-pnotify="${v}" aria-pressed="${Boolean(p.notifyEmail) === v}" title="${v ? 'Each notification by email too, to ' + esc(u.email) : 'The bell at the top lists them'}">${l}</button>`).join('')}</div></div>
     </div></section>
     <section class="panel"><div class="head"><h3>Your Kendra emails</h3><a class="small" href="#/settings/dailymail">Time and preview</a></div><div class="body" id="myMailDays"></div></section>
@@ -380,6 +383,7 @@ function profile(body, data, applyLook) {
   for (const b of $$('[data-mode]', body)) b.addEventListener('click', () => savePrefs({ mode: b.dataset.mode }));
   for (const b of $$('[data-pview]', body)) b.addEventListener('click', () => savePrefs({ view: b.dataset.pview || 'auto' }));
   for (const b of $$('[data-pnotify]', body)) b.addEventListener('click', () => savePrefs({ notifyEmail: b.dataset.pnotify === 'true' }));
+  for (const b of $$('[data-pmail]', body)) b.addEventListener('click', () => savePrefs({ mailApp: b.dataset.pmail || 'auto' }));
   for (const b of $$('[data-phome]', body)) b.addEventListener('click', () => savePrefs({ home: b.dataset.phome || 'auto' }));
   $('#profForm').addEventListener('submit', async (e) => {
     e.preventDefault();

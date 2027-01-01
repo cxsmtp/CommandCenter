@@ -2,6 +2,8 @@
 import { contactFields, wireContact, takeContact } from './contact.js';
 import { cancelPanel, wireCancel } from './pov-cancel.js';
 import { latePanel, wireLate } from './late-pov.js';
+import { wonPanel, wireWon } from './won-no-pov.js';
+import { getEmail, getLabel, getTitle, isGmail, mailName } from '../mail-app.js';
 import { oppTitle, oppSub, $, $$, esc, fmt, api, pngFromSvg, state, can, ago, when, day, tc, toast, attempt, excludeTodo, excludedHtml, download, copy, openDialog, closeDialog, formData, HEALTH, sevBar, sevLegend, progressBar, ring, scanTypeBadge, stageBadge, daysBadge, alertList, table, peopleOptions, reloadPeople, ask, quarterSelect, quarterLabel, acvText, acvInput, typeahead } from '../core.js';
 
 const AM_ROLES = ['Account manager', 'Checkmarx sponsor'];
@@ -342,6 +344,7 @@ function overview(d) {
   return `${success ? `<section class="panel success-banner"><div class="body row center"><div style="flex:1;min-width:220px"><b>The POV was successful</b><div class="small muted">${p.met} of ${p.total} criteria completed successfully. Share the final presentation with the stakeholders.</div></div><button class="btn" data-act="deck">Presentation</button>${current.canEdit ? '<button class="btn primary" data-act="share-deck">Email it</button>' : ''}</div></section>` : ''}
   ${o.stage === 'completed' && !o.povResult && current.canEdit ? '<section class="panel"><div class="body row center"><span style="flex:1">The POV is complete. Was it successful?</span><button class="btn primary" data-result="successful">Successful</button><button class="btn" data-result="unsuccessful">Not successful</button></div></section>' : ''}
   <div class="layout"><div class="stack">
+    ${wonPanel(d)}
     ${cancelPanel(d)}
     ${latePanel(d)}
     ${blockerPanel(d)}
@@ -1289,6 +1292,9 @@ function sessions(d) {
 }
 
 // ——— Stakeholders & email ———
+const emlBtn = (c) => `<button class="btn ${c}" type="button" data-mail="eml" title="Opens in Outlook or your mail app as an email ready to send, from your own address">Download .eml</button>`;
+const gmailBtn = (c) => `<button class="btn ${c}" type="button" data-mail="gmail" title="Opens in Gmail, filled in, from your own address: check it and press Send there">Open in Gmail</button>`;
+const outlookBtn = '<button class="btn sm" type="button" data-mail="outlook" title="Opens in Outlook on the web, from your own address: check it and press Send there">Open in Outlook</button>';
 function email(d) {
   const o = d.opportunity;
   // The POV team first (the opportunity's SE, always; the account manager and other SEs added), then the customer.
@@ -1319,13 +1325,12 @@ function email(d) {
       <label class="field">Message<textarea name="body" rows="18" class="copy-area"></textarea></label>
       <label class="check"><input type="checkbox" name="attachDeck" id="attachDeck"> Attach the final presentation (.pptx)</label>
       <div class="row">
-        <button class="btn primary" type="button" data-mail="eml" title="Opens in Outlook or your mail app as an email ready to send, from your own address">Download .eml</button>
-        <button class="btn sm" type="button" data-mail="outlook" title="Opens in Outlook on the web, from your own address: check it and press Send there">Open in Outlook</button>
+        ${isGmail() ? gmailBtn('primary') + emlBtn('sm') : emlBtn('primary') + outlookBtn + gmailBtn('sm')}
         <button class="btn ghost sm" type="button" data-mail="mailto">Open in mail app</button>
         <button class="btn ghost sm" type="button" data-mail="copy">Copy</button>
         ${can('mail.send') && current.canEdit && d.mailConfigured ? `<button class="btn ghost sm" data-mail="send" hidden title="Only for emails within the team">${d.mailFromOwn ? 'Send from my mailbox' : 'Send'}</button>` : ''}
       </div>
-      <p class="small muted" style="margin:0">✉️ You send it from your own mail: download, check, send.</p>
+      <p class="small muted" style="margin:0">✉️ You send it from your own mail: open it, check, send.</p>
     </form></section>
     <section class="panel"><div class="head"><h3>Outbox</h3></div><ul class="feed">${d.outbox.map((m) => `<li data-outbox="${esc(m.id)}" style="cursor:pointer"><span class="icon">${m.status === 'sent' ? '✉' : m.status === 'draft' ? '✎' : '⇩'}</span><div><div class="t">${esc(m.subject)}</div><div class="m">${esc(m.status)} · ${esc((m.to ?? []).join(', '))}${m.by ? ` · ${esc(person(m.by))}` : ' · scheduled draft'}</div></div><span class="when">${ago(m.at)}</span></li>`).join('') || '<li class="empty" style="display:block">Nothing yet.</li>'}</ul></section></div>`;
 }
@@ -1489,6 +1494,7 @@ const WIRES = {
       window.history.replaceState(null, '', location.hash.replace(/([?&])(x=)?write&?/, '$1').replace(/[?&]$/, ''));
       focusUpdates();
     }
+    wireWon(main, current, rerender);
     wireCancel(main, current, rerender);
     wireLate(main, current, rerender);
     on(main, '[data-fix]', (b) => doFix(b.dataset.fix));
@@ -1753,6 +1759,7 @@ const WIRES = {
       if (await attempt(() => api(`/opportunities/${oid()}/email/send`, { method: 'POST', body: msg() }), 'Sent')) rerender();
     });
     on(main, '[data-mail="eml"]', () => attempt(() => download(`/opportunities/${oid()}/email/eml`, msg(), 'email.eml')));
+    on(main, '[data-mail="gmail"]', () => attempt(() => getEmail(`/opportunities/${oid()}/email/eml`, msg(), 'email.eml', { app: 'gmail' })));
     on(main, '[data-mail="mailto"]', () => {
       const m = msg();
       const href = `mailto:${encodeURIComponent(m.to).replace(/%2C/g, ',')}?${new URLSearchParams({ cc: m.cc, subject: m.subject, body: m.body }).toString().replace(/\+/g, '%20')}`;
@@ -2224,10 +2231,10 @@ async function mailNotes(sessionId) {
       <div class="row" style="justify-content:flex-end;flex-wrap:wrap">
         <button class="btn ghost" value="" formnovalidate>Cancel</button>
         <button class="btn ghost" type="button" data-n="mark" title="You sent them another way: the reminder stops">Already sent</button>
-        <button class="btn ${canSend ? '' : 'primary'}" type="button" data-n="eml" title="Opens in Outlook or your mail app as a draft with the PDF attached: check it and press Send there">Download the draft (.eml)</button>
+        <button class="btn ${canSend ? '' : 'primary'}" type="button" data-n="eml" title="${getTitle()}">${getLabel()}</button>
         ${canSend ? `<button class="btn primary" value="send">${d.mailFromOwn ? 'Send from my mailbox' : 'Send'}</button>` : ''}
       </div>
-      <p class="small muted" style="margin:0">Download the draft and open it in Outlook (or your mail app): check it and send it from your own address — the PDF is attached. Kendra does not send emails to customers.</p>
+      <p class="small muted" style="margin:0">Check it in ${mailName()} and send it from your own address${isGmail() ? '' : ': the PDF is attached'}. Kendra does not send emails to customers.</p>
     </form>`,
     {
       wide: true,
@@ -2254,8 +2261,10 @@ async function mailNotes(sessionId) {
         dl.querySelector('[data-n="eml"]').addEventListener('click', async () => {
           if (!form.reportValidity()) return;
           try {
-            await download(`/opportunities/${oid()}/email/eml`, msg(), 'notes.eml');
-            doneWith('Draft downloaded: open it, check it and press Send');
+            const body = msg();
+            const say = await getEmail(`/opportunities/${oid()}/email/eml`, body, 'notes.eml');
+            if (say) doneWith(say);
+            else rerender();
           } catch (error) {
             err(error);
           }

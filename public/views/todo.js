@@ -2,8 +2,9 @@
 // thing with one button that opens the very place it is done. The same checks as the daily email (GET /todo), so
 // what is done here is gone from the list (and from the email) as soon as it is saved.
 import { reviewsHtml } from './updates.js';
-import { oppTitle, esc, api, state, stageBadge, download, toast, attempt, ask, local, excludeTodo, excludedHtml } from '../core.js';
+import { oppTitle, esc, api, state, stageBadge, day, toast, attempt, ask, local, excludeTodo, excludedHtml } from '../core.js';
 import { ideas, forExcluded, forTrial } from '../suggest.js';
+import { getEmail, getLabel, getTitle } from '../mail-app.js';
 
 let step = '';
 
@@ -37,11 +38,11 @@ function itemHtml(i, first, oppId, other = false, canExclude = false) {
   // Kendra never emails a customer itself — or marked as sent another way.
   const notes = i.key.startsWith('send-notes-') ? i.key.slice('send-notes-'.length) : '';
   const acts = notes
-    ? `<span class="td-acts"><button type="button" class="btn ${first ? 'primary' : ''} td-go" data-eml="${esc(notes)}" data-opp="${esc(oppId)}" title="Opens in Outlook or your mail app with the notes PDF attached: check it and press Send there">Download the email (.eml)</button><button type="button" class="btn ghost td-go" data-sent="${esc(notes)}" data-opp="${esc(oppId)}">Already sent</button><a class="btn ghost td-go" href="${esc(i.href)}" title="Open the meeting">Open</a></span>`
+    ? `<span class="td-acts"><button type="button" class="btn ${first ? 'primary' : ''} td-go" data-eml="${esc(notes)}" data-opp="${esc(oppId)}" title="${getTitle()}">${getLabel()}</button><button type="button" class="btn ghost td-go" data-sent="${esc(notes)}" data-opp="${esc(oppId)}">Already sent</button><a class="btn ghost td-go" href="${esc(i.href)}" title="Open the meeting">Open</a></span>`
     : `<span class="td-acts"><a class="btn ${first ? 'primary' : ''} td-go" href="${esc(i.href)}"${/^https:/.test(i.href) ? ' target="_blank" rel="noopener noreferrer"' : ''}>${esc(what)} ${ARROW}</a>${doneButtons(i, oppId)}</span>`;
   return `<li class="td-item ${i.level}">
     <span class="td-dot" aria-hidden="true"></span>
-    <div class="td-text"><b>${esc(i.text)}</b>${i.how ? `<span class="small">${esc(i.how)}</span>` : ''}<span class="small muted">${esc(i.step)}${where && !notes ? ` · ${esc(where)}` : notes ? ' · download the draft and send it from your own mail' : ''}</span></div>
+    <div class="td-text"><b>${esc(i.text)}</b>${i.how ? `<span class="small">${esc(i.how)}</span>` : ''}<span class="small muted">${esc(i.step)}${where && !notes ? ` · ${esc(where)}` : notes ? ' · send it from your own mail' : ''}</span></div>
     ${acts}
   </li>`;
 }
@@ -110,6 +111,14 @@ function teamLink(team) {
   return `<p class="small muted td-foot"><a href="#/todo/team">Team to do</a>: ${n ? `${n} thing${n === 1 ? '' : 's'} to put right across your team` : 'your team is up to date'}.</p>`;
 }
 
+/** Trials still running on POVs added late or cancelled, and whether a support case to stop each is on record. Folded, and
+ *  gone when there are none (or once an Admin turns it off: Settings → Organisation). */
+function casesHtml(list) {
+  if (!list?.length) return '';
+  const no = list.filter((x) => !x.caseUrl).length;
+  return `<details class="panel" ${fold('cases')}><summary class="body"><b>Trials to stop</b> <span class="small muted">${list.length} still running on a POV added late or cancelled${no ? ` · ${no} without a support case` : ''}</span></summary><div class="table-wrap"><table><thead><tr><th>POV</th><th>SE</th><th>Why</th><th>Trial ends</th><th>Support case</th></tr></thead><tbody>${list.map((x) => `<tr><td><a href="#/opp/${encodeURIComponent(x.id)}">${esc(x.customer)}</a></td><td>${esc(x.se)}</td><td>${x.kind === 'late' ? 'Added late' : 'POV cancelled'}</td><td data-v="${esc(x.end)}">${x.end ? esc(day(x.end)) : '—'}</td><td>${x.caseUrl ? `<a href="${esc(x.caseUrl)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : '<span class="muted">None yet</span>'}</td></tr>`).join('')}</tbody></table></div></details>`;
+}
+
 /** Team to do: a manager's page, a bucket per SE under them. */
 function teamPageHtml(d) {
   if (!d) return '<p class="muted">Reading your team’s POVs…</p>';
@@ -119,7 +128,7 @@ function teamPageHtml(d) {
     <p class="muted">${d.team?.length ? (n ? '📌 What your SEs still have to do, urgent first' : '🎉 Everyone on your team is up to date') : 'Nobody under you carries an open POV.'}</p></div>
     <div class="td-links"><a class="btn primary" href="#/todo/emails" title="What each SE and account manager is to complete, drafted for you to send">📧 Weekly emails</a><a class="btn" href="#/todo">My to do</a><a class="btn ghost" href="#/dashboard">Go to the Portfolio</a></div>
   </div>`;
-  return `${head}${teamHtml(d.team)}`;
+  return `${head}${teamHtml(d.team)}${casesHtml(d.cases)}`;
 }
 
 function pageHtml(d) {
@@ -218,16 +227,17 @@ export async function renderTodo(main, { crumbs, team = false }) {
     const opp = encodeURIComponent(b.dataset.opp);
     const sid = encodeURIComponent(b.dataset.eml ?? b.dataset.sent);
     b.disabled = true;
+    let say = 'Marked as sent';
     const ok = await attempt(async () => {
       if (b.dataset.eml) {
         const m = await api(`/opportunities/${opp}/sessions/${sid}/mail`, { method: 'POST', body: {} });
-        await download(`/opportunities/${opp}/email/eml`, { to: m.to, cc: m.cc, subject: m.subject, body: m.body, attachNotes: b.dataset.eml, template: 'notes' }, 'notes.eml');
+        say = await getEmail(`/opportunities/${opp}/email/eml`, { to: m.to, cc: m.cc, subject: m.subject, body: m.body, attachNotes: b.dataset.eml, template: 'notes' }, 'notes.eml');
       } else await api(`/opportunities/${opp}/sessions/${sid}/sent`, { method: 'POST', body: {} });
       return true;
     });
     b.disabled = false;
     if (!ok) return;
-    toast(b.dataset.eml ? 'Draft downloaded: open it, check it and press Send' : 'Marked as sent');
+    if (say) toast(say);
     last = await api('/todo');
     main.tdDraw();
     document.dispatchEvent(new CustomEvent('cc:rerender'));

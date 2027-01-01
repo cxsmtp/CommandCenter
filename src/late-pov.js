@@ -88,7 +88,7 @@ export function lateItem(opp) {
 export function saveLate(opp, b, actor) {
   const l = (opp.late = { ...(opp.late ?? {}) });
   if ('reason' in b) l.reason = text(b.reason, 2000);
-  if ('happened' in b) l.happened = text(b.happened, 4000);
+  if ('happened' in b) l.happened = text(b.happened, 32_000);
   if ('caseUrl' in b) l.caseUrl = checkCaseUrl(b.caseUrl);
   if ('result' in b) l.result = ['successful', 'unsuccessful'].includes(b.result) ? b.result : '';
   if (!b.complete) return 'Saved what happened on the POV task, not marked done yet';

@@ -36,9 +36,10 @@ import { HELPER_RULES, HELPER_VERSION, HELPER_MIN } from './sf-helper-rules.js';
 import { meddicSuggestions } from './meddic-suggest.js';
 import { cancelOpen, cancelStep, cancelTodo, caseNeeded, knownTimeline, missingOf, saveExplanation, sfOver, trialOf } from './pov-cancel.js';
 import { PovLog, REPORTS, diagnose, readOne, troubleFiles } from './troubleshoot.js';
+import { saveWon, wonItem, wonWithout } from './won-no-pov.js';
 import { lateDone, lateOpen, readComments, readWrote, saveLate, wroteOf } from './late-pov.js';
 import { isVia, viaName, partnerPeople, contactSigns, contactQuestion, setContact, setWho } from './partner.js';
-import { Opportunities, SF_CLOSED, sfHeld, sfStageClosed, STAGES, CRITERION_STATUS, SESSION_TYPES, followupSplit, hasDetails, ftrOf, sfOppIdOf, sfLockedKeys, publicOpp, keepProof, track, criterionTimeline, progressOf, wordsOf, isMuted, povTeam, nextStepsOf } from './opportunities.js';
+import { Opportunities, SF_CLOSED, sfHeld, sfWatched, sfStageClosed, STAGES, CRITERION_STATUS, SESSION_TYPES, followupSplit, hasDetails, ftrOf, sfOppIdOf, sfLockedKeys, publicOpp, keepProof, track, criterionTimeline, progressOf, wordsOf, isMuted, povTeam, nextStepsOf } from './opportunities.js';
 import { Monitor } from './monitor.js';
 import { Mailer, TEMPLATES, draft, cleanMessage, toEml } from './mail.js';
 import { askedOf, chaseMail, dueFrom, groupOf, itemId, progressSince } from './chase.js';
@@ -105,7 +106,7 @@ const DAY = 86_400_000;
 const KINDS = new Set(['stakeholders', 'sessions', 'notes', 'tasks', 'criteria']);
 // Read on the clock: the POVs in flight and the planned ones (src/monitor.js cadence() paces the rest).
 const POLLED_STAGES = new Set(['pov', 'first_call', 'discovery', 'technical']);
-const DEFAULT_SETTINGS = { orgName: 'Kendra', refreshMinutes: 480, defaultTheme: 'orbit', defaultMode: 'light', lookForAll: false, weeklyDrafts: true, reportStyle: 'classic', salesRegions: ['AMA', 'AMS', 'Europe'] };
+const DEFAULT_SETTINGS = { orgName: 'Kendra', refreshMinutes: 480, defaultTheme: 'orbit', defaultMode: 'light', lookForAll: false, weeklyDrafts: true, mailApp: 'outlook', lateCases: true, reportStyle: 'classic', salesRegions: ['AMA', 'AMS', 'Europe'] };
 
 export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT, 'data'), collectFn, verifyKey = defaultVerify, secureCookies = process.env.CC_SECURE_COOKIES === 'true', updaterOptions = null, backupOptions = null, startBackground = true, tls = false, clientFor = null } = {}) {
   const SEV_RANK = (v) => { const i = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'INFO'].indexOf(v); return i < 0 ? 9 : i; };
@@ -456,6 +457,15 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       closeCancelled(id, KENDRA, 'salesforce');
       notify({ id });
     }
+  };
+  /** The trials still running on POVs added late or cancelled, for a manager to follow; none once an Admin turned it off. */
+  const runningTrials = (viewer) => {
+    if (!settings().lateCases) return [];
+    return opps.visible(viewer).filter((o) => lateOpen(o) || o.late?.done || o.povCancel).flatMap((o) => {
+      const t = o.tenantProduction ? null : trialOfPov(o);
+      if (t?.state !== 'active') return [];
+      return [{ id: o.id, customer: o.customer, se: users.get(o.ownerId)?.name ?? '', kind: o.povCancel ? 'cancelled' : 'late', end: t.end, caseUrl: o.povCancel?.caseUrl || o.late?.caseUrl || '' }];
+    });
   };
   /** What the POV's page shows of it, and who may do what. */
   const cancelView = (opp, viewer) => {
@@ -866,7 +876,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     povLog.add(matched.filter((x) => !meta.auto || changed.get(x.opp.id)?.length).map((x) => {
       const ch = changed.get(x.opp.id) ?? [];
       const task = isPov ? `; POC task: ${x.rec.subject ? `${x.rec.subject} · ${x.rec.taskStatus || 'no status'}${x.rec.taskId ? '' : ' · no task ID, so no link'}` : 'none in the report'}${'demoTask' in x.rec ? `; Demo task: ${x.rec.demoTask ? `${x.rec.demoTask.subject} · ${x.rec.demoTask.status || 'no status'}` : 'none in the report'}` : ''}` : '';
-      return { id: x.opp.id, level: isPov && !x.rec.subject ? 'warn' : 'info', text: `${summary.file || summary.source} (${summary.by}): row found by ${x.how === 'id' ? `ID ${x.rec.id}` : 'name'}${task}; ${over.has(x.opp.id) ? 'the POV is over, so only its name is kept up to date' : ch.length ? `changed: ${ch.join(' · ')}` : 'nothing changed'}` };
+      return { id: x.opp.id, level: isPov && !x.rec.subject ? 'warn' : 'info', text: `${summary.file || summary.source} (${summary.by}): row found by ${x.how === 'id' ? `ID ${x.rec.id}` : 'name'}${task}; ${over.has(x.opp.id) ? `the POV is over: its tasks, comments and extra columns are kept up to date; ${ch.length ? `changed: ${ch.join(' · ')}` : 'nothing changed'}` : ch.length ? `changed: ${ch.join(' · ')}` : 'nothing changed'}` };
     }), new Set(opps.raw().map((o) => o.id)));
     if (!quiet) db.write('sfimports', [summary, ...db.read('sfimports', [])].slice(0, 30));
     rowCache.clear();
@@ -1462,7 +1472,9 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       canDirect: opps.canDirect(viewer, opp),
       cancel: cancelView(opp, viewer),
       // Added too late to follow: the SE's reason and what happened, with what the POV task's comments say.
-      late: lateOpen(opp) || opp.late?.done ? { ...(opp.late ?? {}), open: lateOpen(opp), comments: wroteOf(opp.salesforce).text, read: readWrote(opp.salesforce), trial: trialOfPov(opp), start: opp.salesforce?.startDate ?? '', taskStatus: opp.salesforce?.taskStatus ?? '', canExplain: opps.canEdit(viewer, opp, fullSettings()) } : null,
+      late: lateOpen(opp) || opp.late?.done ? { ...(opp.late ?? {}), open: lateOpen(opp), comments: wroteOf(opp.salesforce).text, read: readWrote(opp.salesforce), trial: trialOfPov(opp), askCase: settings().lateCases, start: opp.salesforce?.startDate ?? '', taskStatus: opp.salesforce?.taskStatus ?? '', canExplain: opps.canEdit(viewer, opp, fullSettings()) } : null,
+      // Won, with its POV task cancelled or none in Salesforce: how, in the SE's words.
+      won: wonWithout(opp) || opp.wonNoPov ? { ...(opp.wonNoPov ?? {}), why: wonWithout(opp) || opp.wonNoPov.why, open: Boolean(wonItem(opp)), readAt: opp.salesforce?.importedAt ?? '', canExplain: opps.canEdit(viewer, opp, fullSettings()) } : null,
       people: Object.fromEntries([...ids].map((id) => [id, users.get(id)?.name ?? 'Former member'])),
       // The opportunity's SE: first in the POV team on the Customer tab.
       owner: users.get(opp.ownerId) ? { id: opp.ownerId, name: users.get(opp.ownerId).name, email: users.get(opp.ownerId).email ?? '', title: users.get(opp.ownerId).title ?? '' } : null,
@@ -1799,7 +1811,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       });
       // A POV that is over and already read once after it closed is not asked again (Salesforce would not change it).
       // One that has not had its name from Salesforce yet is asked once more, for the name alone.
-      const held = new Set(scope.filter((o) => sfHeld(o) && o.sfNamedAt).map((o) => o.id));
+      const held = new Set(scope.filter((o) => sfHeld(o) && o.sfNamedAt && !sfWatched(o)).map((o) => o.id));
       for (const p of povs) p.held = held.has(p.id);
       const ids = povs.filter((p) => !p.held).map((p) => p.sfId);
       // The trials not in Kendra are asked of the POV report too: it says whether each has its POC task.
@@ -2197,6 +2209,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
       if (['auto', 'light', 'dark'].includes(b.defaultMode)) all.defaultMode = b.defaultMode;
       if ('lookForAll' in b) all.lookForAll = Boolean(b.lookForAll);
       if ('weeklyDrafts' in b) all.weeklyDrafts = Boolean(b.weeklyDrafts);
+      if (['outlook', 'gmail'].includes(b.mailApp)) all.mailApp = b.mailApp;
+      if ('lateCases' in b) all.lateCases = Boolean(b.lateCases);
       if (['classic', 'team'].includes(b.reportStyle)) all.reportStyle = b.reportStyle;
       if ('salesRegions' in b) all.salesRegions = [...new Set((Array.isArray(b.salesRegions) ? b.salesRegions : String(b.salesRegions ?? '').split(',')).map((r) => text(r, 40)).filter(Boolean))].slice(0, 20);
       db.write('settings', all);
@@ -3267,7 +3281,7 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         })
         .filter((x) => x.open || x.povs.length)
         .sort((a, b) => b.bad - a.bad || b.items - a.items || a.name.localeCompare(b.name));
-      return send(res, 200, { reviews: reviewsFor(user), povs, open: t.povs.length, upToDate: t.povs.filter((p) => !p.items.length).length, items: t.items, name: user.name, team, guide: GUIDE.map(({ key, title: tt, how }) => ({ key, title: tt, how })) });
+      return send(res, 200, { reviews: reviewsFor(user), povs, open: t.povs.length, upToDate: t.povs.filter((p) => !p.items.length).length, items: t.items, name: user.name, team, cases: team.length || user.role === 'admin' ? runningTrials(user) : [], guide: GUIDE.map(({ key, title: tt, how }) => ({ key, title: tt, how })) });
     }
     // ——— Weekly emails: what each SE and each account manager is asked to complete, drafted for the manager to send ———
     if (parts[0] === 'chase') {
@@ -3334,17 +3348,21 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         }
         if (route === 'POST /chase/eml') {
           const ready = picked.filter((p) => p.povs.length && p.email);
+          if (b.as === 'gmail' && ready.length > 1) throw fail(400, 'Gmail opens one email at a time.');
           if (!ready.length) throw fail(400, picked.some((p) => p.povs.length) ? 'Add their email address first.' : 'Nothing to ask them now.');
           const st = chaseStore();
           const files = [];
+          let last = null;
           for (const p of ready) {
             const x = build(p);
+            last = { to: x.to, cc: x.cc, subject: x.subject, body: x.text, html: x.html };
             files.push({ name: `${p.kind === 'se' ? 'SE' : 'AM'} - ${p.name}.eml`.replace(/[^\w.\- ]+/g, '_'), data: await toEml({ to: x.to, cc: x.cc, subject: x.subject, body: x.text, html: x.html, urgent: true }, user.email) });
             // Kept as downloaded: what is marked as sent is what was in the file, whatever changed since.
             st.drafts[`${user.id}|${p.key}`] = { at: new Date().toISOString(), due, to: x.to, cc: x.cc, subject: x.subject, html: x.html, items: chaseItems(p) };
           }
           db.write('chase', st);
           audit.record(user, 'email', `Downloaded the weekly email for ${ready.map((p) => p.name).join(', ').slice(0, 400)}`);
+          if (b.as === 'gmail') return send(res, 200, last);
           if (files.length === 1) return file(res, files[0].name, 'message/rfc822', files[0].data);
           const z = new (await import('jszip')).default();
           files.forEach((f, i) => z.file(files.findIndex((y) => y.name === f.name) === i ? f.name : f.name.replace(/\.eml$/, ` ${i + 1}.eml`), f.data));
@@ -4065,6 +4083,21 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         if (opps.get(id).late?.done && boss && boss.id !== user.id) notices.add(boss.id, { oppId: id, kind: 'late-pov', text: `${opp.customer}: ${user.name} said what happened on the POV and marked it done`, key: `latepov|${id}` });
         return done(opps.get(id));
       }
+      // ——— Won without a POV: how, in the SE's words ———
+      if (sub === 'won-no-pov' && m === 'POST') {
+        const opp = viewOpp(user, id);
+        if (!opps.canEdit(user, opp, s)) throw fail(403, 'Only the POV’s SE, their manager or an Admin explains this.');
+        const b = await readBody(req);
+        let said = '';
+        opps.mutate(user, id, s, (o) => {
+          said = saveWon(o, b, user);
+          (o.history ??= []).push({ at: new Date().toISOString(), by: user.id, what: said });
+        });
+        audit.record(user, 'opportunity', `${opp.customer}: ${said}`, { oppId: id });
+        const boss = users.get(users.get(opp.ownerId)?.managerId);
+        if (boss && boss.id !== user.id) notices.add(boss.id, { oppId: id, kind: 'pov-cancel', text: `${opp.customer}: ${user.name} said how it was won without a POV`, key: `wonnopov|${id}|${opps.get(id).wonNoPov.at}` });
+        return done(opps.get(id));
+      }
       // ——— The POV task cancelled in Salesforce: the SE's explanation, and the manager who read it ———
       if (sub === 'pov-cancel' && m === 'POST') {
         const opp = viewOpp(user, id);
@@ -4559,6 +4592,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
         // The draft opened in the SE's own mail: the reminder ends, as the SE is sending it from there.
         if (notesOf && opps.canEdit(user, opp, s)) markNotesSent(user, id, notesOf.session.id, 'Drafted the notes email of "%s" (.eml with the PDF)');
         mailer.record({ oppId: id, by: user.id, status: 'downloaded', template: text(b.template, 20), ...msg, attachments: attachments.map((a) => a.filename) });
+        // Gmail opens no .eml: the page opens its compose window with this, the files saved beside it.
+        if (b.as === 'gmail') return send(res, 200, { ...msg, files: attachments.map((a) => ({ name: a.filename, type: a.contentType ?? '', b64: Buffer.from(a.content).toString('base64') })) });
         return file(res, `${opp.customer} - ${msg.subject}.eml`.slice(0, 120), 'message/rfc822', await toEml(msg, user.email, attachments));
       }
       if (sub === 'logs' && parts[3] && parts[4] && m === 'GET') {
@@ -4910,6 +4945,8 @@ export function createApp({ dataDir = process.env.CC_DATA_DIR || path.join(ROOT,
     const life = opp.tenant ? monitor.tenantLife(opp.id) : null;
     const today = new Date(now).toISOString().slice(0, 10);
     // A closed POV's live tenant is its SE's tenant-close item (support case, or production); here only while open.
+    const noPov = won ? wonItem(opp, now) : null;
+    if (noPov) out.push(noPov);
     const closedPov = ['completed', 'won', 'lost', 'cancelled'].includes(opp.stage);
     if (!closedPov && !opp.tenantProduction && life?.answering && (!life.end || life.end >= today)) out.push({ level: 'bad', key: 'won-lost-tenant', text: `${label}, but the POV tenant is still active${life.end ? ` (licence to ${life.end})` : ''}`, action: won ? 'Move the customer to their production tenant and have the POV tenant closed, or tell your manager why it stays' : 'Have the POV tenant closed (support case), or tell your manager why it stays', tab: 'tenant' });
     return out;

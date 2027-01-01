@@ -9,6 +9,7 @@ export const HELP = {
   'Success criteria': 'What the customer wants to see before they say yes. The must-haves decide whether the POV succeeded. Kendra ticks off what it can see in the tenant; you confirm the rest.',
   'Tenant': 'What is happening in the customer’s Checkmarx One: is it being used, and is anything failing? Open it for the details.',
   'Salesforce': 'What Salesforce says about this deal, from the latest report. It cannot be changed here: change it in Salesforce, and it follows at the next read.',
+  'Won without a POV?': 'The deal is won, but Salesforce has no live POV task for it. Say in a sentence how it was won, or put the POV task right in Salesforce and this goes at the next read.',
   'What happened on this POV?': 'This POV was added after it had already run, so Kendra could not follow it. Tell the story once, in your own words, and nothing else is asked.',
   'The POV task is cancelled in Salesforce': 'Someone set this POV’s task to cancelled in Salesforce. Say why, and your manager decides what happens next.',
   // Tenant
@@ -147,6 +148,7 @@ export const ICON = {
   'Tenant': '📡',
   'Salesforce': '☁️',
   'From Salesforce': '☁️',
+  'Won without a POV?': '🏆',
   'What happened on this POV?': '🕰️',
   'The POV task is cancelled in Salesforce': '🛑',
   'Activity': '🕒',

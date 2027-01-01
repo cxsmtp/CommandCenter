@@ -189,6 +189,9 @@ export const forFirstCall = {
 /** Why a manager takes a to-do off. */
 export const forExcluded = () => [{ i: '🙅', t: 'Not needed for this POV' }, { i: '🤝', t: 'Agreed with the customer' }, { i: '✅', t: 'Already done outside Kendra' }, { i: '⏸️', t: 'The POV is waiting' }];
 
+/** How a deal was won with no POV. */
+export const forWonNoPov = () => [{ i: '🖥️', t: 'The demo was enough for the customer to decide' }, { i: '🔁', t: 'An existing customer added to what they already use' }, { i: '🤝', t: 'The partner ran the evaluation with the customer' }, { i: '💼', t: 'The customer decided on price and references' }];
+
 /** Why a trial needs no POV here. */
 export const forTrial = () => [{ i: '🧪', t: 'NFR licence' }, { i: '👯', t: 'Duplicate' }, { i: '🏠', t: 'Internal test' }, { i: '🤝', t: 'Partner trial' }, { i: '🏁', t: 'The trial is over' }];
 

@@ -28,9 +28,9 @@ export function latePanel(d) {
   return `${head}${task}
     <form id="lateForm" class="stack" style="gap:10px" novalidate>
       <label class="field">Reason<textarea name="reason" rows="2" maxlength="2000" placeholder="💬 Why it was not followed here">${esc(k.reason ?? (l.reason || l.read.reason))}</textarea></label>${ideas(forLate(), 'reason')}
-      <label class="field">What happened on the POV<textarea name="happened" rows="5" maxlength="4000" placeholder="💬 What was done, and how it ended">${esc(k.happened ?? (l.happened || l.comments))}</textarea></label>${ideas(forHappened(d), 'happened')}
+      <label class="field">What happened on the POV<textarea name="happened" rows="5" maxlength="32000" placeholder="💬 What was done, and how it ended">${esc(k.happened ?? (l.happened || l.comments))}</textarea></label>${ideas(forHappened(d), 'happened')}
       <fieldset style="border:0;padding:0;margin:0"><legend class="small muted" style="padding:0;margin-bottom:4px">Was the POV successful?</legend><div class="pc-radios">${radio('successful', 'Yes')}${radio('unsuccessful', 'No')}</div></fieldset>
-      ${l.trial.state === 'active' ? `<label class="field">Its trial still runs, by the trials report: Salesforce link of the support case raised to stop it <span class="muted">(optional)</span><input name="caseUrl" type="url" maxlength="600" value="${esc(k.caseUrl ?? l.caseUrl ?? '')}" placeholder="https://….lightning.force.com/lightning/r/Case/500…/view"></label>` : ''}
+      ${l.trial.state === 'active' && l.askCase ? `<details ${k.caseUrl || l.caseUrl ? 'open' : ''}><summary class="small muted">🎫 Its trial still runs: add the support case (optional)</summary><label class="field" style="margin-top:8px">Salesforce link of the case raised to stop it<input name="caseUrl" type="url" maxlength="600" value="${esc(k.caseUrl ?? l.caseUrl ?? '')}" placeholder="https://….lightning.force.com/lightning/r/Case/500…/view"></label></details>` : ''}
       <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn primary">Mark as done</button><button type="button" class="btn" data-late="save">Save for later</button><button type="button" class="btn ghost" data-late="track">The POV is still running…</button></div>
       <p class="small muted" style="margin:0">✅ Once done, nothing more is asked.</p>
     </form></div></section>`;

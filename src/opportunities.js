@@ -460,6 +460,9 @@ export class Opportunities {
           // Left as it is, but for its name and owner: what it is called is Salesforce's everywhere, closed or not
           // (a POV closed before Kendra took the name gets it once).
           const ch = [];
+          // Its POV and Demo tasks, what is written on them, its stage and the report's own extra columns too: a task added
+          // in Salesforce after the deal closed changes what is asked at once. Nothing set in Kendra is touched.
+          ch.push(...heldUpdate(opp, rec, meta, now));
           const nm = text(rec.name ?? '', 200).trim();
           if (nm && nm !== opp.name) {
             ch.push(`Opportunity name: ${opp.name || '—'} → ${nm}`);
@@ -1289,6 +1292,38 @@ export function publicOpp(opp) {
  * The fields Salesforce gives a POV (from the last Get Salesforce data): kept as Salesforce has them and not edited
  * in Kendra, as the next read would bring Salesforce's value back. Changed in Salesforce.
  */
+const HELD_KEYS = ['stage', 'closeDate', 'techStatus', 'taskComments'];
+const HELD_TASK = ['subject', 'taskId', 'taskStatus', 'taskComments', 'startDate', 'endDate', 'povTasks', 'demoTask', 'rfpTask'];
+/** A read of a POV that is over: what Salesforce says of its tasks and its new columns, on `salesforce` only. */
+function heldUpdate(opp, rec, meta, now) {
+  const before = opp.salesforce ?? {};
+  const cols = meta.columns ?? [];
+  const sf = { ...before };
+  const pov = cols.includes('subject');
+  // Demo and RFP tasks are in the record only when the file has such rows at all (src/salesforce.js).
+  if (pov) {
+    for (const k of HELD_TASK) {
+      if (k in rec) sf[k] = rec[k];
+      else if (cols.includes(k)) delete sf[k];
+    }
+  }
+  for (const k of HELD_KEYS) if (rec[k] && cols.includes(k)) sf[k] = rec[k];
+  const kind = pov ? 'pov' : cols.some((k) => MEDDIC_KEYS.includes(k)) ? 'meddic' : cols.includes('trialStatus') ? 'trials' : 'report';
+  const extra = mergeExtra(before.extra, rec.extra, kind);
+  if (Object.keys(extra).length) sf.extra = extra;
+  else delete sf.extra;
+  const from = { ...(before.from ?? {}) };
+  for (const k of [...(pov ? HELD_TASK : []), ...HELD_KEYS]) if (cols.includes(k) && (k in rec || pov)) from[k] = { file: text(meta.name ?? '', 200), at: now, kind };
+  opp.salesforce = { ...sf, from, importedAt: now };
+  const out = [...changesOf(before, sf), ...extraChanges(before.extra, sf.extra)];
+  const task = taskUrlOf(opp.salesforceUrl, sf.taskId);
+  if (task && task !== opp.sfTaskUrl) {
+    opp.sfTaskUrl = task;
+    out.push('SFDC task link: from Salesforce');
+  }
+  if (pov && 'demoTask' in sf && Boolean(before.demoTask) !== Boolean(sf.demoTask)) out.push(`Demo task: ${sf.demoTask ? sf.demoTask.status || 'added' : 'gone'}`);
+  return out;
+}
 /** The stages of a POV that is over: Salesforce reads it once after it closed, then leaves it be. */
 export const SF_CLOSED = ['completed', 'won', 'lost', 'cancelled'];
 /** Salesforce's stage says the deal is closed (Closed Won, Closed Lost, Won, Lost). */
@@ -1297,6 +1332,14 @@ export const sfStageClosed = (stage) => /closed|^\s*(won|lost)\b/i.test(String(s
  *  closed its deal too (until then its stage is still read, so a later Closed Won or Lost is seen). */
 export const sfHolds = (opp, sfStage = opp?.salesforce?.stage) => ['won', 'lost', 'cancelled'].includes(opp?.stage) || (opp?.stage === 'completed' && sfStageClosed(sfStage));
 export const sfHeld = (opp) => Boolean(opp?.sfHeldAt) && sfHolds(opp);
+/** A POV that is over but still asked about at every read: 90 days after it closed, and a year while its POV or Demo task
+ *  is missing (or cancelled) in Salesforce. One that was cancelled or lost has nothing to wait for. */
+export function sfWatched(opp, now = Date.now()) {
+  if (!sfHeld(opp) || !['won', 'completed'].includes(opp.stage)) return false;
+  const days = (now - Date.parse(opp.sfHeldAt)) / 86_400_000;
+  const sf = opp.salesforce ?? {};
+  return days < 90 || (days < 365 && (!sf.subject || /^\s*cancel/i.test(sf.taskStatus ?? '') || !sf.demoTask));
+}
 export const SF_LOCK_LABELS = { closeDate: 'The close date', accountManager: 'The account manager', name: 'The opportunity name', sfTaskUrl: 'The SFDC task link', startDate: 'POV start', endDate: 'POV end', closeQuarter: 'Closing quarter', acv: 'ACV' };
 export function sfLockedKeys(opp) {
   const sf = opp?.salesforce;

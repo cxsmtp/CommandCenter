@@ -2,6 +2,14 @@
 
 Every release, newest first: the version shown at the bottom of the menu, the day it was published, and what it changed. Settings → Update & recovery shows the same notes for each version.
 
+## 1.0.277 · 2027-01-01
+
+- **Won without a POV is flagged.** A deal won in the last 180 days with its POV task cancelled, or with no POV task in Salesforce, now shows in red on the SE's To do, Team to do and the Portfolio. The SE says in a sentence how it was won, and their manager is told. If the POV task turns up in Salesforce, the flag goes at the next read.
+- **POC and Demo tasks count after the deal closes too.** A won or completed POV used to stop taking Salesforce changes. Kendra now keeps reading it for 90 days, or for up to a year while its POC or Demo task is missing. What is asked changes as soon as a read brings the task. Dates, quarter and other details set in Kendra are not touched.
+- **Everything you add to the reports comes through whole.** Full Comments and any new column are kept at full length (they were cut at 4,000 and 2,000 characters), and updated at every read, on closed POVs too.
+- **Outlook or Gmail.** Choose where your emails open in Your profile & look; an Admin sets it for everyone under General. Gmail opens with the email filled in. Long or formatted messages are copied for you to paste, and files are saved for you to attach.
+- **Support case on a POV added late** stays optional and is folded away. Team to do has a folded list, Trials to stop, showing the trials still running and which have a case. An Admin can turn both off under General.
+
 ## 1.0.276 · 2026-12-30
 
 - **Opens about five times faster.** Your browser keeps Kendra's files until an update changes them. Opening it again over a normal connection takes about 0.3 seconds instead of 1.4.
